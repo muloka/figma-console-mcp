@@ -204,10 +204,9 @@ Temporary Items
 # Claude Code local settings (user-specific)
 .claude/settings.local.json
 .claude/scripts/
-# Hook handlers stay untracked, but the statusline script must be tracked so
-# jj workspaces (which materialize only tracked files) still get a statusline.
-.claude/hooks/*
-!.claude/hooks/statusline-jj.sh
+# .claude/hooks/ is tracked on purpose: the tracked settings.json registers these
+# handlers, and jj workspaces materialize only tracked files, so an ignored hook
+# is missing from every workspace. Refresh them with /project-setup.
 
 # Playwright MCP temp files
 .playwright-mcp/
