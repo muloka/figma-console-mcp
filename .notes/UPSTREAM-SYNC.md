@@ -41,10 +41,12 @@ fork's consumer never calls. The standing posture is therefore:
   a delta-table row records it with an "abandon as empty on next full sync"
   note. First uses of this model: `ntsuwqqv` (v1.38.2 reaper) and `rnvmysps`
   (v1.39.1 handshake direction) — see the table.
-- **Full sync only on a trigger**, not a schedule: an upstream fix to a used-10
-  tool that is too entangled to cherry-pick, or a security issue. The
-  procedure below then applies unchanged, and the cherry-picked duplicates
-  empty out and get abandoned in its step 4.
+- **No full sync, ever** (decided 2026-11-29 — see the v2.3.3 audit).
+  Cherry-picks are the only intake. This replaces the earlier "full sync only
+  on a trigger" rule; upstream 2.0.0's SDK v2 rewrite had turned a full sync
+  into a re-port anyway. The procedure below is kept for reference only, and
+  every "abandon on next full sync" note in this file now just records that an
+  upstream equivalent exists.
 
 ## Sync procedure
 
@@ -175,6 +177,105 @@ Changes whose only content is maintaining *this file* are not listed above —
 they would add a row saying they added a row. `zlkukozk` is listed because it
 created the file; subsequent table-keeping changes are not. Check
 `jj log -r 'main@upstream..main'` if you need the literal stack.
+
+### v2.3.3 audit (2026-11-29) — nothing taken; full sync retired
+
+Upstream shipped 66 commits from v1.46.0 to v2.3.3 (v2.0.0 on 2026-11-26
+through v2.3.3 on 2026-11-29). Verdict: **take nothing.** No commit fixes a bug
+the consumer can reach. Almost all of it is new surface: design-system
+adherence, SVG/image/asset import-export, FigJam diagrams, Code Connect, HTML
+import, lint accuracy.
+
+**Decision: no full sync, ever.** The fork stays on the v1.36.0 base and takes
+only cherry-picks (see Default posture). For scale: v2.0.0 is one squashed
+commit, `d1b831d0`. It moved the local server to MCP SDK v2
+(`@modelcontextprotocol/server` + `/node`) and zod 4, and it rewrote
+`server.tool` → `registerTool` with ~2.5k-line diffs in each of `local.ts`,
+`write-tools.ts` and `figma-tools.ts`. Every fork hunk there would conflict, and
+the fork's HTTP transport, built on SDK v1's `StreamableHTTPServerTransport`,
+would have to be rewritten.
+
+Considered and not taken:
+
+| Upstream | What | Why not |
+|---|---|---|
+| `1c1ffbc2` (v2.1.0) | `src/core/bridge-result.ts`: in the shared response path (`websocket-server.ts:520`), any `{success:false}` plugin reply rejects, except EXECUTE_CODE | Every used tool is already covered. `rename_node` was guarded upstream before v1.36; `rename_variable`/`delete_variable` by `olmpyolytzzy`; `get_status`/`get_variables` check their own payloads. `execute`, both batch tools and `setup_design_tokens` ride EXECUTE_CODE, which it exempts. If ever wanted, it's a small conflict: the response hunk's context includes `this.clearStall(...)` from `088228df`, which was not taken. Side effect: it makes `figma_update_variable`'s "value had already applied" note unreachable |
+| `2484d1c7` (v2.3.3) | Held pin. A pinned file that disconnects keeps the pin, untargeted commands are refused, and `figma_navigate` to an unconnected file returns `isError` `FILE_NOT_CONNECTED` | **The fork has the bug.** Its grace timer releases the lock and moves `_activeFileKey`, and `sendCommand` falls through to `_activeFileKey`. The consumer can't trigger it: it sends `fileKey`/`fileUrl` on every call except `get_status`, never calls `figma_navigate` or `lock`, and `ptsyuqzy` refuses an unconnected target. `websocket-server.ts` and its test merge clean; `local.ts` needs ~25 lines by hand. **Take it if another client ever shares the daemon and uses `lock`** |
+| `1ad206a5` (v2.1.2, #155) | Explains "all bridge ports are taken" | Reads `PortFileData.lastToolCall` from upstream's LRU work, which the fork lacks. The consumer could never see it: with no WS port bound, `mcpHttpPort` is never advertised (fork `local.ts:3882`) |
+| `79e604be` (v2.1.2) | hono 4.13.23, @hono/node-server 2.1.11, and an `overrides` entry so `agents` shares SDK 1.32 | Fork `npm audit --omit=dev`: 25 packages (1 critical, 17 high), none reachable from the local daemon. They are Cloud-only (the SDK 1.26 nested under `agents`, the `@cloudflare/puppeteer` tree) or SDK transitives (express, body-parser, qs, proxy-addr) that `node:http` serving never runs. Lockfile-only bumps within SDK 1.32.2's ranges plus the one `overrides` line would clear most of the count, `mplnqyxt`-style. That is hygiene only. The one reachable advisory, zod GHSA-mrhx-c7xc-m3w5 (oversized-collection validation; needs a hostile local client), is fixed only in zod ≥ 4.6.6 |
+
+**Untouched on the used surface.**
+- No 2.x commit touches `ui.html`, `websocket-connector.ts`, `figma-connector.ts`
+  or the cloud relay, so the dispatch-budget deltas are unaffected.
+- No `code.js` handler the consumer uses changed (EXECUTE_CODE, the variable
+  commands, RENAME_NODE). `figma_execute` changed only in its description.
+- The plugin still handles the same 90 message types as at v1.36.0: 2.x
+  features ship as server-built scripts through EXECUTE_CODE. Expect
+  plugin-side cherry-picks to stay rare.
+- The `import(` / `import //` / `import /*` escaping (`cf0d580a`, `cff57e94`,
+  `sandboxSafeJson`) covers only the new asset, diagram, HTML and Code Connect
+  scripts, not `figma_execute` or the batch/setup scripts. In both trees a name
+  or value containing one of those still fails the batch loudly.
+
+**Soft successes on the fork (upstream identical, no fix exists).**
+- A `figma_execute` script that throws returns `{success:false}` without
+  `isError`.
+- `setup_design_tokens` value-pass failures stay `success:true` with
+  `valueErrors`, and unresolvable brace references go only to `warnings`.
+- Batch tools say `success:true` at top level even when every item failed.
+
+The consumer reads all three at the payload level (verified in its adapter),
+so no action.
+
+**Protocol versions** (checked against the live daemon on 2026-11-29):
+- The consumer's client (rmcp 1.2.0, `LATEST = V_2025_06_18`) asks for
+  `2025-06-18`. The fork's SDK 1.32.2 accepts `2024-10-07` through
+  `2025-11-25` and answers `2025-06-18`.
+- An `initialize` asking for `2026-07-28`, upstream 2.x's protocol, is answered
+  with `2025-11-25`. rmcp doesn't reject the server's choice, and it sends
+  whatever the server answered as `mcp-protocol-version` on later requests
+  (rmcp 1.2.0 `src/transport/streamable_http_client.rs:350-356`). So an rmcp
+  that defaults to 2026-07-28 still works, as long as it sends `initialize`.
+- What breaks is a request that skips `initialize` and sends
+  `mcp-protocol-version: 2026-07-28`. That gets a 400 "Unsupported protocol
+  version". Recheck whenever the consumer bumps rmcp.
+
+**Running stock upstream instead of the fork** is blocked on more than the
+contract changes (`FIGMA_MCP_HTTP_PORT`, port-file `mcpHttpUrl`, sessions for
+2025-era clients):
+- `fileKey` exists only on `figma_execute`. 2.x strips unknown arguments, so
+  the six write tools would silently write to the active file.
+- `setup_design_tokens` caps modes at `.max(4)` (`wtmsxxmtzuzs` allows 40),
+  with no mode-limit rollback (`kmmtnwuwvmru`/`kntlltrklxvz`) and no
+  created/id/valueSet failure rows (`tsvollnpsnpk`).
+- The stdin-EOF exit is still unconditional (`local.ts:4658`,
+  `onStdinClosed` → `gracefulExit(0)`).
+- Toolsets hide the five variable writes (`variables`) and `get_styles`
+  (`inspect`) unless `FIGMA_TOOLSETS` is set. The consumer checks `tools/list`
+  for `fileKey` and refuses servers ≥ 1.0.0.
+
+**Corrections to this file found by the audit:**
+- **#95 was fixed upstream in v1.40.5** (`30f974f2`, `version:
+  getServerVersion()`), before the v1.46.0 audit, which missed it. All eight
+  tracked issues (#48 #52 #94 #95 #98 #99 #100 #101) are now closed upstream.
+- **The used set is 9, not 10.** The consumer has dropped `figma_get_styles`
+  from its allowlist. "Used-10" throughout this file now means those 9.
+- **The delta table is incomplete.** `olmpyolytzzy` (result.success guards in
+  the eight single-op variable tools, 0.4.0) and most 0.4–0.5 changes have no
+  row; some appear only under "Watch for next sync". Those changes are the
+  mode-limit/rollback set, the dispatch budget, orphan cleanup, `lmprykvqsnmu`
+  and `qnkwuzovqwyp`.
+- **Four short IDs in the table are divergent.** `ouvpoytt`, `mnklvnvw`,
+  `yvxwpsul` and `kxmwyluz` each also name a hidden stale copy, so
+  `jj log -r <id>` errors at any prefix length. Use
+  `change_id(<id>) & ::main`.
+
+**Worth knowing, not code:**
+- Figma's team-library calls can stay pending forever (`96298ccb`). Race any
+  `figma.teamLibrary.*` await in a `figma_execute` script against a timer.
+- Before deleting or renaming a variable, check what aliases it.
+  `figma_find_usages` (`src/core/usage-tools.ts`) is Plugin-API-only and walks
+  the alias closure, so a `figma_execute` script can replicate it.
 
 ### v1.46.0 audit (2026-11-07) — cherry-picks, no sync
 
