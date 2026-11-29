@@ -47,7 +47,11 @@ import { registerTokensTools } from "./core/tokens-tools.js";
 import { wrapServerForIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
 import type { IFigmaConnector } from "./core/figma-connector.js";
-import { FigmaWebSocketServer, getBundledPluginVersion } from "./core/websocket-server.js";
+import {
+	FigmaWebSocketServer,
+	getBundledPluginVersion,
+	heldPinStatusWarning,
+} from "./core/websocket-server.js";
 import { WebSocketConnector } from "./core/websocket-connector.js";
 import {
 	DEFAULT_WS_PORT,
@@ -1019,7 +1023,7 @@ class LocalFigmaConsoleMCP {
 		// Tool 6: Navigate / switch active file
 		server.tool(
 			"figma_navigate",
-			"Switch the active Figma file target among files that already have the Desktop Bridge plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns guidance for the user to open the Desktop Bridge plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. Switching to another file (or lock: false) releases the pin; it also releases automatically if the pinned file disconnects.",
+			"Switch the active Figma file target among files that already have the Desktop Bridge plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns an error with guidance for the user to open the Desktop Bridge plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. If the pinned file disconnects, the pin is held (untargeted commands are refused rather than routed elsewhere) until it reconnects, you switch files, or you unlock with lock: false.",
 			{
 				url: z
 					.string()
@@ -1105,7 +1109,7 @@ class LocalFigmaConsoleMCP {
 															isActive: f.fileKey === requestedFileKey,
 														})),
 														message: `Switched active file to "${targetFile.fileName}". All tools now target this file.` +
-															(lock ? " Target is pinned — it won't move until you switch files or the plugin disconnects." : ""),
+															(lock ? " Target is pinned — it won't move until you switch files or unlock." : ""),
 														ai_instruction:
 															"Active file has been switched via WebSocket. All subsequent tool calls (figma_get_variables, figma_execute, etc.) will target this file. No browser navigation needed." +
 															(lock ? " The target is now pinned to this file." : ""),
@@ -1117,15 +1121,28 @@ class LocalFigmaConsoleMCP {
 								}
 							}
 
+							// Pinning a file that isn't open holds commands for it, so they can't
+							// fall through to whichever file is active. Without lock the target
+							// stays where it was; either way this is an error the agent must see.
+							const heldFor = lock && requestedFileKey ? requestedFileKey : null;
+							if (heldFor) this.wsServer.holdPin(heldFor);
+							const stillActive = heldFor ? null : this.wsServer.getConnectedFileInfo();
 							return {
+								isError: true,
 								content: [
 									{
 										type: "text",
 										text: JSON.stringify(
 											{
 												status: "websocket_file_not_connected",
+												code: "FILE_NOT_CONNECTED",
+												target: heldFor
+													? `Pinned to ${requestedFileKey}, which isn't connected: commands without a fileKey are refused until it connects or you switch files.`
+													: stillActive
+														? `Unchanged: tools still target "${stillActive.fileName}" (${stillActive.fileKey}), not the requested file.`
+														: "No file is active.",
 												timestamp: Date.now(),
-												connectedFile: fileInfo
+												connectedFile: !heldFor && fileInfo
 													? {
 															fileName: fileInfo.fileName,
 															fileKey: fileInfo.fileKey,
@@ -1748,6 +1765,7 @@ class LocalFigmaConsoleMCP {
 					const connectedFiles = this.wsServer.getConnectedFiles();
 					const activeFileKey = this.wsServer.getActiveFileKey();
 					const targetLocked = this.wsServer.isTargetLocked();
+					const heldPin = this.wsServer.getHeldPin();
 
 					return {
 						content: [{
@@ -1756,6 +1774,12 @@ class LocalFigmaConsoleMCP {
 								transport: "websocket",
 								activeFileKey,
 								targetLocked,
+								...(heldPin
+									? {
+											pinnedFileNotConnected: heldPin,
+											warning: heldPinStatusWarning(heldPin),
+										}
+									: {}),
 								files: connectedFiles.map(f => ({
 									fileName: f.fileName,
 									fileKey: f.fileKey,
