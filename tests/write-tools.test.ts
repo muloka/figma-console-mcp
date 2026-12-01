@@ -250,19 +250,43 @@ describe("Write Tools", () => {
 	});
 
 	// ========================================================================
-	// fileKey targeting (TECH-32) — the token-sync write tools
+	// fileKey targeting (TECH-32) — all 31 write tools
 	// ========================================================================
 
 	describe("fileKey targeting", () => {
-		// Minimal valid arguments for each tool that takes a target file.
+		// Minimal valid arguments for EVERY tool registered by registerWriteTools.
 		const TARGETABLE: [string, Record<string, unknown>][] = [
 			["figma_execute", { code: "return 1", timeout: 5000 }],
+			["figma_update_variable", { variableId: "VariableID:1:1", modeId: "1:0", value: "#FF0000" }],
+			["figma_create_variable", { name: "a", collectionId: "VariableCollectionId:1:1", resolvedType: "FLOAT" }],
+			["figma_create_variable_collection", { name: "C" }],
 			["figma_delete_variable", { variableId: "VariableID:1:1" }],
+			["figma_delete_variable_collection", { collectionId: "VariableCollectionId:1:1" }],
 			["figma_rename_variable", { variableId: "VariableID:1:1", newName: "renamed" }],
+			["figma_add_mode", { collectionId: "VariableCollectionId:1:1", modeName: "Dark" }],
+			["figma_rename_mode", { collectionId: "VariableCollectionId:1:1", modeId: "1:0", newName: "Light" }],
 			["figma_batch_create_variables", { collectionId: "VariableCollectionId:1:1", variables: [{ name: "a", resolvedType: "FLOAT" }] }],
 			["figma_batch_update_variables", { updates: [{ variableId: "VariableID:1:1", modeId: "1:0", value: 1 }] }],
 			["figma_setup_design_tokens", { collectionName: "C", modes: ["Light"], tokens: [{ name: "a", resolvedType: "FLOAT", values: { Light: 1 } }] }],
+			["figma_instantiate_component", { componentKey: "key-1" }],
+			["figma_set_description", { nodeId: "1:1", description: "desc" }],
+			["figma_add_component_property", { nodeId: "1:1", propertyName: "Show", type: "BOOLEAN" }],
+			["figma_edit_component_property", { nodeId: "1:1", propertyName: "Show#1:1", newValue: { name: "Visible" } }],
+			["figma_delete_component_property", { nodeId: "1:1", propertyName: "Show#1:1" }],
+			["figma_resize_node", { nodeId: "1:1", width: 100, height: 50 }],
+			["figma_move_node", { nodeId: "1:1", x: 10, y: 20 }],
+			["figma_set_fills", { nodeId: "1:1", fills: [{ type: "SOLID", color: "#FF0000" }] }],
+			["figma_set_image_fill", { nodeIds: ["1:1"], imageData: "AAAA" }],
+			["figma_set_strokes", { nodeId: "1:1", strokes: [{ type: "SOLID", color: "#000000" }] }],
+			["figma_clone_node", { nodeId: "1:1" }],
+			["figma_delete_node", { nodeId: "1:1" }],
 			["figma_rename_node", { nodeId: "1:1", newName: "renamed" }],
+			["figma_set_text", { nodeId: "1:1", text: "hi" }],
+			["figma_create_child", { parentId: "1:1", nodeType: "RECTANGLE" }],
+			["figma_arrange_component_set", { componentSetId: "1:1" }],
+			["figma_create_component_set", { componentIds: ["1:1", "1:2"] }],
+			["figma_lint_design", {}],
+			["figma_audit_component_accessibility", {}],
 		];
 
 		let factory: jest.Mock;
@@ -271,6 +295,12 @@ describe("Write Tools", () => {
 			server = createMockServer();
 			factory = jest.fn(async (_fileKey?: string) => mockConnector);
 			registerWriteTools(server as any, factory as any);
+		});
+
+		it("covers every single tool registered by registerWriteTools", () => {
+			expect(TARGETABLE.map(([n]) => n).sort()).toEqual(
+				Object.keys(server._tools).sort(),
+			);
 		});
 
 		it.each(TARGETABLE)("%s keeps fileKey through schema validation", (name, args) => {

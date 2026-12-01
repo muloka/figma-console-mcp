@@ -5,7 +5,7 @@ import { createChildLogger } from "./logger.js";
 const logger = createChildLogger({ component: "write-tools" });
 
 /**
- * Optional target file (TECH-32), on the token-sync write tools. Without it a tool
+ * Optional target file (TECH-32), on all write tools. Without it a tool
  * runs in the active file, as before. With it, the connector is built for that
  * file and every command it sends goes only to that file's plugin.
  */
@@ -174,10 +174,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				.describe(
 					"Set the variable's description (the 'How to use this variable' field; exported as DTCG $description). Pass an empty string to clear it.",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ variableId, modeId, value, description }) => {
+		async ({ variableId, modeId, value, description, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 
 				const hasValueUpdate = modeId !== undefined && value !== undefined;
 				const hasDescriptionUpdate = description !== undefined;
@@ -293,6 +294,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				.describe(
 					"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }",
 				),
+			fileKey: fileKeyArg,
 		},
 		async ({
 			name,
@@ -300,9 +302,10 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 			resolvedType,
 			description,
 			valuesByMode,
+			fileKey,
 		}) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.createVariable(
 					name,
 					collectionId,
@@ -375,10 +378,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				.describe(
 					"Additional mode names to create. Example: ['Dark', 'High Contrast']",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ name, initialModeName, additionalModes }) => {
+		async ({ name, initialModeName, additionalModes, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.createVariableCollection(name, {
 					initialModeName,
 					additionalModes,
@@ -499,10 +503,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				.describe(
 					"The collection ID to delete (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ collectionId }) => {
+		async ({ collectionId, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.deleteVariableCollection(collectionId);
 				if (!result.success) {
 					throw new Error(
@@ -631,10 +636,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				.describe(
 					"The name for the new mode (e.g., 'Dark', 'Mobile', 'High Contrast').",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ collectionId, modeName }) => {
+		async ({ collectionId, modeName, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.addMode(collectionId, modeName);
 				// Keep the plugin's error text intact — for a plan-limit failure it
 				// carries the file's real ceiling ("in addMode: Limited to N modes only").
@@ -702,10 +708,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				.describe(
 					"The new name for the mode (e.g., 'Dark Theme', 'Tablet').",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ collectionId, modeId, newName }) => {
+		async ({ collectionId, modeId, newName, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.renameMode(
 					collectionId,
 					modeId,
@@ -1407,6 +1414,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				.string()
 				.optional()
 				.describe("Parent node ID to append the instance to"),
+			fileKey: fileKeyArg,
 		},
 		async ({
 			componentKey,
@@ -1415,12 +1423,13 @@ After instantiating components, use figma_take_screenshot to verify the result l
 			overrides,
 			position,
 			parentId,
+			fileKey,
 		}) => {
 			try {
 				if (!componentKey && !nodeId) {
 					throw new Error("Either componentKey or nodeId is required");
 				}
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.instantiateComponent(
 					componentKey || "",
 					{
@@ -1498,10 +1507,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				.string()
 				.optional()
 				.describe("Optional rich text description using markdown formatting"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, description, descriptionMarkdown }) => {
+		async ({ nodeId, description, descriptionMarkdown, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.setNodeDescription(
 					nodeId,
 					description,
@@ -1582,10 +1592,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				)
 				.optional()
 				.describe("Preferred components (INSTANCE_SWAP and SLOT only)"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, propertyName, type, defaultValue, description, preferredValues }) => {
+		async ({ nodeId, propertyName, type, defaultValue, description, preferredValues, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const options: Record<string, unknown> = {};
 				if (description) options.description = description;
 				if (preferredValues) options.preferredValues = preferredValues;
@@ -1689,10 +1700,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 						.describe("Preferred values (INSTANCE_SWAP only)"),
 				})
 				.describe("Object with the values to update"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, propertyName, newValue }) => {
+		async ({ nodeId, propertyName, newValue, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.editComponentProperty(
 					nodeId,
 					propertyName,
@@ -1748,10 +1760,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				.describe(
 					"The full property name with suffix (e.g., 'Show Icon#123:456')",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, propertyName }) => {
+		async ({ nodeId, propertyName, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.deleteComponentProperty(
 					nodeId,
 					propertyName,
@@ -1814,10 +1827,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				.describe(
 					"Whether to apply child constraints during resize (default: true)",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, width, height, withConstraints }) => {
+		async ({ nodeId, width, height, withConstraints, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.resizeNode(
 					nodeId,
 					width,
@@ -1871,10 +1885,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 			nodeId: z.string().describe("The node ID to move"),
 			x: z.number().describe("New X position"),
 			y: z.number().describe("New Y position"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, x, y }) => {
+		async ({ nodeId, x, y, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.moveNode(nodeId, x, y);
 
 				if (!result.success) {
@@ -1946,10 +1961,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 					}),
 				)
 				.describe("Array of fill objects"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, fills }) => {
+		async ({ nodeId, fills, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.setNodeFills(nodeId, fills);
 
 				if (!result.success) {
@@ -2000,10 +2016,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 			nodeIds: z.array(z.string()).describe("Array of node IDs to apply the image fill to"),
 			imageData: z.string().describe("Base64-encoded image data (JPEG/PNG)"),
 			scaleMode: z.enum(["FILL", "FIT", "CROP", "TILE"]).optional().describe("How the image fills the node (default: FILL)"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeIds, imageData, scaleMode }) => {
+		async ({ nodeIds, imageData, scaleMode, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.setImageFill(nodeIds, imageData, scaleMode || "FILL");
 
 				if (!result.success) {
@@ -2068,10 +2085,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				.number()
 				.optional()
 				.describe("Stroke thickness in pixels"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, strokes, strokeWeight }) => {
+		async ({ nodeId, strokes, strokeWeight, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.setNodeStrokes(
 					nodeId,
 					strokes,
@@ -2122,10 +2140,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		"Duplicate a node. The clone is placed at a slight offset from the original.",
 		{
 			nodeId: z.string().describe("The node ID to clone"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId }) => {
+		async ({ nodeId, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.cloneNode(nodeId);
 
 				if (!result.success) {
@@ -2172,10 +2191,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		"Delete a node from the canvas. WARNING: This is a destructive operation (can be undone with Figma's undo).",
 		{
 			nodeId: z.string().describe("The node ID to delete"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId }) => {
+		async ({ nodeId, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.deleteNode(nodeId);
 
 				if (!result.success) {
@@ -2286,10 +2306,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				.describe(
 					"Optional font style/weight to apply (e.g., 'Bold', 'Semi Bold'). No-space variants like 'SemiBold' are auto-corrected.",
 				),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, text, fontSize, fontFamily, fontStyle }) => {
+		async ({ nodeId, text, fontSize, fontFamily, fontStyle, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.setTextContent(
 					nodeId,
 					text,
@@ -2369,10 +2390,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				})
 				.optional()
 				.describe("Properties for the new node"),
+			fileKey: fileKeyArg,
 		},
-		async ({ parentId, nodeType, properties }) => {
+		async ({ parentId, nodeType, properties, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.createChildNode(
 					parentId,
 					nodeType,
@@ -2917,10 +2939,11 @@ Non-destructive: rearranges the existing variants in place (grid positions on th
 				})
 				.optional()
 				.describe("Layout options"),
+			fileKey: fileKeyArg,
 		},
-		async ({ componentSetId, componentSetName, options }) => {
+		async ({ componentSetId, componentSetName, options, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 
 				const code = buildArrangeComponentSetCode(
 					componentSetId ?? null,
@@ -3039,6 +3062,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 				})
 				.optional()
 				.describe("Grid layout options, used when autoArrange is true."),
+			fileKey: fileKeyArg,
 		},
 		async ({
 			baseComponentId,
@@ -3050,6 +3074,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			position,
 			autoArrange,
 			arrangeOptions,
+			fileKey,
 		}) => {
 			try {
 				if (!baseComponentId && (!componentIds || componentIds.length === 0)) {
@@ -3085,7 +3110,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 						? `${requestedVariantCount} variants requested — large sets are slow to build (timeout scales automatically, ~1.2s/variant, 2min cap) and heavy base components may still time out. Consider splitting into multiple sets (e.g. one per Size).`
 						: undefined;
 
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.createComponentSet({
 					baseComponentId,
 					properties,
@@ -3204,10 +3229,11 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (10 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
 			maxDepth: z.number().optional().describe("Maximum tree depth to traverse (default: 10)"),
 			maxFindings: z.number().optional().describe("Maximum findings before stopping (default: 100)"),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, rules, maxDepth, maxFindings }) => {
+		async ({ nodeId, rules, maxDepth, maxFindings, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.lintDesign(
 					nodeId,
 					rules || ['wcag', 'design-system', 'layout'],
@@ -3257,10 +3283,11 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 		{
 			nodeId: z.string().optional().describe("Node ID of a COMPONENT_SET, COMPONENT, or INSTANCE to audit. Falls back to current selection if omitted."),
 			targetSize: z.number().optional().describe("Minimum touch target size in px (default: 24 per WCAG 2.5.8). Use 44 for iOS or 48 for Android guidelines."),
+			fileKey: fileKeyArg,
 		},
-		async ({ nodeId, targetSize }) => {
+		async ({ nodeId, targetSize, fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.auditComponentAccessibility(nodeId, targetSize);
 
 				if (!result.success) {

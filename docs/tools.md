@@ -730,7 +730,7 @@ figma_get_file_for_plugin({
 
 ### Targeting a file (`fileKey`)
 
-*Fork addition.* When the Desktop Bridge plugin is open in several files, these tools take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked: `figma_execute`, `figma_setup_design_tokens`, `figma_batch_create_variables`, `figma_batch_update_variables`, `figma_delete_variable`, `figma_rename_variable`, `figma_rename_node`.
+*Fork addition.* When the Desktop Bridge plugin is open in several files, all 31 write tools registered in `src/core/write-tools.ts` (`figma_execute`, variable/collection/mode tools, node manipulation, component instantiation/properties/sets, and design lint/audit tools) take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked.
 
 - Leave `fileKey` out to use the active file, as before.
 - If that file's plugin isn't connected, the call is refused and nothing runs. The error names the file and lists the connected files with their keys. It never falls back to the active file.
