@@ -7,9 +7,8 @@
  */
 
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
 import { ERROR_PREFIX, MCP_NAME, withToolIdentity } from "../src/core/identity";
 
 type ToolResult = { content: Array<{ type: string; text?: string }>; isError?: boolean };
@@ -68,15 +67,6 @@ describe("withToolIdentity", () => {
 		const result = await call(server, "throwing_tool");
 		expect(result.isError).toBe(true);
 		expect(result.content[0].text).toContain(`${ERROR_PREFIX} Desktop Bridge not connected`);
-	});
-
-	it("still wraps the legacy server.tool() registration path", async () => {
-		const server = new IdentifiedMcpServer({ name: "t", version: "0" });
-		server.tool("legacy_tool", "test", {}, async () => ({
-			content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
-		}));
-		const result = await call(server, "legacy_tool");
-		expect(JSON.parse(result.content[0].text!)).toEqual({ _mcp: MCP_NAME, ok: true });
 	});
 
 	it("tags and prefixes exactly once when the class is wrapped twice", async () => {

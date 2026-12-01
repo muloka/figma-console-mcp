@@ -21,7 +21,7 @@
  * Design notes at .notes/VERSION-HISTORY-DIFF-DESIGN.md.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import { extractFileKey } from "./figma-api.js";

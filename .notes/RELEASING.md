@@ -261,8 +261,8 @@ command npm test && command npm run build:local
 ```
 
 Before 0.6.0 this could not be `npm run build`, which chained `build:cloudflare` and
-exited 2 on a known upstream type defect. CI runs the same pair plus the typecheck
-ratchet.
+exited 2 on a known upstream type defect. CI runs the same pair plus a typecheck
+(`npx tsc --noEmit`, must be clean).
 
 ### Phase 5 — publish
 

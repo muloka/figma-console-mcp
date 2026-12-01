@@ -7,7 +7,7 @@
  * to generate code with structural fidelity to the real design system.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import { extractFileKey, formatComponentData } from "./figma-api.js";

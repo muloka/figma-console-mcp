@@ -1,6 +1,9 @@
 import { asRegisterTool } from "./helpers/as-register-tool";
 import { z } from "zod";
-// Same conversion the MCP SDK applies to tool schemas (server/zod-json-schema-compat).
+// Zod 4's JSON Schema conversion with a draft-07 target: the dialect MCP SDK v1
+// sent, and the one in which z.tuple shows up as `items: [...]` (the tuple tests
+// below rely on that). SDK v2 sends draft 2020-12; tools-list-snapshot.test.ts
+// pins that real wire output.
 const zodToJsonSchema = (schema: z.ZodType) =>
 	z.toJSONSchema(schema, { target: "draft-7", io: "input" });
 

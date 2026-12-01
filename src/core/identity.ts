@@ -108,8 +108,9 @@ export function identifyToolHandler<F extends ToolHandler>(handler: F): F {
  *
  * Relies only on the SDK's public registration methods, where the callback is
  * always the last argument. `registerTool` is the path every tool in this
- * codebase uses; SDK v1's legacy `tool` does NOT route through `registerTool`,
- * so it is overridden too while it exists. Nothing else on the server is
+ * codebase uses. SDK v1's legacy `tool` (which did NOT route through
+ * `registerTool`) is wrapped too when a base class has it — SDK v2 does not —
+ * kept for parity with upstream, whose Cloud Mode still runs on v1. Nothing else on the server is
  * touched: low-level request handlers, resources and ext-apps registration all
  * see a stock McpServer.
  *

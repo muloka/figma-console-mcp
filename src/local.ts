@@ -14,9 +14,9 @@
  * - FIGMA_ACCESS_TOKEN environment variable for API access
  */
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { guardLocalHttpRequest } from "./core/http-request-guard.js";
 import { z } from "zod";
@@ -3659,7 +3659,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					// The MCP SDK enforces one-request-per-transport in stateless mode
 					// ("Stateless transport cannot be reused across requests"), so we
 					// create a fresh transport + server per request.
-					const transport = new StreamableHTTPServerTransport({
+					const transport = new NodeStreamableHTTPServerTransport({
 						sessionIdGenerator: undefined,
 					});
 					// IdentifiedMcpServer: every registered handler gets `_mcp` tagging

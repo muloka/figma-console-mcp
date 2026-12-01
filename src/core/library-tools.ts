@@ -10,7 +10,7 @@
  * inspection (componentPropertyDefinitions, variants, visual specs).
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import type { IFigmaConnector } from "./figma-connector.js";

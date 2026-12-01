@@ -1,9 +1,5 @@
-import {
-	App,
-	applyDocumentTheme,
-	applyHostFonts,
-	applyHostStyleVariables,
-} from "@modelcontextprotocol/ext-apps";
+import { App } from "@modelcontextprotocol/ext-apps";
+import { applyHostContext } from "../../shared/ui/host";
 
 // ---------------------------------------------------------------------------
 // State
@@ -34,11 +30,7 @@ app.ontoolresult = () => {
 	fetchData();
 };
 
-app.onhostcontextchanged = (ctx) => {
-	applyDocumentTheme(ctx);
-	applyHostStyleVariables(ctx);
-	applyHostFonts(ctx);
-};
+app.onhostcontextchanged = (ctx) => applyHostContext(ctx);
 
 app.onteardown = async () => ({});
 
@@ -49,12 +41,7 @@ app.onteardown = async () => ({});
 app
 	.connect()
 	.then(async () => {
-		const ctx = await app.getHostContext();
-		if (ctx) {
-			applyDocumentTheme(ctx);
-			applyHostStyleVariables(ctx);
-			applyHostFonts(ctx);
-		}
+		applyHostContext(app.getHostContext());
 		// Fetch full token data (hits server cache from the browse call)
 		await fetchData();
 	})

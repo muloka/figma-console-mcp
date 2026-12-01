@@ -4,7 +4,7 @@
  * and generating platform-agnostic component documentation.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import { extractFileKey } from "./figma-api.js";

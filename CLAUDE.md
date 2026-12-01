@@ -53,7 +53,7 @@ The most comprehensive MCP server for Figma — design tokens, components, varia
 npm run build          # build:local && build:apps (server + the two MCP App bundles)
 npm run build:local    # Server only (tsc -p tsconfig.local.json)
 npm test               # Jest test suite
-npx tsc --noEmit       # Type-check (pre-existing errors in src/apps/*/ui/mcp-app.ts are expected)
+npx tsc --noEmit       # Type-check (must be clean: 0 errors; CI enforces it)
 ```
 
 ## Release Process
@@ -63,7 +63,6 @@ Before any release, read `.notes/RELEASING.md` and follow its **Minimal release*
 ## Known Issues
 
 - **npm publish**: Use `npm publish --ignore-scripts` if prepublishOnly triggers a build failure.
-- **Pre-existing tsc errors**: `src/apps/*/ui/mcp-app.ts` DOM type errors are expected (separate tsconfig files).
 
 ## Architecture
 

@@ -79,7 +79,7 @@ fork's consumer never calls. The standing posture is therefore:
 
 5. **Verify:** `npm test && npm run build:local`
 
-   CI runs this plus the typecheck ratchet automatically — the force-push in
+   CI runs this plus a typecheck automatically — the force-push in
    step 6 fires the `push` trigger, so post-sync verification needs no separate
    discipline. To check a rebase *before* pushing, run the workflow manually via
    `workflow_dispatch`.
@@ -483,18 +483,13 @@ into `.notes/specs/` silently emptied its change.
   - `tests/figma-tools.test.ts` carries 4 fork-only tests guarding this. If the
     patch is dropped, drop them with it — otherwise they fail against upstream's
     (correct-for-upstream) behavior.
-- **Typecheck ratchet baseline is a per-sync triage item.** The baseline lives
-  inline in `.github/workflows/ci.yml` and currently reads: `mcp-app.ts` 6 + 6 —
-  12 errors, all upstream defects in files this fork has no delta on (the two
-  `src/index.ts` entries and the cloudflare target went with Cloud Mode in
-  0.6.0). Any sync touching `src/apps/*/ui/mcp-app.ts` can move these:
-  - *More* errors, or errors in a file not listed → **CI fails**. Either the
-    sync introduced them or the fork did; triage before pushing.
-  - *Fewer* errors → CI passes with a `::notice::` saying the baseline is stale.
-    Lower it in the same change that syncs.
-  - A target reaching **zero** errors → CI fails deliberately, demanding the
-    baseline entries for that target be deleted rather than left to rot.
-  Treat a baseline edit as part of the sync, not a follow-up.
+- **Typecheck is clean and CI requires it (since 0.6.0).** The per-file
+  ratchet that baselined upstream defects is gone: `src/index.ts` left with
+  Cloud Mode, and the two MCP App UIs' 6 + 6 errors (passing the whole host
+  context to ext-apps' theming helpers) were fixed by porting upstream
+  `e777225b`'s `applyHostContext` into `src/apps/shared/ui/host.ts`. A
+  cherry-pick touching `src/apps/*/ui/mcp-app.ts` must keep them on that helper;
+  upstream's later versions of those files are a full rewrite, not a patch.
 - **Upstream tickets** now track the fork deltas: HTTP transport → #48,
   VariableID aliases → #52, close-handler robustness → #94, hardcoded
   serverInfo.version → #95. None are PR'd (fork implements locally); they flag

@@ -1,9 +1,5 @@
-import {
-	App,
-	applyDocumentTheme,
-	applyHostFonts,
-	applyHostStyleVariables,
-} from "@modelcontextprotocol/ext-apps";
+import { App } from "@modelcontextprotocol/ext-apps";
+import { applyHostContext } from "../../shared/ui/host";
 
 // ---------------------------------------------------------------------------
 // Types (inline — client cannot import server modules)
@@ -89,11 +85,7 @@ app.ontoolresult = () => {
 	fetchData();
 };
 
-app.onhostcontextchanged = (ctx) => {
-	applyDocumentTheme(ctx);
-	applyHostStyleVariables(ctx);
-	applyHostFonts(ctx);
-};
+app.onhostcontextchanged = (ctx) => applyHostContext(ctx);
 
 app.onteardown = async () => ({});
 
@@ -104,12 +96,7 @@ app.onteardown = async () => ({});
 app
 	.connect()
 	.then(async () => {
-		const ctx = await app.getHostContext();
-		if (ctx) {
-			applyDocumentTheme(ctx);
-			applyHostStyleVariables(ctx);
-			applyHostFonts(ctx);
-		}
+		applyHostContext(app.getHostContext());
 		await fetchData();
 	})
 	.catch((err) => {
