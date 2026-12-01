@@ -144,4 +144,50 @@ describe("Desktop Bridge relay field passthrough", () => {
 		// The relay fix is worthless if code.js stops reporting it.
 		expect(executeCodeSuccessKeys()).toEqual(expect.arrayContaining(["fileContext", "resultAnalysis"]));
 	});
+
+	it("sends fileContext on every EXECUTE_CODE failure payload in code.js (syntax + runtime)", () => {
+		const marker = "type: 'EXECUTE_CODE_RESULT',";
+		const failurePayloads: string[] = [];
+		let searchFrom = 0;
+		while (searchFrom < codeJs.length) {
+			const at = codeJs.indexOf(marker, searchFrom);
+			if (at === -1) break;
+			searchFrom = at + marker.length;
+			const open = codeJs.lastIndexOf("{", at);
+			let depth = 0;
+			let end = -1;
+			for (let i = open; i < codeJs.length; i++) {
+				const ch = codeJs[i];
+				if (ch === "{" || ch === "[") depth++;
+				else if (ch === "}" || ch === "]") {
+					depth--;
+					if (depth === 0) {
+						end = i;
+						break;
+					}
+				}
+			}
+			if (end === -1) continue;
+			const candidate = codeJs.slice(open + 1, end);
+			if (/\bsuccess:\s*false\b/.test(candidate)) {
+				failurePayloads.push(candidate);
+			}
+		}
+
+		expect(failurePayloads.length).toBeGreaterThanOrEqual(2);
+		for (const payload of failurePayloads) {
+			expect(payload).toMatch(/\bfileContext\s*:/);
+		}
+	});
+
+	it("preserves fileContext and data in handleResult's failure branch", () => {
+		const relay = handleResultBody();
+		const elseIdx = relay.indexOf("} else {");
+		expect(elseIdx).toBeGreaterThan(-1);
+		const failureBranch = relay.slice(elseIdx);
+		expect(failureBranch).toMatch(/msg\.fileContext !== undefined/);
+		expect(failureBranch).toMatch(/errResult\.fileContext = msg\.fileContext/);
+		expect(failureBranch).toMatch(/msg\.data !== undefined/);
+		expect(failureBranch).toMatch(/errResult\.data = msg\.data/);
+	});
 });

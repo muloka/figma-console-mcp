@@ -48,7 +48,9 @@ function dispatch(
 			? message.timeoutMs
 			: null;
 	const HANDLER_TIMEOUT_MS = requestedBudget ? Math.min(requestedBudget + 5000, 310000) : 30000;
-	const handlerPromise = Promise.resolve(handler(message.params || {}));
+	const handlerPromise = new Promise((resolve) => {
+		resolve(handler(message.params || {}));
+	});
 	const timeoutPromise = new Promise((_, reject) => {
 		handlerTimeoutId = setTimeout(() => {
 			if (!handlerSettled) {
@@ -173,6 +175,27 @@ describe("Desktop Bridge handler dispatch", () => {
 		await done;
 
 		expect(JSON.parse(ws.sent[0])).toEqual({ id: 3, error: "boom" });
+	});
+
+	it("synchronous throw in handler: sends the error message back and clears the timer", async () => {
+		const ws = makeWs(1);
+		const { done, timerCleared } = dispatch(
+			() => {
+				throw new Error("InvalidCharacterError: bad base64");
+			},
+			{ id: 31, method: "SET_IMAGE_FILL" },
+			ws,
+			9223,
+			jest.fn(),
+		);
+		await done;
+
+		expect(timerCleared()).toBe(true);
+		expect(ws.sent).toHaveLength(1);
+		expect(JSON.parse(ws.sent[0])).toEqual({
+			id: 31,
+			error: "InvalidCharacterError: bad base64",
+		});
 	});
 
 	it("timeout: a handler that never resolves rejects after 30s with a named error", async () => {
@@ -320,6 +343,15 @@ describe("Desktop Bridge handler dispatch", () => {
 			"var HANDLER_TIMEOUT_MS = requestedBudget ? Math.min(requestedBudget + 5000, 310000) : 30000;",
 		);
 		expect(ui).toContain("Promise.race([handlerPromise, timeoutPromise])");
+		// Synchronous throws inside handler() must reject into the Promise chain.
+		expect(ui).toContain("var handlerPromise = new Promise(function(resolve) {");
+		// Connection removal must match socket identity (not port) and track CONNECTING handshakes with a stale timeout.
+		expect(ui).toContain("return c.ws !== targetWs;");
+		expect(ui).toContain("removeConnection(activeWs);");
+		expect(ui).toContain("var CONNECT_STALE_TIMEOUT_MS = 10000;");
+		// escHtml must escape quotes since log() interpolates into title="...".
+		expect(ui).toContain(".replace(/\"/g, '&quot;')");
+		expect(ui).toContain(".replace(/'/g, '&#39;')");
 		// The timer must be captured and cleared on settle (the cleanup this test suite adds).
 		expect(ui).toContain("handlerTimeoutId = setTimeout(");
 		expect(ui).toMatch(

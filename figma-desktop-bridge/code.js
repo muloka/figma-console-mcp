@@ -525,7 +525,11 @@ figma.ui.onmessage = async (msg) => {
           type: 'EXECUTE_CODE_RESULT',
           requestId: msg.requestId,
           success: false,
-          error: 'Syntax error: ' + syntaxErrorMsg
+          error: 'Syntax error: ' + syntaxErrorMsg,
+          fileContext: {
+            fileName: figma.root.name,
+            fileKey: figma.fileKey || null
+          }
         });
         return;
       }
@@ -601,7 +605,11 @@ figma.ui.onmessage = async (msg) => {
         type: 'EXECUTE_CODE_RESULT',
         requestId: msg.requestId,
         success: false,
-        error: errorName + ': ' + errorMsg
+        error: errorName + ': ' + errorMsg,
+        fileContext: {
+          fileName: figma.root.name,
+          fileKey: figma.fileKey || null
+        }
       });
     }
   }
