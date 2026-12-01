@@ -175,6 +175,9 @@ As of 2026-07-20, synced onto upstream **v1.36.0**:
 | `ntksozps` | fix: harden local HTTP transport, port discovery, heartbeat, and write tools | Fork-authored server-only hardening: wraps `reqServer` for `_mcp` identity before `registerTools()` on `/mcp` and closes on `res.close`; tightens `http-request-guard.ts` to exact loopback `host:port` + `http(s):` Origin; replaces CJS `require('child_process')` in `port-discovery.ts` (making startup orphan reaping actually run under ESM), adds 3-way `isMcpProcess` check + eviction candidate loop + PID-checked `unadvertisePort`; guards `ws.ping()` in `startHeartbeat()`; adds `VariableID:` aliases to `figma_batch_update_variables` + `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA` validation across batch variable tools; wires `invalidateVariablesCache()` on variable writes |
 | `mowvntys` | fix(bridge): preserve error fileContext/data, guard sync throws and socket races, escape log HTML | Fork-authored plugin-side hardening (`code.js` + `ui.html`): includes `fileContext` on both `EXECUTE_CODE` failure paths (syntax + runtime) and forwards `msg.fileContext`/`msg.data` in `handleResult`'s failure branch (preserving `CREATE_STICKIES` partial-failure orphan IDs); catches synchronous throws in `attachWsHandlers` via `new Promise(resolve => resolve(handler(...)))`; matches `removeConnection` by socket ref, tracks in-flight `CONNECTING` handshakes with a 10s cap; escapes quotes in `escHtml()`. Requires plugin re-import/re-run (`PLUGIN_VERSION` remains `1.35.0`) |
 | `tzzzwtkk` | feat(bridge): extend optional fileKey targeting to all 31 write tools | Fork-authored. Extends `fileKey: fileKeyArg` + `getDesktopConnector(fileKey)` from the original 7 tools (`ptsyuqzy`) to all 31 tools in `src/core/write-tools.ts` (variables, collections, modes, node manipulation, components, lint/audit) so concurrent HTTP/agent clients can target a file safely instead of relying on the server-wide active-file pointer or lock. Guarded by an exhaustive coverage test in `tests/write-tools.test.ts` |
+| `lmwoswpp` | fix(bridge): never send a pinned file's commands to another file | Cherry-picked held-pin hunks from upstream `2484d1c7` (v2.3.3), with `src/local.ts` hand-ported to SDK v1. Holds a disconnected or not-yet-open pin in `_heldPin` so untargeted commands are refused rather than routed to another file (preserving stored `fileName` when re-held for the same key); explicit `fileKey` calls still reach other connected files; `figma_navigate` returns `isError` (`FILE_NOT_CONNECTED`) and `figma_list_open_files` reports `pinnedFileNotConnected` |
+| `vvyxvmmm` | fix(write-tools): escape batch/setup variable JSON with sandboxSafeJson | Fork-applied. Reuses upstream's `sandboxSafeJson` helper (`src/core/assets/plugin-scripts.ts`) on all six `JSON.stringify` interpolations in `figma_batch_create_variables`, `figma_batch_update_variables`, and `figma_setup_design_tokens` (upstream never applied it to those scripts). Prevents Figma's import-expression scanner and raw U+2028/U+2029 from failing batches on caller strings |
+| `mnkqsmpz` | fix(bridge): fall back to 127.0.0.1 when the IPv6 loopback can't be reached | Cherry-picked from upstream `33b18b4d` (v2.5.1), dropping the `docs/troubleshooting.md` hunk (references upstream v2.5.1). Probes `::1` once after default `localhost` bind and re-binds on `127.0.0.1` if unreachable; surfaces `loopbackFallback` in `figma_get_status`. Not live-tested on `::1` locally (WSL resolves `localhost` to IPv4) |
 
 Changes whose only content is maintaining *this file* are not listed above —
 they would add a row saying they added a row. `zlkukozk` is listed because it
@@ -203,7 +206,7 @@ Considered and not taken:
 | Upstream | What | Why not |
 |---|---|---|
 | `1c1ffbc2` (v2.1.0) | `src/core/bridge-result.ts`: in the shared response path (`websocket-server.ts:520`), any `{success:false}` plugin reply rejects, except EXECUTE_CODE | Every used tool is already covered. `rename_node` was guarded upstream before v1.36; `rename_variable`/`delete_variable` by `olmpyolytzzy`; `get_status`/`get_variables` check their own payloads. `execute`, both batch tools and `setup_design_tokens` ride EXECUTE_CODE, which it exempts. If ever wanted, it's a small conflict: the response hunk's context includes `this.clearStall(...)` from `088228df`, which was not taken. Side effect: it makes `figma_update_variable`'s "value had already applied" note unreachable |
-| `2484d1c7` (v2.3.3) | Held pin. A pinned file that disconnects keeps the pin, untargeted commands are refused, and `figma_navigate` to an unconnected file returns `isError` `FILE_NOT_CONNECTED` | **The fork has the bug.** Its grace timer releases the lock and moves `_activeFileKey`, and `sendCommand` falls through to `_activeFileKey`. The consumer can't trigger it: it sends `fileKey`/`fileUrl` on every call except `get_status`, never calls `figma_navigate` or `lock`, and `ptsyuqzy` refuses an unconnected target. `websocket-server.ts` and its test merge clean; `local.ts` needs ~25 lines by hand. **Take it if another client ever shares the daemon and uses `lock`** |
+| `2484d1c7` (v2.3.3) | Held pin. A pinned file that disconnects keeps the pin, untargeted commands are refused, and `figma_navigate` to an unconnected file returns `isError` `FILE_NOT_CONNECTED` | **Taken (`lmwoswpp`, 2026-12-01).** Originally deferred because the consumer sends `fileKey` on writes and never uses `lock`; taken once agents also shared the daemon directly and used `figma_navigate({ lock: true })`. `websocket-server.ts` and `tests/websocket-bridge.test.ts` merged clean; `local.ts` hand-ported (~25 lines) |
 | `1ad206a5` (v2.1.2, #155) | Explains "all bridge ports are taken" | Reads `PortFileData.lastToolCall` from upstream's LRU work, which the fork lacks. The consumer could never see it: with no WS port bound, `mcpHttpPort` is never advertised (fork `local.ts:3882`) |
 | `79e604be` (v2.1.2) | hono 4.13.23, @hono/node-server 2.1.11, and an `overrides` entry so `agents` shares SDK 1.32 | Fork `npm audit --omit=dev`: 25 packages (1 critical, 17 high), none reachable from the local daemon. They are Cloud-only (the SDK 1.26 nested under `agents`, the `@cloudflare/puppeteer` tree) or SDK transitives (express, body-parser, qs, proxy-addr) that `node:http` serving never runs. Lockfile-only bumps within SDK 1.32.2's ranges plus the one `overrides` line would clear most of the count, `mplnqyxt`-style. That is hygiene only. The one reachable advisory, zod GHSA-mrhx-c7xc-m3w5 (oversized-collection validation; needs a hostile local client), is fixed only in zod ≥ 4.6.6 |
 
@@ -216,9 +219,29 @@ Considered and not taken:
   features ship as server-built scripts through EXECUTE_CODE. Expect
   plugin-side cherry-picks to stay rare.
 - The `import(` / `import //` / `import /*` escaping (`cf0d580a`, `cff57e94`,
-  `sandboxSafeJson`) covers only the new asset, diagram, HTML and Code Connect
-  scripts, not `figma_execute` or the batch/setup scripts. In both trees a name
-  or value containing one of those still fails the batch loudly.
+  `sandboxSafeJson`) covers only upstream's new asset, diagram, HTML and Code
+  Connect scripts, not `figma_execute` or the batch/setup scripts. **Fork-applied
+  (`vvyxvmmm`, 2026-12-01):** the fork now wraps all six `JSON.stringify`
+  interpolations in `figma_batch_create_variables`,
+  `figma_batch_update_variables` and `figma_setup_design_tokens` with
+  `sandboxSafeJson`.
+
+### v2.5.1 intake (2026-12-01) — three cherry-picks taken
+
+Widened intake beyond consumer-only call sites to cover direct agent use of
+the shared daemon and macOS hosts (policy unchanged: frozen v1.36.0 base,
+cherry-picks only).
+
+- **Taken:** `lmwoswpp` (held pin from `2484d1c7` / v2.3.3), `vvyxvmmm`
+  (fork-applied `sandboxSafeJson` on the three batch/setup variable scripts),
+  `mnkqsmpz` (IPv6 loopback fallback from `33b18b4d` / v2.5.1).
+- **Not taken:** `1c1ffbc2` (`bridgeCommandFailure`, v2.1.0) — strips `data`
+  and `fileContext` on failure replies (regressing `CREATE_STICKIES`
+  partial-failure orphan IDs and `figma_update_variable`'s "value had already
+  applied" note).
+- **Deferred:** `088228df` (stuck-plugin fail-fast) — conflicts with fork
+  timeout/`fileKey` deltas and requires consumer coordination on "nothing was
+  sent" semantics.
 
 **Soft successes on the fork (upstream identical, no fix exists).**
 - A `figma_execute` script that throws returns `{success:false}` without
