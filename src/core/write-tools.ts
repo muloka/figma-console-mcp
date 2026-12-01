@@ -37,6 +37,26 @@ const HEX_TO_RGBA_HELPER = `function hexToRgba(hex) {
   };
 }`;
 
+/**
+ * Rewrite serialized JSON before interpolating it into a Figma plugin script.
+ *
+ * Figma's plugin sandbox refuses a whole script whose source text matches its
+ * import-expression scanner (`/^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/m`),
+ * even inside string literals, and older JS parsers reject raw U+2028/U+2029
+ * inside string literals. In JSON, `(` and `import` only ever appear inside
+ * string literals and neither is part of an escape sequence, so replacing
+ * them with unicode escapes is lossless on parse.
+ *
+ * Adapted from upstream `sandboxSafeJson` (`src/core/assets/plugin-scripts.ts`).
+ */
+export function sandboxSafeJson(json: string): string {
+	return json
+		.replace(/\u2028/g, "\\u2028")
+		.replace(/\u2029/g, "\\u2029")
+		.replace(/\(/g, "\\u0028")
+		.replace(/import/gi, (m) => (m[0] === "i" ? "\\u0069" : "\\u0049") + m.slice(1));
+}
+
 export interface WriteToolsOptions {
 	/** Called after a variable, collection, or mode write succeeds so caches can invalidate immediately. */
 	onVariableWrite?: () => void;
@@ -812,8 +832,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 
 				const script = `
 const results = [];
-const collectionId = ${JSON.stringify(collectionId)};
-const vars = ${JSON.stringify(variables)};
+const collectionId = ${sandboxSafeJson(JSON.stringify(collectionId))};
+const vars = ${sandboxSafeJson(JSON.stringify(variables))};
 
 ${HEX_TO_RGBA_HELPER}
 
@@ -953,7 +973,7 @@ return {
 
 				const script = `
 const results = [];
-const updates = ${JSON.stringify(updates)};
+const updates = ${sandboxSafeJson(JSON.stringify(updates))};
 
 ${HEX_TO_RGBA_HELPER}
 
@@ -1094,9 +1114,9 @@ return {
 				const connector = await getDesktopConnector(fileKey);
 
 				const script = `
-const collectionName = ${JSON.stringify(collectionName)};
-const modeNames = ${JSON.stringify(modes)};
-const tokenDefs = ${JSON.stringify(tokens)};
+const collectionName = ${sandboxSafeJson(JSON.stringify(collectionName))};
+const modeNames = ${sandboxSafeJson(JSON.stringify(modes))};
+const tokenDefs = ${sandboxSafeJson(JSON.stringify(tokens))};
 
 ${HEX_TO_RGBA_HELPER}
 

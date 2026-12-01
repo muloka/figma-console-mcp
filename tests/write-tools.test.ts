@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { registerWriteTools } from "../src/core/write-tools";
+import { registerWriteTools, sandboxSafeJson } from "../src/core/write-tools";
 import {
 	componentSetTimeoutMs,
 	componentSetVariantCount,
@@ -1232,5 +1232,246 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		expect(result.error).toBe("boom-combine");
 		expect(c1.name).toBe("Btn A");
 		expect(c2.name).toBe("Btn B");
+	});
+});
+
+// ============================================================================
+// sandboxSafeJson — Figma sandbox import-expression scanner & U+2028/U+2029
+// ============================================================================
+
+describe("sandboxSafeJson in batch/setup variable scripts", () => {
+	// Exact scanner regex from Figma's bundle (see tests/plugin-assets-parse.test.ts).
+	const FIGMA_IMPORT_SCANNER = /^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/m;
+	const FIGMA_IMPORT_SCANNER_CI = /^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/im;
+
+	const ADVERSARIAL_STRINGS = [
+		"Before import (Figma Console MCP)",
+		"url import // comment",
+		"css import /* block */",
+		"multiline import\n// next line",
+		"html import <!-- open",
+		"html import --> close",
+		"UPPER IMPORT(foo)",
+		"Mixed Import /* bar */",
+		"line\u2028sep and para\u2029sep",
+		'quotes "and" \\backslashes\\ (parens) import(x)',
+	];
+
+	it("round-trips adversarial strings losslessly via JSON.parse and JS literal evaluation", () => {
+		const payload = {
+			samples: ADVERSARIAL_STRINGS,
+			nested: { "import (key)": "import // val", num: 42, ok: true },
+		};
+		const safe = sandboxSafeJson(JSON.stringify(payload));
+
+		expect(FIGMA_IMPORT_SCANNER.test(safe)).toBe(false);
+		expect(FIGMA_IMPORT_SCANNER_CI.test(safe)).toBe(false);
+		expect(safe).not.toContain("\u2028");
+		expect(safe).not.toContain("\u2029");
+		expect(JSON.parse(safe)).toEqual(payload);
+		// Evaluate as a real JS literal (the way batch scripts interpolate it)
+		expect(new Function(`return (${safe});`)()).toEqual(payload);
+	});
+
+	it("protects figma_batch_create_variables scripts and preserves values losslessly", async () => {
+		const created: Array<{ name: string; description: string; values: Record<string, unknown> }> = [];
+		const figma = {
+			variables: {
+				getVariableCollectionByIdAsync: async (id: string) => ({ id }),
+				createVariable: (name: string) => {
+					const rec = {
+						id: `VariableID:1:${created.length + 1}`,
+						name,
+						description: "",
+						values: {} as Record<string, unknown>,
+						setValueForMode(modeId: string, val: unknown) {
+							this.values[modeId] = val;
+						},
+					};
+					created.push(rec);
+					return rec;
+				},
+			},
+		};
+		const capturedScripts: string[] = [];
+		const localServer = createMockServer();
+		const connector = {
+			executeCodeViaUI: jest.fn(async (script: string) => {
+				capturedScripts.push(script);
+				const fn = new Function(
+					"figma",
+					`"use strict"; return (async () => {\n${script}\n})();`,
+				);
+				return { success: true, result: await fn(figma) };
+			}),
+		};
+		registerWriteTools(localServer as any, async () => connector as any);
+
+		const tool = localServer._getTool("figma_batch_create_variables");
+		const result = await tool.handler({
+			collectionId: "VariableCollectionId:import (1)",
+			variables: [
+				{
+					name: "copy/import // label",
+					resolvedType: "STRING",
+					description: "desc import /* block */\u2028line2",
+					valuesByMode: { "1:0": "IMPORT(x) and import --> y\u2029end" },
+				},
+			],
+		});
+
+		expect(capturedScripts).toHaveLength(1);
+		expect(FIGMA_IMPORT_SCANNER.test(capturedScripts[0])).toBe(false);
+		expect(FIGMA_IMPORT_SCANNER_CI.test(capturedScripts[0])).toBe(false);
+		expect(capturedScripts[0]).not.toContain("\u2028");
+		expect(capturedScripts[0]).not.toContain("\u2029");
+
+		const parsed = parseResult(result);
+		expect(parsed.success).toBe(true);
+		expect(parsed.created).toBe(1);
+		expect(created[0].name).toBe("copy/import // label");
+		expect(created[0].description).toBe("desc import /* block */\u2028line2");
+		expect(created[0].values["1:0"]).toBe("IMPORT(x) and import --> y\u2029end");
+	});
+
+	it("protects figma_batch_update_variables scripts and preserves values losslessly", async () => {
+		const updated: Record<string, unknown> = {};
+		const figma = {
+			variables: {
+				getVariableByIdAsync: async (id: string) => ({
+					id,
+					name: "label",
+					resolvedType: "STRING",
+					setValueForMode(modeId: string, val: unknown) {
+						updated[modeId] = val;
+					},
+				}),
+			},
+		};
+		const capturedScripts: string[] = [];
+		const localServer = createMockServer();
+		const connector = {
+			executeCodeViaUI: jest.fn(async (script: string) => {
+				capturedScripts.push(script);
+				const fn = new Function(
+					"figma",
+					`"use strict"; return (async () => {\n${script}\n})();`,
+				);
+				return { success: true, result: await fn(figma) };
+			}),
+		};
+		registerWriteTools(localServer as any, async () => connector as any);
+
+		const tool = localServer._getTool("figma_batch_update_variables");
+		const adversarialValue = "import (a) import // b import /* c */ import\n// d import --> e\u2028\u2029";
+		const result = await tool.handler({
+			updates: [
+				{
+					variableId: "VariableID:1:2",
+					modeId: "1:0",
+					value: adversarialValue,
+				},
+			],
+		});
+
+		expect(capturedScripts).toHaveLength(1);
+		expect(FIGMA_IMPORT_SCANNER.test(capturedScripts[0])).toBe(false);
+		expect(FIGMA_IMPORT_SCANNER_CI.test(capturedScripts[0])).toBe(false);
+		expect(capturedScripts[0]).not.toContain("\u2028");
+		expect(capturedScripts[0]).not.toContain("\u2029");
+
+		const parsed = parseResult(result);
+		expect(parsed.success).toBe(true);
+		expect(parsed.updated).toBe(1);
+		expect(updated["1:0"]).toBe(adversarialValue);
+	});
+
+	it("protects figma_setup_design_tokens scripts and preserves collection, modes, names, descriptions, and values", async () => {
+		let createdCollectionName = "";
+		const renamedModes: string[] = [];
+		const createdVars: Array<{ name: string; description: string; values: Record<string, unknown> }> = [];
+		const figma = {
+			variables: {
+				createVariableCollection: (name: string) => {
+					createdCollectionName = name;
+					return {
+						id: "VariableCollectionId:1:1",
+						name,
+						modes: [{ modeId: "m0", name: "Mode 1" }],
+						renameMode(_id: string, newName: string) {
+							renamedModes.push(newName);
+						},
+						addMode(newName: string) {
+							renamedModes.push(newName);
+							return `m${renamedModes.length}`;
+						},
+					};
+				},
+				createVariable: (name: string) => {
+					const rec = {
+						id: `VariableID:1:${createdVars.length + 1}`,
+						name,
+						description: "",
+						values: {} as Record<string, unknown>,
+						setValueForMode(modeId: string, val: unknown) {
+							this.values[modeId] = val;
+						},
+					};
+					createdVars.push(rec);
+					return rec;
+				},
+				createVariableAlias: (v: { id: string }) => ({ type: "VARIABLE_ALIAS", id: v.id }),
+				getLocalVariablesAsync: async () => [],
+				getLocalVariableCollectionsAsync: async () => [],
+			},
+		};
+		const capturedScripts: string[] = [];
+		const localServer = createMockServer();
+		const connector = {
+			executeCodeViaUI: jest.fn(async (script: string) => {
+				capturedScripts.push(script);
+				const fn = new Function(
+					"figma",
+					`"use strict"; return (async () => {\n${script}\n})();`,
+				);
+				return { success: true, result: await fn(figma) };
+			}),
+		};
+		registerWriteTools(localServer as any, async () => connector as any);
+
+		const tool = localServer._getTool("figma_setup_design_tokens");
+		const colName = "Tokens import (2026)";
+		const mode0 = "Mode import // light";
+		const mode1 = "Mode IMPORT(/* dark */)";
+		const tokName = "text/import <!-- greeting";
+		const tokDesc = "note import --> end\u2028line";
+		const tokVal = "import\n// value\u2029ok";
+		const result = await tool.handler({
+			collectionName: colName,
+			modes: [mode0, mode1],
+			tokens: [
+				{
+					name: tokName,
+					resolvedType: "STRING",
+					description: tokDesc,
+					values: { [mode0]: tokVal, [mode1]: "plain" },
+				},
+			],
+		});
+
+		expect(capturedScripts).toHaveLength(1);
+		expect(FIGMA_IMPORT_SCANNER.test(capturedScripts[0])).toBe(false);
+		expect(FIGMA_IMPORT_SCANNER_CI.test(capturedScripts[0])).toBe(false);
+		expect(capturedScripts[0]).not.toContain("\u2028");
+		expect(capturedScripts[0]).not.toContain("\u2029");
+
+		const parsed = parseResult(result);
+		expect(parsed.success).toBe(true);
+		expect(parsed.created).toBe(1);
+		expect(createdCollectionName).toBe(colName);
+		expect(renamedModes).toEqual([mode0, mode1]);
+		expect(createdVars[0].name).toBe(tokName);
+		expect(createdVars[0].description).toBe(tokDesc);
+		expect(createdVars[0].values.m0).toBe(tokVal);
 	});
 });
