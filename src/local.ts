@@ -14,9 +14,9 @@
  * - FIGMA_ACCESS_TOKEN environment variable for API access
  */
 
-import { McpServer } from "@modelcontextprotocol/server";
-import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { createMcpHandler, isLegacyRequest, McpServer, type McpHttpHandler } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "@modelcontextprotocol/node";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { guardLocalHttpRequest } from "./core/http-request-guard.js";
 import { z } from "zod";
@@ -80,6 +80,39 @@ const logger = createChildLogger({ component: "local-server" });
 // responses and thrown errors with our MCP identity, so LLMs can attribute
 // output unambiguously when several Figma-related MCPs are connected.
 const IdentifiedMcpServer = withToolIdentity(McpServer);
+
+/** Largest JSON-RPC body the MCP_HTTP_PORT endpoint reads (both protocol eras). */
+const MAX_HTTP_BODY_BYTES = 4 * 1024 * 1024;
+
+/** Read and parse a JSON request body, refusing oversized or malformed ones. */
+function readJsonBody(req: IncomingMessage): Promise<unknown> {
+	return new Promise((resolve, reject) => {
+		const chunks: Buffer[] = [];
+		let size = 0;
+		let tooLarge = false;
+		req.on("data", (chunk: Buffer) => {
+			if (tooLarge) return; // drain and discard the rest
+			size += chunk.length;
+			if (size > MAX_HTTP_BODY_BYTES) {
+				// Stop buffering, but keep reading: destroying the socket here would
+				// reset the connection before the 413 can be written.
+				tooLarge = true;
+				chunks.length = 0;
+				reject(Object.assign(new Error("Request body too large"), { status: 413, code: -32000 }));
+				return;
+			}
+			chunks.push(chunk);
+		});
+		req.on("end", () => {
+			try {
+				resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8")));
+			} catch {
+				reject(Object.assign(new Error("Parse error: request body is not valid JSON"), { status: 400, code: -32700 }));
+			}
+		});
+		req.on("error", reject);
+	});
+}
 
 /**
  * Copy plugin files to a stable directory (~/.figma-console-mcp/plugin/).
@@ -225,6 +258,8 @@ class LocalFigmaConsoleMCP {
 	private httpServer: ReturnType<typeof createServer> | null = null;
 	/** The port the HTTP MCP server is listening on, if enabled */
 	private mcpHttpPort: number | null = null;
+	/** MCP_HTTP_PORT's 2026-07-28 leg (one fresh server per request). */
+	private modernHttpHandler: McpHttpHandler | null = null;
 	private config = getConfig();
 
 	// In-memory cache for variables data to avoid MCP token limits
@@ -3634,6 +3669,19 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 	}
 
 	/**
+	 * A fresh, fully registered server: one per MCP_HTTP_PORT request (either
+	 * era), or for a stdio connection that serveStdio re-pins to another era.
+	 */
+	private createRequestServer(): McpServer {
+		const server = new IdentifiedMcpServer(
+			{ name: "Figma Console MCP (Local)", version: SERVER_VERSION },
+			{ instructions: MCP_SERVER_INSTRUCTIONS },
+		);
+		this.registerTools(server);
+		return server;
+	}
+
+	/**
 	 * Start an optional Streamable HTTP MCP server.
 	 * Only starts if MCP_HTTP_PORT env var is set. This provides an HTTP-based
 	 * transport alongside the default stdio transport, useful for HTTP-native
@@ -3649,31 +3697,67 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			return;
 		}
 
+		// Both protocol eras are served at /mcp, each by a fresh server per request
+		// (IdentifiedMcpServer: every handler gets `_mcp` tagging and
+		// `[figma-console-mcp]` error prefixing):
+		//  - 2026-07-28 requests (per-request `_meta`, no initialize) go to the SDK's
+		//    createMcpHandler. `legacy: "reject"` keeps its own stateless fallback
+		//    from ever answering 2025-era traffic, which is routed below instead.
+		//  - 2025-era requests keep this endpoint's stateless Streamable HTTP
+		//    contract: no session id, one transport per request.
+		const reportModernError = (error: Error) =>
+			logger.warn({ err: error.message }, "HTTP MCP (2026-07-28) request error");
+		this.modernHttpHandler = createMcpHandler(() => this.createRequestServer(), {
+			legacy: "reject",
+			onerror: reportModernError,
+			maxRequestBodySize: MAX_HTTP_BODY_BYTES,
+		});
+		const serveModern = toNodeHandler(this.modernHttpHandler, {
+			onerror: reportModernError,
+			maxRequestBodySize: MAX_HTTP_BODY_BYTES,
+		});
+
 		this.httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-			// Before any routing: DNS-rebinding and cross-site requests get a 403.
+			// Before any routing — and so before the era split, for both eras:
+			// DNS-rebinding and cross-site requests get a 403.
 			if (!guardLocalHttpRequest(req, res, port)) return;
 			const url = new URL(req.url ?? "/", `http://localhost:${port}`);
 
 			if (url.pathname === "/mcp") {
 				try {
-					// The MCP SDK enforces one-request-per-transport in stateless mode
-					// ("Stateless transport cannot be reused across requests"), so we
-					// create a fresh transport + server per request.
+					// Only a POST carries a JSON-RPC body to classify. GET/DELETE are
+					// 2025-era verbs; the stateless transport answers them.
+					let body: unknown;
+					if (req.method === "POST") {
+						try {
+							body = await readJsonBody(req);
+						} catch (err) {
+							const e = err as Error & { status?: number; code?: number };
+							if (!res.headersSent) {
+								// Connection: close — an oversized body may still be arriving.
+								res.writeHead(e.status ?? 400, { "Content-Type": "application/json", Connection: "close" });
+								res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: e.code ?? -32000, message: e.message }, id: null }));
+							}
+							return;
+						}
+						// The SDK's own era predicate, so routing can't disagree with createMcpHandler.
+						if (!(await isLegacyRequest(await toWebRequest(req, body), body))) {
+							await serveModern(req, res, body);
+							return;
+						}
+					}
+
+					// 2025 era. The SDK enforces one-request-per-transport in stateless
+					// mode, so each request gets a fresh transport + server.
 					const transport = new NodeStreamableHTTPServerTransport({
 						sessionIdGenerator: undefined,
 					});
-					// IdentifiedMcpServer: every registered handler gets `_mcp` tagging
-					// and `[figma-console-mcp]` error prefixing.
-					const reqServer = new IdentifiedMcpServer(
-						{ name: "Figma Console MCP (Local)", version: SERVER_VERSION },
-						{ instructions: MCP_SERVER_INSTRUCTIONS },
-					);
-					this.registerTools(reqServer);
+					const reqServer = this.createRequestServer();
 					await reqServer.connect(transport);
 					res.once("close", () => {
 						reqServer.close().catch(() => {});
 					});
-					await transport.handleRequest(req, res);
+					await transport.handleRequest(req, res, body);
 				} catch (error) {
 					logger.error({ error }, "Error handling HTTP MCP request");
 					if (!res.headersSent) {
@@ -3948,11 +4032,24 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				setAdvertisedMcpHttpPort(this.wsActualPort, this.mcpHttpPort);
 			}
 
-			// Create stdio transport
-			const transport = new StdioServerTransport();
-
-			// Connect server to transport
-			await this.server.connect(transport);
+			// Serve stdio for both protocol eras: 2025-era clients (initialize
+			// handshake) and 2026-07-28 clients (server/discover + per-request
+			// _meta). serveStdio usually calls the factory once, but calls it again
+			// when a connection opens with a server/discover probe and then falls
+			// back to initialize; it discards the probe's instance, which is pinned
+			// to the modern era, so a re-pin must get a fresh server.
+			// On stdin EOF the SDK closes the connection but never exits the
+			// process: with MCP_HTTP_PORT active (and the WebSocket bridge
+			// listening) it keeps serving.
+			let stdioServerHandedOut = false;
+			serveStdio(
+				() => {
+					if (stdioServerHandedOut) return this.createRequestServer();
+					stdioServerHandedOut = true;
+					return this.server;
+				},
+				{ onerror: (error) => logger.error({ error }, "stdio transport error") },
+			);
 
 			logger.info("MCP server started successfully on stdio transport");
 
@@ -3996,6 +4093,10 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				unadvertisePort(this.wsActualPort);
 			}
 
+			if (this.modernHttpHandler) {
+				await this.modernHttpHandler.close();
+				this.modernHttpHandler = null;
+			}
 			if (this.httpServer) {
 				this.httpServer.close();
 				this.httpServer = null;

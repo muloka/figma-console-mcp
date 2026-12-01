@@ -7,12 +7,12 @@
  *
  * These tests drive a real node:http server through the guard with real
  * requests, and check whether the request reached the handler behind it.
+ * That the MCP_HTTP_PORT endpoint applies the guard (to both protocol eras) and
+ * tags replies with our identity is covered end to end in http-dual-era.test.ts.
  */
 
-import { readFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
 import { guardLocalHttpRequest } from '../src/core/http-request-guard';
 
 const PASSED = 'reached-handler';
@@ -112,25 +112,6 @@ describe('guardLocalHttpRequest', () => {
       const res = await send({ host: `localhost:${port}`, origin });
       expect(res.status).toBe(403);
       expect(res.body).not.toBe(PASSED);
-    });
-  });
-
-  describe('local HTTP server identity wrapping', () => {
-    it('builds each per-request HTTP server from the identity-wrapped class in src/local.ts', () => {
-      const src = readFileSync(join(__dirname, '..', 'src', 'local.ts'), 'utf-8');
-      // Identity comes with the class (withToolIdentity), so a server built from
-      // it cannot register a tool before being wrapped.
-      expect(src).toMatch(/const IdentifiedMcpServer = withToolIdentity\(McpServer\);/);
-      const start = src.indexOf('private async startHttpServer()');
-      const end = src.indexOf('async start(): Promise<void>', start);
-      expect(start).toBeGreaterThan(-1);
-      expect(end).toBeGreaterThan(start);
-      const body = src.slice(start, end);
-      const ctorIdx = body.indexOf('const reqServer = new IdentifiedMcpServer(');
-      const regIdx = body.indexOf('this.registerTools(reqServer)');
-      expect(ctorIdx).toBeGreaterThan(-1);
-      expect(regIdx).toBeGreaterThan(ctorIdx);
-      expect(body).not.toMatch(/new McpServer\(/);
     });
   });
 });
