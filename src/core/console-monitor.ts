@@ -4,16 +4,15 @@
  * Monitors both main page console AND Web Worker consoles (where Figma plugins run)
  */
 
-// Type imports come from @cloudflare/puppeteer — cloud mode is the only
-// consumer of ConsoleMonitor after Phase 3 (CDP/Puppeteer fallback removed
-// from local mode). The runtime Page/WebWorker types in this package are
-// structurally compatible with what the consumers in this file expect.
-import type { Page as PuppeteerPage, WebWorker as PuppeteerWorker } from '@cloudflare/puppeteer';
 import { createChildLogger } from './logger.js';
 import type { ConsoleLogEntry, ConsoleConfig } from './types/index.js';
 
-type Page = PuppeteerPage;
-type WebWorker = PuppeteerWorker;
+// ConsoleMonitor drives a Puppeteer-style page (console / pageerror /
+// workercreated events). Its only runtime caller was upstream's Cloud Mode,
+// which this fork removed along with its @cloudflare/puppeteer dependency, so
+// the page and worker handles are typed loosely here.
+type Page = any;
+type WebWorker = any;
 
 const logger = createChildLogger({ component: 'console-monitor' });
 
@@ -26,7 +25,7 @@ export class ConsoleMonitor {
 	private logs: ConsoleLogEntry[] = [];
 	private config: ConsoleConfig;
 	private isMonitoring = false;
-	private page: any = null; // @cloudflare/puppeteer Page (this class is cloud-mode-only after Phase 3).
+	private page: any = null; // Puppeteer-style Page.
 	private workers: Set<WebWorker> = new Set();
 	private lastUrl: string = ''; // Track the last URL to detect real navigations vs hash changes
 
@@ -36,7 +35,7 @@ export class ConsoleMonitor {
 
 	/**
 	 * Start monitoring console logs on a page.
-	 * Accepts the @cloudflare/puppeteer Page type (cloud mode only).
+	 * Accepts a Puppeteer-style Page.
 	 */
 	async startMonitoring(page: any): Promise<void> {
 		if (this.isMonitoring && this.page === page) {

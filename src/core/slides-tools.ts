@@ -64,7 +64,7 @@ const VIEW_MODES = ["grid", "single-slide"] as const;
 /**
  * Register Figma Slides tools.
  * These tools only work when the connected file is a Figma Slides presentation (editorType === 'slides').
- * Used by both local mode (src/local.ts) and cloud mode (src/index.ts).
+ * Registered by src/local.ts.
  */
 export function registerSlidesTools(
 	server: McpServer,

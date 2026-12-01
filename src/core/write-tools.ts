@@ -64,7 +64,7 @@ export interface WriteToolsOptions {
 
 /**
  * Register write/manipulation tools that require a Desktop Bridge connector.
- * Used by both local mode (src/local.ts) and cloud mode (src/index.ts).
+ * Registered by src/local.ts.
  * `getDesktopConnector(fileKey)` returns a connector bound to that file;
  * with no key, one that follows the active file.
  */

@@ -89,6 +89,8 @@ fork's consumer never calls. The standing posture is therefore:
    > build:apps`, and `build:cloudflare` exits 2 on a known upstream type defect
    > — so `&&` short-circuited and **`npm test` never ran**. Use `build:local`;
    > the cloudflare target's errors are covered by the ratchet instead.
+   > (Since 0.6.0 Cloud Mode is gone and `npm run build` is just
+   > `build:local && build:apps`.)
    >
    > Note if you are checking exit codes by hand: a shell wrapper around `npm`
    > can mask them. Use `command npm` when the exit status is what you care
@@ -303,6 +305,36 @@ contract changes (`FIGMA_MCP_HTTP_PORT`, port-file `mcpHttpUrl`, sessions for
   `figma_find_usages` (`src/core/usage-tools.ts`) is Plugin-API-only and walks
   the alias closure, so a `figma_execute` script can replicate it.
 
+### Cloud Mode removed (0.6.0, 2026-12-01)
+
+Part of the SDK v2 + Zod 4 migration (muloka/figma-console-mcp#13). Nobody
+deployed Cloud Mode from this fork: `dist/cloudflare/` was never part of the
+package, `wrangler.jsonc` carried upstream's account ID, and the plugin's cloud
+pairing points at upstream's hosted relay. Removing it ended the two-SDK setup
+(`agents` pinned its own MCP SDK v1) and most `npm audit` noise.
+
+- **Deleted:** `src/index.ts`, `src/browser-manager.ts`,
+  `src/core/cloud-websocket-relay.ts`, `src/core/cloud-websocket-connector.ts`,
+  `tests/cloud-relay.test.ts`, `tests/__mocks__/cloudflare-workers.js`,
+  `tsconfig.cloudflare.json`, `wrangler.jsonc`, `worker-configuration.d.ts`; the
+  `deploy`/`dev`/`start`/`cf-typegen`/`build:cloudflare` scripts; and the
+  `@cloudflare/puppeteer`, `agents` and `wrangler` dependencies.
+- **Edited, not deleted:** `src/core/config.ts` (mode is always `local`; no
+  Workers auto-detect), `src/core/console-monitor.ts` (no longer imports
+  Puppeteer types; nothing in `src/` calls it now), comment-only edits in
+  `tokens-tools.ts`, `version-tools.ts`, `write-tools.ts` and
+  `websocket-connector.ts`.
+- **Kept for parity:** the `isRemoteMode` option threaded through eight shared
+  tool modules (`tokens-tools`, `figma-tools`, `design-system-tools`,
+  `version-tools`, `comment-tools`, `design-code-tools`, …). `src/local.ts`
+  never sets it, but upstream 1.x and 2.x both keep it, so leaving it avoids
+  conflicts in those high-churn files.
+- **Cherry-picks:** upstream hunks in the deleted files are drop-on-pick. A
+  commit that only touches Cloud Mode is not worth taking.
+- **Not changed:** `figma-desktop-bridge/` (`PLUGIN_VERSION` stays 1.35.0). The
+  plugin's cloud pairing button still connects to upstream's hosted relay
+  (`wss://figma-console-mcp.southleft.com`); it is not a fork feature.
+
 ### v1.46.0 audit (2026-11-07) — cherry-picks, no sync
 
 Upstream shipped 102 commits from v1.37.0 to v1.46.0 (2026-07-22 → 2026-10-29).
@@ -424,8 +456,8 @@ into `.notes/specs/` silently emptied its change.
   race — reads `timeoutMs` from the WS frame with a 5s margin and 310s cap,
   30s default when the field is absent or invalid; plus timer cleanup and
   dropped-response logging in the WS `onmessage` path). The `timeoutMs` frame
-  field is fork protocol: `websocket-server.ts` sendCommand and the cloud
-  relay DO both include it (one-line deltas each). If upstream ever adds its
+  field is fork protocol: `websocket-server.ts` sendCommand includes it (the
+  cloud relay DO did too, until Cloud Mode was removed in 0.6.0). If upstream ever adds its
   own handler-timeout/robustness code there, expect a conflict — reconcile
   toward one timeout implementation, not two.
 - **Fork-only test files** with no upstream counterpart:
@@ -452,10 +484,10 @@ into `.notes/specs/` silently emptied its change.
     patch is dropped, drop them with it — otherwise they fail against upstream's
     (correct-for-upstream) behavior.
 - **Typecheck ratchet baseline is a per-sync triage item.** The baseline lives
-  inline in `.github/workflows/ci.yml` and currently reads: `mcp-app.ts` 6 + 6,
-  `src/index.ts` 3 (root target), `src/index.ts` 3 (cloudflare target) — 15
-  errors, all upstream defects in files this fork has no delta on. Any sync
-  touching `src/apps/*/ui/mcp-app.ts` or `src/index.ts` can move these:
+  inline in `.github/workflows/ci.yml` and currently reads: `mcp-app.ts` 6 + 6 —
+  12 errors, all upstream defects in files this fork has no delta on (the two
+  `src/index.ts` entries and the cloudflare target went with Cloud Mode in
+  0.6.0). Any sync touching `src/apps/*/ui/mcp-app.ts` can move these:
   - *More* errors, or errors in a file not listed → **CI fails**. Either the
     sync introduced them or the fork did; triage before pushing.
   - *Fewer* errors → CI passes with a `::notice::` saying the baseline is stale.

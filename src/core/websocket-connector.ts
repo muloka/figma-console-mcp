@@ -43,9 +43,8 @@ export function componentSetVariantCount(params: {
  * 5s buffer over the ui.html hop (which uses the same base formula) so the
  * plugin-side result or error always wins the race.
  *
- * NOTE: ui.html's CREATE_COMPONENT_SET route and
- * cloud-websocket-connector.ts mirror the base formula — keep all three in
- * sync.
+ * NOTE: ui.html's CREATE_COMPONENT_SET route mirrors the base formula — keep
+ * both in sync.
  */
 export function componentSetTimeoutMs(params: {
   properties?: Record<string, string[]>;

@@ -121,7 +121,17 @@ describe('resolveFormattedVariables', () => {
         getFigmaAPI: (async () => api) as any,
         fileKey: 'FILE',
       }),
-    ).rejects.toThrow(/Desktop Bridge|Cloud Mode|any plan/i);
+    ).rejects.toThrow(/Desktop Bridge|any plan/i);
+  });
+
+  it('does not send the user to Cloud Mode, which this fork does not ship', async () => {
+    const api = { getLocalVariables: jest.fn().mockRejectedValue(new Error('Figma API error: 403 Forbidden')) };
+    const err = await resolveFormattedVariables({
+      getFigmaAPI: (async () => api) as any,
+      fileKey: 'FILE',
+    }).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).not.toMatch(/cloud mode|pair it/i);
   });
 
   it('throws the bridge-pointing error when bridge fails AND REST 403s (non-Enterprise, plugin off)', async () => {

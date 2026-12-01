@@ -50,8 +50,8 @@ The most comprehensive MCP server for Figma — design tokens, components, varia
 ## Build & Test
 
 ```bash
-npm run build          # Compiles local + cloudflare + apps
-npm run build:local    # Local mode only (use if Cloudflare types fail)
+npm run build          # build:local && build:apps (server + the two MCP App bundles)
+npm run build:local    # Server only (tsc -p tsconfig.local.json)
 npm test               # Jest test suite
 npx tsc --noEmit       # Type-check (pre-existing errors in src/apps/*/ui/mcp-app.ts are expected)
 ```
@@ -62,13 +62,12 @@ Before any release, read `.notes/RELEASING.md` and follow its **Minimal release*
 
 ## Known Issues
 
-- **Cloudflare build type error**: `src/index.ts` line ~54 Env type mismatch is pre-existing on main. Does not affect runtime.
 - **npm publish**: Use `npm publish --ignore-scripts` if prepublishOnly triggers a build failure.
 - **Pre-existing tsc errors**: `src/apps/*/ui/mcp-app.ts` DOM type errors are expected (separate tsconfig files).
 
 ## Architecture
 
-- Entry points: `src/local.ts` (local/NPX mode), `src/index.ts` (Cloudflare Workers)
+- Entry point: `src/local.ts` (Local Mode: stdio, plus Streamable HTTP when `MCP_HTTP_PORT` is set). Upstream's Cloud Mode (`src/index.ts`, Cloudflare Workers) was removed in 0.6.0 — upstream commits touching it are drop-on-pick hunks
 - Tool registration: `registerXxxTools(server, getFigmaAPI, ...)` pattern in `src/tools/`
 - Desktop Bridge: WebSocket (`src/core/websocket-server.ts`)
 - Schema compatibility: No `z.any()` — Gemini requires strictly typed Zod schemas

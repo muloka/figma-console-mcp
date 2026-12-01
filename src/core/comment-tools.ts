@@ -1,7 +1,7 @@
 /**
  * Figma Comments MCP Tools
  * Tools for getting, posting, and deleting comments on Figma files via REST API.
- * Works in both local and Cloudflare Workers modes — no Plugin API dependency.
+ * REST-only — no Plugin API dependency.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";

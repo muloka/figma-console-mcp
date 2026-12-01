@@ -21,8 +21,8 @@ export interface DiagnoseToolOptions {
 	 * Falls back to getServerVersion when absent.
 	 */
 	getBundledPluginVersion?: () => string;
-	/** "local" for NPX/stdio mode, "cloud" for Cloudflare Workers mode */
-	mode: "local" | "cloud";
+	/** Always "local": Local Mode is the only mode this fork ships. */
+	mode: "local";
 	/** Snapshot of plugin connection state (or null if no WS server) */
 	getPluginState?: () => {
 		connected: boolean;
@@ -38,7 +38,7 @@ export interface DiagnoseToolOptions {
 	/** Snapshot of REST API auth state (best-effort) */
 	getTokenState?: () => {
 		hasToken: boolean;
-		source?: "env" | "oauth" | "bearer";
+		source?: "env";
 	};
 }
 
@@ -47,13 +47,13 @@ function buildReport(opts: DiagnoseToolOptions): string {
 	lines.push(`# ${MCP_NAME} diagnostic`);
 	lines.push("");
 	lines.push(`Server version: ${opts.getServerVersion()}`);
-	lines.push(`Mode: ${opts.mode === "local" ? "Local (stdio + WebSocket plugin bridge)" : "Cloud (Cloudflare Workers)"}`);
+	lines.push("Mode: Local (stdio + WebSocket plugin bridge)");
 	lines.push("");
 
 	const plugin = opts.getPluginState?.();
 	lines.push("## Plugin connection");
 	if (!plugin) {
-		lines.push("- No WebSocket server (cloud mode runs without a local plugin bridge unless paired).");
+		lines.push("- ⚠️ No WebSocket server is running, so the Desktop Bridge plugin can't connect.");
 	} else if (plugin.connected) {
 		const portInfo = plugin.portFallbackFrom && plugin.port && plugin.port !== plugin.portFallbackFrom
 			? `port ${plugin.port} (fallback from ${plugin.portFallbackFrom})`
@@ -87,11 +87,7 @@ function buildReport(opts: DiagnoseToolOptions): string {
 		lines.push(`- ✅ Figma access token detected (source: ${token.source ?? "unknown"}). REST-based tools should work.`);
 	} else {
 		lines.push("- ⚠️ No Figma access token detected. Plugin-based tools still work; REST-only tools (file data, version history, image rendering) will return an auth error.");
-		if (opts.mode === "local") {
-			lines.push("- To enable REST tools: set FIGMA_ACCESS_TOKEN in your MCP client config. Generate a token at https://www.figma.com/developers/api#access-tokens.");
-		} else {
-			lines.push("- To enable REST tools: authenticate via your MCP client's OAuth flow or pass a Figma personal access token (figd_...) as a Bearer token.");
-		}
+		lines.push("- To enable REST tools: set FIGMA_ACCESS_TOKEN in your MCP client config. Generate a token at https://www.figma.com/developers/api#access-tokens.");
 	}
 	lines.push("");
 

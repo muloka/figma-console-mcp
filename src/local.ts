@@ -201,7 +201,7 @@ If Design Systems Assistant MCP is not available, install it from: https://githu
 
 /**
  * Local MCP Server
- * Connects to Figma Desktop and provides identical tools to Cloudflare mode
+ * Connects to Figma Desktop through the Desktop Bridge plugin and serves the tools over stdio (and HTTP with MCP_HTTP_PORT)
  */
 class LocalFigmaConsoleMCP {
 	private server: McpServer;
@@ -3103,8 +3103,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 		// Tool: Set Node Description
 		// Register all write/manipulation tools (figma_execute, variable CRUD, node mutations,
-		// design-token setup, accessibility audits, etc.). Sourced from src/core/write-tools.ts
-		// so local mode and cloud mode share the same 30 implementations — no risk of drift.
+		// design-token setup, accessibility audits, etc.), sourced from src/core/write-tools.ts.
 		registerWriteTools(server, (fileKey) => this.getDesktopConnector(fileKey), {
 			onVariableWrite: () => this.invalidateVariablesCache(),
 		});

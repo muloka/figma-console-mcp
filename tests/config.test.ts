@@ -152,3 +152,37 @@ describe("Config", () => {
 		});
 	});
 });
+
+// ============================================================================
+// Mode: Local Mode is the only mode this fork ships (Cloud Mode was removed),
+// so nothing in the environment may flip the server into "cloudflare".
+// ============================================================================
+
+describe("server mode", () => {
+	const ORIGINAL_MODE_ENV = process.env.FIGMA_MCP_MODE;
+
+	afterEach(() => {
+		delete (globalThis as Record<string, unknown>).caches;
+		if (ORIGINAL_MODE_ENV === undefined) delete process.env.FIGMA_MCP_MODE;
+		else process.env.FIGMA_MCP_MODE = ORIGINAL_MODE_ENV;
+	});
+
+	function freshConfigMode(): string {
+		let mode = "";
+		jest.isolateModules(() => {
+			// eslint-disable-next-line @typescript-eslint/no-var-requires
+			mode = require("../src/core/config").getConfig().mode;
+		});
+		return mode;
+	}
+
+	it("stays local when the runtime exposes a CacheStorage global (as Workers, Deno and browsers do)", () => {
+		(globalThis as Record<string, unknown>).caches = {};
+		expect(freshConfigMode()).toBe("local");
+	});
+
+	it("stays local when FIGMA_MCP_MODE asks for cloudflare", () => {
+		process.env.FIGMA_MCP_MODE = "cloudflare";
+		expect(freshConfigMode()).toBe("local");
+	});
+});

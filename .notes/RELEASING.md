@@ -69,7 +69,6 @@ grep -o "var PLUGIN_VERSION = '[0-9.]*'" figma-desktop-bridge/code.js
 #    from empty with exactly the two targets the package needs
 rm -rf dist && command npm run build:local && command npm run build:apps
 command npm test
-command npm pack --dry-run 2>&1 | grep -c 'dist/cloudflare/'              # must print 0
 command npm pack --dry-run 2>&1 | grep -cE 'dist/apps/.*/mcp-app\.html'   # must print 2
 
 # 4. push, wait for CI green
@@ -88,18 +87,21 @@ Notes on the non-obvious bits:
 
 - **`command npm`, not `npm`** — a `~/.zshrc` wrapper on this machine has masked npm
   exit codes. Fixed 2026-07-20, but `command npm` is immune regardless.
-- **`build:local`, not `build`** — `npm run build` chains `build:cloudflare`, which
-  exits 2 on a known upstream type defect, so `&&` short-circuits and tests never run.
+- **`build:local` + `build:apps`** — since 0.6.0 (Cloud Mode removed) this is exactly
+  what `npm run build` runs. Before 0.6.0, `build` also chained `build:cloudflare`,
+  which exited 2 on a known upstream type defect, so `&&` short-circuited and tests
+  never ran.
 - **`rm -rf dist`, then `build:local` + `build:apps`** — the package ships whatever
-  sits in `dist/`, and until 0.5.4 nothing checked it. `build:cloudflare` (or
-  `npm run build`) still emits the Worker's tsc output to `dist/cloudflare/` despite
-  its type errors; nothing in the package uses it (wrangler bundles from
-  `src/index.ts`), yet 0.1.0–0.5.0 and 0.5.4 shipped a stale copy, including code
-  later fixed for security. `build:local` does not produce the two MCP App bundles
+  sits in `dist/`, and until 0.5.4 nothing checked it. Before 0.6.0,
+  `build:cloudflare` emitted the Worker's tsc output to `dist/cloudflare/`, and
+  0.1.0–0.5.0 and 0.5.4 shipped a stale copy, including code later fixed for
+  security; `rm -rf dist` keeps any leftover from an old checkout out of the
+  tarball. `build:local` does not produce the two MCP App bundles
   (`dist/apps/*/mcp-app.html`, vite via `build:apps`): 0.1.x–0.3.0, 0.5.1 and 0.5.2
-  shipped without them, so reading those app resources failed with ENOENT. The two
-  `npm pack --dry-run` counts catch both.
-- **`--ignore-scripts`** — `prepublishOnly` runs `npm run build`, same failure.
+  shipped without them, so reading those app resources failed with ENOENT. The
+  `npm pack --dry-run` count catches that.
+- **`--ignore-scripts`** — `prepublishOnly` runs `npm run build`, which would rebuild
+  `dist/` after step 3 verified it. Skipping it publishes exactly what was verified.
 - **Do not add a `CHANGELOG.md` entry.** Both this fork and upstream *prepend* to the
   same location, so any fork entry conflicts on every sync. Put release notes in a
   GitHub Release on `muloka/figma-console-mcp` instead.
@@ -222,7 +224,7 @@ What the script would do (steps numbered as in the script):
 |---|---|
 | 1 | `package.json` version bump (`npm version --no-git-tag-version`) |
 | 2 | `docs/mint.json` version sync |
-| 3 | `src/index.ts` version strings (3 occurrences) |
+| 3 | `src/index.ts` version strings (3 occurrences) — the file is gone since 0.6.0, so this step now fails outright |
 | 3c | `MCP_VERSION` in `src/core/tokens-tools.ts` — stamped into DTCG `$extensions.mcpVersion` on every token export |
 | 3b | `PLUGIN_VERSION` in `figma-desktop-bridge/code.js` — **see landmine 1** |
 | 4–6 | Tool-count rewrites across docs — **see landmine 4** |
@@ -258,9 +260,9 @@ The script prints these; they are its own list, adapted:
 command npm test && command npm run build:local
 ```
 
-**Not `npm run build`** — that chains `build:cloudflare`, which exits 2 on a known
-upstream type defect, so `&&` short-circuits and the tests never run. CI runs the same
-pair plus the typecheck ratchet.
+Before 0.6.0 this could not be `npm run build`, which chained `build:cloudflare` and
+exited 2 on a known upstream type defect. CI runs the same pair plus the typecheck
+ratchet.
 
 ### Phase 5 — publish
 
@@ -271,8 +273,8 @@ jj git push --remote origin --bookmark main
 command npm publish --ignore-scripts
 ```
 
-`--ignore-scripts` is required: `prepublishOnly` runs `npm run build`, which fails on
-`build:cloudflare` (same defect as Phase 4).
+`--ignore-scripts` keeps `prepublishOnly` from rebuilding `dist/` after it was
+verified (before 0.6.0 that rebuild also failed on `build:cloudflare`).
 
 Verify:
 
@@ -335,8 +337,8 @@ exit code, so every `npm` command reported success. Fixed 2026-07-20 with a
 `local ec=$?` / `return $ec` pair. If release verification ever looks impossibly clean,
 re-check that the wrapper still restores the status, or use `command npm`.
 
-### `build:cloudflare` always fails
+### `build:cloudflare` always failed (gone in 0.6.0)
 
 Pre-existing upstream type defect in `src/index.ts` (`Cloudflare.Env` cast, 3 errors).
-Not fixable here — the fork carries no delta on that file and does not PR upstream. The
-typecheck ratchet in CI baselines it at 3.
+Cloud Mode, `src/index.ts` and the `build:cloudflare` script were removed in 0.6.0, and
+the typecheck ratchet's two `src/index.ts` entries with them.

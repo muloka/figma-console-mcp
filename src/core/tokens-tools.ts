@@ -99,8 +99,10 @@ DRY-RUN: Default first call after detecting changes is dry-run for safety. The r
 
 export interface RegisterTokensToolsOptions {
   /**
-   * True when registering in Cloud Mode (Cloudflare Workers). In Cloud Mode
-   * the MCP server has no local filesystem access, so the tools surface a
+   * True when registering in upstream's Cloud Mode (Cloudflare Workers),
+   * which this fork does not ship — src/local.ts never sets it; the option is
+   * kept for parity with upstream. In Cloud Mode the MCP server has no local
+   * filesystem access, so the tools surface a
    * clear "inline payload required" error instead of letting an fs ENOENT
    * bubble up cryptically. Export still works with explicit content return;
    * import still works with inline payload/files. tokens.config.json

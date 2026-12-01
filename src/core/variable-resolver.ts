@@ -3,7 +3,7 @@
  *
  * Figma's Variables REST API (`/files/:key/variables/local`) is **Enterprise-only**
  * and returns 403 for the majority of users (Starter/Pro/Org). The Desktop Bridge
- * and cloud relay read variables through the Plugin API
+ * reads variables through the Plugin API
  * (`figma.variables.getLocalVariablesAsync`), which works on **every** Figma plan.
  *
  * Orchestration tools (e.g. `figma_get_design_system_kit`) historically called the
@@ -11,7 +11,7 @@
  * bridge was connected. This helper mirrors `figma_get_variables`' resolution order
  * so every variable-reading tool behaves consistently:
  *
- *   1. Desktop Bridge / cloud relay (any plan)  ← preferred
+ *   1. Desktop Bridge (any plan)                 ← preferred
  *   2. REST Variables API (Enterprise only)      ← fallback
  *
  * It returns the same normalized shape as `formatVariables()`.
@@ -55,7 +55,7 @@ function bridgeArraysToFormatInput(data: {
 }
 
 /**
- * Resolve + format local variables, preferring the Desktop Bridge / cloud relay and
+ * Resolve + format local variables, preferring the Desktop Bridge and
  * falling back to the Enterprise-only REST API only when no bridge is connected.
  *
  * @throws a bridge-pointing error when the bridge is unavailable AND the REST API
@@ -71,7 +71,7 @@ export async function resolveFormattedVariables(opts: {
 	const { getDesktopConnector, getFigmaAPI, fileKey } = opts;
 	const timeoutMs = opts.timeoutMs ?? 30000;
 
-	// 1. Desktop Bridge / cloud relay — works on ANY plan. Preferred.
+	// 1. Desktop Bridge — works on ANY plan. Preferred.
 	if (getDesktopConnector) {
 		try {
 			const connector = await getDesktopConnector();
@@ -124,7 +124,7 @@ export async function resolveFormattedVariables(opts: {
 		throw new Error(
 			`[figma-console-mcp] Could not read variables. The Figma Variables REST API ` +
 				`is unavailable for this file (${msg}) — it requires an Enterprise plan. ` +
-				`Connect the Figma Console MCP Desktop Bridge plugin (or pair it via Cloud Mode) ` +
+				`Connect the Figma Console MCP Desktop Bridge plugin ` +
 				`to read variables on ANY plan, then retry.`,
 		);
 	}

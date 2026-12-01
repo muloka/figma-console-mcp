@@ -47,8 +47,10 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Build (local)
-        run: npm run build:local
+      # build:local + build:apps: the two MCP App bundles (vite + ext-apps) are
+      # built here too, so a bundle that no longer builds fails CI, not a release.
+      - name: Build
+        run: npm run build
 
   typecheck-ratchet:
     name: typecheck ratchet
@@ -83,8 +85,6 @@ jobs:
           declare -A BASELINE=(
             ["root:src/apps/token-browser/ui/mcp-app.ts"]=6
             ["root:src/apps/design-system-dashboard/ui/mcp-app.ts"]=6
-            ["root:src/index.ts"]=3
-            ["cloudflare:src/index.ts"]=3
           )
 
           fail=0
@@ -144,7 +144,6 @@ jobs:
           }
 
           run_target root
-          run_target cloudflare -p tsconfig.cloudflare.json
 
           echo "── observed ──"
           for key in "${!SEEN[@]}"; do echo "  ${key} = ${SEEN[$key]}"; done

@@ -14,7 +14,7 @@
  *   - figma_generate_changelog: human-readable markdown changelog on top of
  *     the diff, with author enrichment via figma_get_file_versions lookback.
  *
- * All tools work in local and Cloudflare Workers modes. Required scope is
+ * All tools work in Local Mode. Required scope is
  * file_versions:read on OAuth, or "Versions" Read on a Personal Access Token,
  * plus the standard file_content:read for fetching file snapshots.
  *
@@ -167,14 +167,14 @@ export function registerVersionTools(
 	/**
 	 * v1.25.0: optional metadata-change buffer reader. When wired (local mode),
 	 * the diff engine consults this to surface description/annotation edits
-	 * that Figma REST doesn't expose. In cloud mode (no plugin buffer
-	 * available), this stays undefined and the diff just doesn't surface
+	 * that Figma REST doesn't expose. When no plugin buffer is wired, this
+	 * stays undefined and the diff just doesn't surface
 	 * those edits — but scope_coverage still tells callers about the gap.
 	 */
 	getMetadataChanges?: GetMetadataChanges,
 ): void {
 	// Helper: read the current Figma selection as a list of node IDs, or null
-	// if no selection getter is wired (cloud mode) or selection is empty.
+	// if no selection getter is wired or selection is empty.
 	const readSelection = (): string[] | null => {
 		if (!getCurrentSelectedNodeIds) return null;
 		const ids = getCurrentSelectedNodeIds();
@@ -664,7 +664,7 @@ export function registerVersionTools(
 				"Variable VALUE history is not retrievable from Figma REST API. Variable definition value changes between these versions are not represented; only binding-reference changes on scoped nodes are detected.",
 			);
 			// v1.25.0: surface metadata-buffer state. Either "tracked via plugin buffer"
-			// (and any limits) or "not tracked at all" (cloud mode / plugin absent).
+			// (and any limits) or "not tracked at all" (no buffer wired).
 			if (metadataBufferAvailable) {
 				notes.push(
 					"Description and annotation changes ARE tracked when the Desktop Bridge plugin was connected during the edit. They appear under each node's metadata_changes[]. Edits made while the plugin was disconnected (or before this MCP session started) WON'T appear in the buffer — the diff will silently miss them.",
@@ -676,7 +676,7 @@ export function registerVersionTools(
 				}
 			} else {
 				notes.push(
-					"Description and annotation changes are NOT being tracked — no metadata buffer is wired (typically cloud mode without an active Desktop Bridge connection). For description/annotation visibility, use local mode with the plugin running.",
+					"Description and annotation changes are NOT being tracked — no metadata buffer is wired. For description/annotation visibility, run with the Desktop Bridge plugin connected.",
 				);
 			}
 			if (fetchErrors.length > 0) {

@@ -61,7 +61,7 @@ const MAX_READ_NODES = 1000;
 /**
  * Register FigJam-specific tools.
  * These tools only work when the connected file is a FigJam board (editorType === 'figjam').
- * Used by both local mode (src/local.ts) and cloud mode (src/index.ts).
+ * Registered by src/local.ts.
  */
 export function registerFigJamTools(
 	server: McpServer,

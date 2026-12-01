@@ -56,8 +56,8 @@ describe("#68 refreshCache IIFE regression", () => {
 	});
 
 	it("connector contract: bare try/catch with top-level return DOES propagate the value", async () => {
-		// This mirrors the post-fix script in src/core/websocket-connector.ts and
-		// src/core/cloud-websocket-connector.ts — no inner IIFE, just try/return.
+		// This mirrors the post-fix script in src/core/websocket-connector.ts —
+		// no inner IIFE, just try/return.
 		const connectorScript = `
       try {
         if (typeof figma === 'undefined') {
@@ -171,7 +171,6 @@ describe("#68 refreshCache IIFE regression", () => {
 		const root = path.resolve(__dirname, "..");
 		const sources = [
 			"src/core/websocket-connector.ts",
-			"src/core/cloud-websocket-connector.ts",
 		];
 		for (const rel of sources) {
 			const content = fs.readFileSync(path.join(root, rel), "utf8");

@@ -79,8 +79,7 @@ export const TokensConfigSchema = z
     $schema: z.string().optional(),
     /**
      * Figma file URL or fileKey. When omitted, tools fall back to the
-     * currently-connected Desktop Bridge plugin's file (Local Mode) or the
-     * file context bound by figma_pair_plugin (Cloud Mode).
+     * currently-connected Desktop Bridge plugin's file.
      */
     figmaFile: z.string().optional(),
     /** Where the canonical (committed) token sources live. */
