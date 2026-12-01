@@ -305,6 +305,33 @@ contract changes (`FIGMA_MCP_HTTP_PORT`, port-file `mcpHttpUrl`, sessions for
   `figma_find_usages` (`src/core/usage-tools.ts`) is Plugin-API-only and walks
   the alias closure, so a `figma_execute` script can replicate it.
 
+### 0.6.0 — MCP SDK v2 + Zod 4 (2026-12-01)
+
+muloka/figma-console-mcp#13 moved Local Mode to MCP SDK v2 and Zod 4 without
+moving the v1.36.0 base. What that means for cherry-picks from upstream 1.x
+(upstream 2.x is already on SDK v2 + Zod 4 and ports more directly):
+
+- **Registration:** 1.x hunks call `server.tool(name, description, shape, cb)`.
+  Rewrite them as `server.registerTool(name, { description, inputSchema:
+  z.object(shape) }, cb)`; SDK v2's McpServer has no `tool()`.
+- **Zod 4:** single-argument `z.record(valueType)` is now
+  `z.record(z.string(), valueType)`, and `.refine()` no longer wraps an object
+  in ZodEffects (read `.shape` directly, not `._def.schema.shape`).
+- **Imports:** `@modelcontextprotocol/sdk/server/mcp.js` →
+  `@modelcontextprotocol/server`; stdio from `@modelcontextprotocol/server/stdio`;
+  Node HTTP transport from `@modelcontextprotocol/node`.
+- **Identity:** `wrapServerForIdentity` (instance patch) became
+  `withToolIdentity` (class wrapper, ported from upstream 2.3.3 without its
+  response-size cap and onToolCall hook).
+- **HTTP:** `MCP_HTTP_PORT` serves both protocol eras but keeps the fork's
+  stateless 2025-era contract; upstream 2.x's `src/core/http-transport.ts`
+  (`FIGMA_MCP_HTTP_PORT`, sessionful) is a different design — only its
+  2026-07-28 leg (`createMcpHandler` + `toNodeHandler`) and era split
+  (`isLegacyRequest`) were taken.
+- **Schema drift:** `tests/snapshots/tools-list.baseline.json` pins
+  `tools/list`. A cherry-pick that changes a tool schema must refresh it
+  (`UPDATE_TOOLS_SNAPSHOT=1`) and the diff gets reviewed like code.
+
 ### Cloud Mode removed (0.6.0, 2026-12-01)
 
 Part of the SDK v2 + Zod 4 migration (muloka/figma-console-mcp#13). Nobody

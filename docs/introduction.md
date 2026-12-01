@@ -167,14 +167,6 @@ Figma Console MCP makes this real. Your design system becomes:
 
 ## How Do I Get Started?
 
-**First, decide what you want to do:**
-
-| I want to... | Setup | Time |
-|--------------|-------|------|
-| **Create and modify designs with AI** | NPX Setup (Recommended) | ~10 min |
-| **Design from Claude.ai, v0, Replit, or Lovable** | Cloud Mode | ~5 min |
-| **Just explore my design data** (read-only) | Remote Mode | ~2 min |
-
 ### Recommended: NPX Setup (Full Capabilities)
 
 Get all 112 tools including design creation, variable management, and component instantiation.
@@ -193,39 +185,6 @@ Get all 112 tools including design creation, variable management, and component 
     Restart your MCP client to load the new config
   </Step>
 </Steps>
-
-### Cloud Mode (Web AI Clients)
-
-Using Claude.ai, v0, Replit, or Lovable? Get full write access (101 tools) without installing Node.js.
-
-<Steps>
-  <Step title="Run the Desktop Bridge Plugin">
-    Open the plugin in Figma Desktop (Plugins → Development → Figma Desktop Bridge)
-  </Step>
-  <Step title="Tell Your AI to Connect">
-    Say "Connect to my Figma plugin" — your AI generates a 6-character pairing code
-  </Step>
-  <Step title="Enter the Code in the Plugin">
-    Toggle Cloud Mode in the plugin, enter the code, and click Connect
-  </Step>
-</Steps>
-
-### Remote Mode (Read-Only)
-
-If you just want to explore or evaluate the tool, use Remote Mode. It's read-only (9 tools) but requires zero setup.
-
-<Steps>
-  <Step title="Open Claude Desktop Settings">
-    Claude menu → Settings → Connectors
-  </Step>
-  <Step title="Add Custom Connector">
-    Name: `Figma Console (Read-Only)` / URL: `https://figma-console-mcp.southleft.com/sse`
-  </Step>
-</Steps>
-
-<Warning>
-**Remote mode without pairing is read-only** (101 tools). For write access from web AI clients, use Cloud Mode above. For full capabilities with real-time monitoring, use NPX Setup.
-</Warning>
 
 <Card title="Full Setup Guide" icon="book-open" href="/setup">
   Detailed step-by-step instructions for all setup methods and AI clients.
@@ -271,7 +230,7 @@ Run an accessibility check on this page and show me all WCAG violations
 Audit the Button component for accessibility completeness and color-blind safety
 ```
 
-### Design Creation (Local & Cloud Mode)
+### Design Creation
 
 ```
 Create a notification toast with icon, title, and dismiss button
@@ -283,30 +242,6 @@ Build a user profile card using the Avatar and Button components
 
 ---
 
-## Three Ways to Connect
-
-Figma Console MCP offers three connection tiers with different capabilities:
-
-| Feature | Local (NPX/Git) | Cloud Mode | Remote (Read-Only) |
-|---------|-----------------|------------|-------------------|
-| **Total tools** | **112** | **101** | **9** |
-| **Setup** | ~10 minutes | ~5 minutes | ~2 minutes |
-| **Create designs** | ✅ | ✅ | ❌ |
-| **Edit designs** | ✅ | ✅ | ❌ |
-| **Manage variables** | ✅ | ✅ | ❌ |
-| **Read design data** | ✅ | ✅ | ✅ |
-| **Accessibility scanning** | ✅ | ✅ | ✅ |
-| **Variables on any plan** | ✅ | ✅ | Enterprise only |
-| **Requires Node.js** | Yes | No | No |
-
-**Start with NPX Setup** for the complete experience. **Use Cloud Mode** to design from any web AI client without local installs. **Use Remote** for quick read-only exploration.
-
-<Card title="Compare Modes in Detail" icon="code-compare" href="/mode-comparison">
-  Understand the technical differences and choose the right setup.
-</Card>
-
----
-
 ## Frequently Asked Questions
 
 <AccordionGroup>
@@ -315,7 +250,7 @@ Figma Console MCP offers three connection tiers with different capabilities:
   </Accordion>
 
   <Accordion title="Is my Figma data secure?">
-    Yes. Remote mode uses OAuth (the same secure login as "Sign in with Google"). Your credentials are never shared with the MCP server—only temporary access tokens. Local mode keeps everything on your machine.
+    Yes. Local mode keeps everything on your machine.
   </Accordion>
 
   <Accordion title="Does this replace Figma's official Dev Mode MCP?">
@@ -323,15 +258,15 @@ Figma Console MCP offers three connection tiers with different capabilities:
   </Accordion>
 
   <Accordion title="What AI assistants work with this?">
-    Any MCP-compatible client: Claude Desktop, Claude Code, GitHub Copilot (VS Code 1.102+), Cursor, Windsurf, Zed, and others. Web-based clients like Claude.ai, v0, Replit, and Lovable work via Cloud Mode. If your AI tool supports MCP servers, it works with Figma Console MCP.
+    Any MCP-compatible client: Claude Desktop, Claude Code, GitHub Copilot (VS Code 1.102+), Cursor, Windsurf, Zed, and others. If your AI tool supports MCP servers, it works with Figma Console MCP.
   </Accordion>
 
   <Accordion title="Do I need Node.js installed?">
-    Only for Local Mode (NPX/Git). Cloud Mode runs entirely in Cloudflare Workers — you just need Figma Desktop with the Desktop Bridge plugin. Remote read-only mode needs nothing at all.
+    Yes. Figma Console MCP runs locally (NPX/Git) and needs Node.js 18+, plus Figma Desktop with the Desktop Bridge plugin.
   </Accordion>
 
   <Accordion title="Is this free?">
-    Yes! Figma Console MCP is open-source (MIT license). The hosted remote server is free to use. You can also self-host if you prefer.
+    Yes! Figma Console MCP is open-source (MIT license).
   </Accordion>
 </AccordionGroup>
 
@@ -354,5 +289,5 @@ Figma Console MCP offers three connection tiers with different capabilities:
 ---
 
 <Note>
-**Open Source** — Figma Console MCP is MIT licensed. Contribute, customize, or self-host for enterprise requirements on [GitHub](https://github.com/southleft/figma-console-mcp).
+**Open Source** — Figma Console MCP is MIT licensed. Contribute or customize it on [GitHub](https://github.com/southleft/figma-console-mcp).
 </Note>

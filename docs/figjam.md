@@ -48,8 +48,6 @@ AI assistants connected through Figma Console MCP can now interact with FigJam b
 
 ## The 9 FigJam Tools
 
-Every tool is available in both **Local Mode** and **Cloud Mode**.
-
 | Tool | Description |
 |------|-------------|
 | `figjam_create_sticky` | Create a single sticky note with text and optional color and position |
@@ -201,14 +199,6 @@ FigJam support uses the **same Desktop Bridge plugin** you already have installe
 ### Runtime Safety
 
 If a FigJam tool is called while connected to a Figma Design file, it returns a clear error message explaining that FigJam tools require a FigJam board. This prevents accidental misuse and gives the AI assistant enough context to guide the user.
-
-### Compatibility
-
-| Mode | FigJam Support |
-|------|---------------|
-| Local (NPX/Git) | Full support |
-| Cloud Mode | Full support |
-| Remote (Read-Only) | Not available (requires Desktop Bridge) |
 
 ---
 

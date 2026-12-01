@@ -16,28 +16,8 @@ Complete setup instructions for connecting Figma Console MCP to various AI clien
 | I want to... | Setup Method | Time |
 |--------------|--------------|------|
 | **Create, modify, and develop with AI** | [NPX Setup](#-npx-setup-recommended) (Recommended) | ~10 min |
-| **Design from Claude.ai, v0, Replit, or Lovable** | [Cloud Mode](#-cloud-mode-web-ai-clients) | ~5 min |
 | **Full capabilities with manual update control** | [Local Git Setup](#-local-git-setup-alternative) | ~15 min |
 | **Set up with OpenAI Codex** (GUI config) | [Codex Setup](#-openai-codex) | ~5 min |
-| **Just explore my design data** (read-only) | [Remote Mode](#-remote-mode-read-only-exploration) | ~2 min |
-
-### ⚠️ Important: Capability Differences
-
-| Capability | NPX / Local Git | Cloud Mode | Remote (read-only) |
-|------------|-----------------|------------|---------------------|
-| Read design data | ✅ | ✅ | ✅ |
-| **Create components & frames** | ✅ | ✅ | ❌ |
-| **Edit existing designs** | ✅ | ✅ | ❌ |
-| **Manage design tokens/variables** | ✅ | ✅ | ❌ |
-| Screenshot validation | ✅ | ✅ | ✅ |
-| Desktop Bridge plugin | ✅ | ✅ (required) | ❌ |
-| Variables without Enterprise | ✅ | ✅ | ❌ |
-| Real-time selection/change tracking | ✅ | ❌ | ❌ |
-| Console log streaming | ✅ | ❌ | ❌ |
-| Requires Node.js | Yes | No | No |
-| **Total tools available** | **112** | **101** | **9** |
-
-> **Bottom line:** Remote mode is **read-only** with 9 tools. Cloud Mode adds **write access** (101 tools) without Node.js. Local (NPX/Git) has **everything** (101 tools) including real-time monitoring.
 
 ---
 
@@ -202,7 +182,7 @@ The Desktop Bridge Plugin connects via WebSocket — no special Figma launch fla
 3. Navigate to `~/.figma-console-mcp/plugin/manifest.json` and select it
 4. Click **"Open"** — the plugin appears in your Development plugins list
 5. **Run the plugin** in your Figma file (Plugins → Development → Figma Desktop Bridge)
-6. The plugin scans ports 9223–9232 on launch, connects to the first available MCP server, and shows `Local · ready` (or `Cloud · ready`, or `Local + Cloud · ready` if you also pair to cloud) in its status pill.
+6. The plugin scans ports 9223–9232 on launch, connects to the first available MCP server, and shows `Local · ready` in its status pill.
 
 > **About plugin updates.** Figma caches plugin files (`code.js` and `ui.html`) at the application level. The MCP server keeps the stable path at `~/.figma-console-mcp/plugin/` in sync with the running build on every startup, but Figma uses its cached copy until you re-import.
 >
@@ -356,170 +336,6 @@ Then restart Claude Desktop.
 
 ---
 
-## ☁️ Cloud Mode (Web AI Clients)
-
-**Best for:** Claude.ai, v0, Replit, Lovable, and any MCP-capable web platform that needs to create and modify Figma designs.
-
-**What you get:** 101 tools — full write access (create frames, components, variables, edit designs) plus REST API reads, design system extraction, comments, version history, slides, FigJam, and annotations. This is Remote Mode upgraded with the Cloud Write Relay.
-
-**What you don't get vs Local:** Real-time selection tracking, document change monitoring, and console log streaming (these require a local WebSocket connection).
-
-### Prerequisites
-
-- [ ] **Figma Personal Access Token** — [Create one here](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) (starts with `figd_`)
-- [ ] **Figma Desktop** with the Desktop Bridge plugin installed and running in your file
-- [ ] A web AI client that supports MCP (Claude.ai, Lovable, v0, Replit, etc.)
-
-> No Node.js required. The relay runs entirely in Cloudflare Workers.
-
-### Step 1: Add the MCP Connector to Your Platform (~1 min)
-
-Add the Figma Console MCP endpoint to your AI platform's MCP settings:
-
-**Endpoint URL:** `https://figma-console-mcp.southleft.com/mcp`
-
-**Authentication:** Your Figma Personal Access Token as a Bearer token
-
-How to add this depends on your platform:
-
-| Platform | Where to Add |
-|----------|-------------|
-| **Claude.ai** | Settings → Connectors → Add Custom Connector → Name: `Figma Console` / URL: `https://figma-console-mcp.southleft.com/mcp` |
-| **Lovable** | Project Settings → Integrations → Add MCP Server → paste the URL and add your Figma PAT as Bearer token |
-| **v0** | Settings → MCP Servers → Add Server → Streamable HTTP → paste URL → select **Bearer** auth → paste your Figma PAT (not OAuth) |
-| **Replit** | Tools → MCP → Add Server → paste URL, set Authorization header to `Bearer figd_YOUR_TOKEN` |
-| **Other clients** | Look for "Add MCP Server", "Custom Tool", or "Integrations" in your platform's settings. Provide the URL above and your Figma PAT as the Bearer token. |
-
-### Step 2: Run the Desktop Bridge Plugin in Figma (~30 sec)
-
-1. Open **Figma Desktop** and navigate to your design file
-2. Run the plugin: **Plugins → Development → Figma Desktop Bridge**
-3. You should see the status pill showing the active transport: `Local · ready`, `Cloud · ready`, or `Local + Cloud · ready` (when paired with both)
-
-> **First time?** Import the plugin once: In Figma go to Plugins → Development → Import plugin from manifest → select `~/.figma-console-mcp/plugin/manifest.json`. After future MCP server updates, re-importing is optional — only required when release notes specifically call for it (e.g. when the plugin adds a new method the server needs). Most upgrades stay wire-compatible with the previous plugin.
-
-### Step 3: Pair via Cloud Mode (~30 sec)
-
-1. **Tell your AI to connect to your Figma plugin** using natural language:
-   - "Connect to my Figma plugin"
-   - "Pair with my design file"
-   - "I want to create designs in Figma"
-
-2. **Your AI generates a 6-character pairing code** (expires in 5 minutes)
-
-3. **In the Desktop Bridge plugin:**
-   - Toggle **"Cloud Mode"** (the small chevron below the status bar)
-   - Enter the pairing code
-   - Click **Connect**
-
-4. **Done.** Your AI now has full write access to the open Figma file through the cloud relay.
-
-### What You Can Do (93 Tools)
-
-- ✅ Create frames, shapes, and components
-- ✅ Edit existing designs (resize, reposition, restyle)
-- ✅ Create and manage variables on any Figma plan (via Plugin API)
-- ✅ Instantiate components and set instance properties
-- ✅ Clone, delete, and rename nodes
-- ✅ Set fills, strokes, and text content
-- ✅ Set image fills on nodes
-- ✅ Read design data, take screenshots, extract design systems
-
-### What's Local-Only (Not Available in Cloud Mode)
-
-- ❌ Real-time selection tracking
-- ❌ Document change monitoring
-- ❌ Console log streaming
-- ❌ MCP Apps (Token Browser, Design System Dashboard)
-
-### Tips
-
-- The pairing code expires after **5 minutes** — generate a new one if it times out
-- If the connection drops between AI turns, ask your AI to reconnect and enter a fresh code
-- The Desktop Bridge plugin must stay running in your Figma file for the relay to work
-- Variables work on **any Figma plan** (Free, Pro, Organization) because the relay uses the Plugin API, not the Enterprise REST API
-
----
-
-## 📡 Remote Mode (Read-Only Exploration)
-
-**Best for:** Quickly evaluating the tool or read-only design data extraction without any plugin setup.
-
-**What you get:** 9 read-only tools for viewing design data, taking screenshots, reading console logs, and design system extraction.
-
-> **Want write access?** See [Cloud Mode](#-cloud-mode-web-ai-clients) above — same remote endpoint, plus Desktop Bridge pairing for full design creation.
-
-Two remote endpoints are available:
-
-| Endpoint | Transport | Auth | Best For |
-|----------|-----------|------|----------|
-| `/sse` | Server-Sent Events | OAuth 2.1 (automatic) | Claude Desktop, Cursor, Windsurf |
-| `/mcp` | Streamable HTTP | Bearer token (your Figma PAT) | Lovable, v0, Replit, any HTTP-capable client |
-
-### Prerequisites
-
-- [ ] Claude Desktop installed (for `/sse`), or an MCP-compatible code generator (for `/mcp`)
-- For `/mcp`: A Figma Personal Access Token
-
-### Option A: SSE Endpoint (Claude Desktop, Cursor, Windsurf)
-
-The `/sse` endpoint uses OAuth — authentication happens automatically when you first connect.
-
-**UI-Based Setup (Claude Desktop):**
-
-1. Open Claude Desktop → **Settings** → **Connectors**
-2. Click **"Add Custom Connector"**
-3. Enter:
-   - **Name:** `Figma Console (Read-Only)`
-   - **URL:** `https://figma-console-mcp.southleft.com/sse`
-4. Click **"Add"**
-5. Done! ✅
-
-**JSON Config:**
-
-```json
-{
-  "mcpServers": {
-    "figma-console": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://figma-console-mcp.southleft.com/sse"]
-    }
-  }
-}
-```
-
-### Option B: Streamable HTTP Endpoint (AI Code Generators)
-
-The `/mcp` endpoint accepts your Figma Personal Access Token as a Bearer token — no OAuth flow needed. This is ideal for AI code generators like Lovable, v0, and Replit that support custom MCP servers with Streamable HTTP transport.
-
-**Endpoint:** `https://figma-console-mcp.southleft.com/mcp`
-
-**Authentication:** Pass your Figma PAT as a Bearer token in the `Authorization` header.
-
-**How to connect** depends on the platform — look for "Add MCP Server" or "Custom Tool" in your code generator's settings, provide the URL above, and add your Figma token as the Bearer token.
-
-### What You Can Do (Read-Only)
-
-- ✅ View design data and file structure
-- ✅ Read design tokens/variables (Enterprise plan required)
-- ✅ Take screenshots
-- ✅ Read console logs
-- ✅ Get component metadata
-- ✅ Extract full design system via `figma_get_design_system_kit`
-
-### What You Cannot Do
-
-- ❌ Create frames, shapes, or components
-- ❌ Edit existing designs
-- ❌ Create or modify variables
-- ❌ Instantiate components
-
-### Upgrading to Write Access
-
-Want to create and modify designs? See [Cloud Mode](#-cloud-mode-web-ai-clients) above — pair the Desktop Bridge plugin and get full write access from the same `/mcp` endpoint.
-
----
-
 ## 🤖 GitHub Copilot (VS Code)
 
 GitHub Copilot supports MCP servers as of VS Code 1.102+.
@@ -528,11 +344,10 @@ GitHub Copilot supports MCP servers as of VS Code 1.102+.
 
 - VS Code 1.102 or later
 - GitHub Copilot extension installed and active
-- For full capabilities: Node.js 18+ and Figma Personal Access Token
+- Node.js 18+ and Figma Personal Access Token
 
 ### Quick Setup (CLI)
 
-**Full capabilities (recommended):**
 ```bash
 # Create env file for your token
 echo "FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE" > ~/.figma-console-mcp.env
@@ -541,16 +356,10 @@ echo "FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE" > ~/.figma-console-mcp.env
 code --add-mcp '{"name":"figma-console","command":"npx","args":["-y","figma-console-mcp@latest"],"envFile":"~/.figma-console-mcp.env"}'
 ```
 
-**Read-only mode:**
-```bash
-code --add-mcp '{"name":"figma-console","type":"sse","url":"https://figma-console-mcp.southleft.com/sse"}'
-```
-
 ### Manual Configuration
 
 Create `.vscode/mcp.json` in your project:
 
-**Full capabilities:**
 ```json
 {
   "servers": {
@@ -658,9 +467,6 @@ For reference, the Codex GUI fields map directly to the [NPX JSON configuration]
 | Plugin shows "MCP scanning" | MCP server not running yet | Start/restart your MCP client so the server starts. The plugin retries every few seconds. |
 | Plugin shows "No MCP server found" | All retries exhausted | Ensure an MCP client is running. Check for stale processes: `lsof -i :9223-9232 \| grep LISTEN` |
 | NPX using old version | Cached package | Use `figma-console-mcp@latest` explicitly |
-| Cloud pairing code expired | Code is older than 5 minutes | Ask your AI to generate a new pairing code |
-| Cloud connection drops between turns | Relay session ended | Re-pair by asking your AI to reconnect, then enter the new code in the plugin |
-| Cloud Mode toggle not showing | Stale cached plugin from before Cloud Mode was added | Re-import manifest from `~/.figma-console-mcp/plugin/manifest.json` to refresh Figma's cached plugin code |
 
 ### Node.js Version Issues
 
@@ -691,27 +497,6 @@ If using **NVM** and having issues, try using the absolute path to Node:
 }
 ```
 
-### Claude Code OAuth Issues
-
-> **⚠️ Known Issue:** Claude Code's native `--transport sse` has a bug where OAuth completes but the connection fails. Use `mcp-remote` instead.
-
-**Don't use:**
-```bash
-# This has a known bug
-claude mcp add figma-console --transport sse https://figma-console-mcp.southleft.com/sse
-```
-
-**Use instead:**
-```bash
-# This works correctly
-claude mcp add figma-console -s user -- npx -y mcp-remote@latest https://figma-console-mcp.southleft.com/sse
-```
-
-Or better yet, use the NPX setup for full capabilities:
-```bash
-claude mcp add figma-console -s user -- npx -y figma-console-mcp@latest
-```
-
 ### Config File Syntax Errors
 
 If Claude Desktop doesn't see your MCP server:
@@ -728,7 +513,7 @@ If Claude Desktop doesn't see your MCP server:
 1. Check the [GitHub Issues](https://github.com/southleft/figma-console-mcp/issues)
 2. Ask in [Discussions](https://github.com/southleft/figma-console-mcp/discussions)
 3. Include:
-   - Your setup method (NPX, Local Git, or Remote)
+   - Your setup method (NPX or Local Git)
    - The exact error message
    - Output of `node --version`
    - Your MCP client (Claude Desktop, Claude Code, etc.)
@@ -758,4 +543,3 @@ If you set up before v1.10.0, add `"ENABLE_MCP_APPS": "true"` to the `env` secti
 - 📖 [Full Documentation](/)
 - 🐛 [Report Issues](https://github.com/southleft/figma-console-mcp/issues)
 - 💬 [Discussions](https://github.com/southleft/figma-console-mcp/discussions)
-- 📊 [Mode Comparison](mode-comparison)

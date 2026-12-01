@@ -47,43 +47,6 @@ Then reload the Desktop Bridge plugin in Figma — the watchdog reconnects to th
 
 ## Common Issues and Solutions
 
-### Issue: Claude Code OAuth Completes But Connection Fails
-
-**Symptoms:**
-- Using Claude Code with `claude mcp add --transport sse`
-- OAuth opens in browser and you authorize successfully
-- Connection never establishes after OAuth
-- Server shows "figma-console: not connected" in `/mcp`
-
-**Cause:**
-This is a [known bug in Claude Code's HTTP/SSE transport](https://github.com/anthropics/claude-code/issues/2466). The native SSE transport doesn't properly reconnect after completing the OAuth flow.
-
-**Solution:**
-Use the `mcp-remote` package instead of Claude Code's native SSE transport:
-
-```bash
-claude mcp add figma-console -s user -- npx -y mcp-remote@latest https://figma-console-mcp.southleft.com/sse
-```
-
-Or add to `~/.claude.json` manually:
-
-```json
-{
-  "mcpServers": {
-    "figma-console": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote@latest", "https://figma-console-mcp.southleft.com/sse"]
-    }
-  }
-}
-```
-
-Restart Claude Code (`/mcp` to reconnect) — mcp-remote will open a browser for OAuth, and the connection will work correctly.
-
-**Alternative:** If you're using Claude Code, consider using [Local Mode](/setup#local-mode-setup-advanced) instead. It provides the full feature set including the Desktop Bridge plugin, and doesn't require OAuth (uses a Personal Access Token).
-
----
-
 ### Plugin Debugging: Simple Workflow ✅
 
 **For Plugin Developers in Local Mode:**
@@ -227,8 +190,6 @@ figma_get_console_logs({ level: 'log' })     // Only console.log
 figma_get_console_logs({ level: 'warn' })    // Only warnings
 ```
 
-> **Cloud Mode note:** In Local Mode `figma_get_console_logs` reads from the Desktop Bridge plugin's QuickJS sandbox. In Cloud Mode the Cloudflare-hosted server launches a headless browser via the Browser Rendering API and captures logs from there. Plugin-sandbox logs from a paired Desktop Bridge plugin are **not** currently captured in Cloud Mode — use Local Mode for that.
-
 ---
 
 ### Issue: Screenshot Returns Empty Data
@@ -272,33 +233,20 @@ Verify the connected file with `figma_get_status` and make sure the node belongs
   "mcpServers": {
     "figma-console": {
       "command": "npx",
-      "args": [
-        "mcp-remote",
-        "https://figma-console-mcp.southleft.com/sse"
-      ]
+      "args": ["-y", "figma-console-mcp@latest"],
+      "env": {
+        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
+      }
     }
   }
 }
 ```
-
-**Important:** URL must be exactly `https://figma-console-mcp.southleft.com/sse` (note the `/sse` endpoint).
 
 #### Restart Claude Desktop
 After changing configuration:
 1. Quit Claude Desktop completely
 2. Restart it
 3. Check the tools menu
-
-#### Verify mcp-remote
-Make sure `mcp-remote` is installed:
-```bash
-npm list -g mcp-remote
-```
-
-If not installed:
-```bash
-npm install -g mcp-remote
-```
 
 ---
 
@@ -358,14 +306,9 @@ If you're still experiencing issues:
    - Follow the hints provided
 
 2. **Run `figma_diagnose`**
-   - Returns a structured report of mode, bridge state, OAuth status, and likely causes for common failures
+   - Returns a structured report of mode, bridge state, token status, and likely causes for common failures
 
-3. **Verify Cloud Deployment**
-   ```bash
-   curl https://figma-console-mcp.southleft.com/health
-   ```
-
-4. **Report Issues**
+3. **Report Issues**
    - GitHub Issues: https://github.com/southleft/figma-console-mcp/issues
    - Include error messages
    - Include `figma_get_status` and `figma_diagnose` output
@@ -402,7 +345,7 @@ FIGMA_WS_PORT=9223
 # WebSocket bind host (set to 0.0.0.0 when running in Docker)
 FIGMA_WS_HOST=localhost
 
-# Personal Access Token for the Figma REST API (local mode only)
+# Personal Access Token for the Figma REST API
 FIGMA_ACCESS_TOKEN=figd_xxx
 
 # Node environment

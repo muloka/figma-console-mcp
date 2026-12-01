@@ -67,6 +67,8 @@ Before any release, read `.notes/RELEASING.md` and follow its **Minimal release*
 ## Architecture
 
 - Entry point: `src/local.ts` (Local Mode: stdio, plus Streamable HTTP when `MCP_HTTP_PORT` is set). Upstream's Cloud Mode (`src/index.ts`, Cloudflare Workers) was removed in 0.6.0 — upstream commits touching it are drop-on-pick hunks
-- Tool registration: `registerXxxTools(server, getFigmaAPI, ...)` pattern in `src/tools/`
+- Tool registration: `registerXxxTools(server, getFigmaAPI, ...)` pattern in `src/core/*-tools.ts`
 - Desktop Bridge: WebSocket (`src/core/websocket-server.ts`)
-- Schema compatibility: No `z.any()` — Gemini requires strictly typed Zod schemas
+- Tools register with `server.registerTool(name, { description, inputSchema: z.object({...}) }, handler)` on MCP SDK v2 (`@modelcontextprotocol/server`); servers are built from `IdentifiedMcpServer = withToolIdentity(McpServer)`, which tags replies with `_mcp`, prefixes errors and strips Zod 4's `propertyNames`
+- Schema compatibility: No `z.any()` or `z.tuple()` — Gemini requires strictly typed Zod schemas. Zod 4: `z.record` takes two arguments (`z.record(z.string(), valueType)`)
+- `tests/snapshots/tools-list.baseline.json` pins the full `tools/list` output and `tests/tools-list-snapshot.test.ts` enforces the Claude/Gemini/consumer schema invariants. After an intended schema change, refresh with `UPDATE_TOOLS_SNAPSHOT=1 npx jest tests/tools-list-snapshot.test.ts` and review the snapshot diff

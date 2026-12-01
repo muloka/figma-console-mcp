@@ -7,7 +7,7 @@ Figma Console MCP is designed with security as a priority. The project is **full
 
 ## Architecture Security
 
-### Deployment Modes
+### Deployment Mode
 
 <CardGroup cols={2}>
   <Card title="Local Mode" icon="laptop">
@@ -15,12 +15,6 @@ Figma Console MCP is designed with security as a priority. The project is **full
     - Runs entirely on localhost via stdio
     - Zero external network calls
     - All communication stays local
-  </Card>
-  <Card title="Remote Mode" icon="cloud">
-    **For browser-based MCP clients**
-    - SSE transport via Cloudflare Workers
-    - OAuth tokens handled server-side
-    - All traffic encrypted (HTTPS)
   </Card>
 </CardGroup>
 
@@ -43,11 +37,6 @@ Figma Console MCP uses **Figma's native authentication**:
     - Stored locally in your MCP client config
     - Never transmitted except to `api.figma.com`
     - Scoped permissions based on token configuration
-  </Accordion>
-  <Accordion title="OAuth (Remote Mode)" icon="right-to-bracket">
-    - Uses Figma's official OAuth 2.0 flow
-    - Tokens managed via Figma's authorization servers
-    - No custom credential handling
   </Accordion>
 </AccordionGroup>
 
@@ -97,7 +86,6 @@ Code runs in Figma's **plugin sandbox**, not your system. It cannot access your 
 All network communication is limited to:
 - `api.figma.com` — Figma's official REST API (HTTPS)
 - `localhost:9223–9232` — WebSocket Bridge (Desktop Bridge Plugin communication, port range for multi-instance support)
-- `*.workers.dev` — Remote mode only (HTTPS)
 
 ### WebSocket Bridge Security
 - **Localhost-only binding** — The WebSocket server binds to `localhost` only, not accessible from external networks
@@ -117,7 +105,7 @@ Figma Console MCP is built and maintained by **Southleft, LLC**. For security or
 
 ### Formal Attestations
 
-Southleft does **not currently hold SOC 2, ISO 27001, or equivalent third-party attestations** for Figma Console MCP. The product is intentionally designed so that — particularly in Local mode — there is no vendor-side data processing that would require such attestations:
+Southleft does **not currently hold SOC 2, ISO 27001, or equivalent third-party attestations** for Figma Console MCP. The product is intentionally designed so that there is no vendor-side data processing that would require such attestations:
 
 - No Southleft-hosted service in the data path
 - No data persistence, telemetry, or analytics
@@ -130,22 +118,20 @@ The complete source is MIT-licensed and available for audit on [GitHub](https://
 | Mode | Southleft's Role | DPA Applicability |
 |------|------------------|-------------------|
 | **Local Mode** | Not a data processor. Southleft has no access to design data, credentials, or user information. All traffic is between your machine and Figma. | A DPA is not applicable — Southleft does not receive or process customer data. |
-| **Remote Mode** | Operates the Cloudflare Worker that brokers OAuth and proxies requests to Figma. No design data is persisted. | A DPA can be provided on request. Email info@southleft.com. |
 
 ### Sub-processors
 
 | Mode | Sub-processors |
 |------|----------------|
 | **Local Mode** | None. |
-| **Remote Mode** | Cloudflare (Workers hosting, traffic transit), Figma (authentication and design API). |
 
-Figma is always in scope as the upstream platform regardless of mode, since Figma Console MCP is a client to the Figma API.
+Figma is always in scope as the upstream platform, since Figma Console MCP is a client to the Figma API.
 
 ### Compliance Posture
 
 | Standard | Status |
 |----------|--------|
-| **SOC 2 / ISO 27001** | Not currently attested. Minimal surface in Local mode (no vendor-side data storage or processing). |
+| **SOC 2 / ISO 27001** | Not currently attested. Minimal surface (no vendor-side data storage or processing). |
 | **GDPR** | No personal data collected or processed by Southleft. Customers remain controllers of any data they choose to send to Figma via the tool. |
 | **HIPAA** | Not applicable. The product is not designed for or marketed to handle PHI. |
 
@@ -156,9 +142,6 @@ Figma is always in scope as the upstream platform regardless of mode, since Figm
 <Steps>
   <Step title="Use Local Mode">
     Deploy with stdio transport for zero external network calls
-  </Step>
-  <Step title="Self-Host (Optional)">
-    Run your own Cloudflare Worker instance. See [Self-Hosting Guide](/self-hosting).
   </Step>
   <Step title="Allowlist Figma API">
     Only `api.figma.com` needs network access
@@ -186,9 +169,9 @@ Please use GitHub's private security advisory feature rather than public issues.
 - Open source and auditable (MIT license)
 - No data persistence or storage
 - No telemetry or analytics
-- Platform-native authentication (Figma OAuth/PATs)
+- Platform-native authentication (Figma PATs)
 - Code execution sandboxed in Figma plugin environment
-- Local-only deployment option available
+- Local-only deployment
 - All network traffic encrypted (HTTPS)
 - No third-party runtime dependencies
 </CheckList>

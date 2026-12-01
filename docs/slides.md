@@ -48,8 +48,6 @@ AI assistants connected through Figma Console MCP can now manage presentations p
 
 ## The 15 Slides Tools
 
-Every tool is available in both **Local Mode** and **Cloud Mode**.
-
 ### Read Tools
 
 | Tool | What It Does |
@@ -238,14 +236,6 @@ Slides support uses the **same Desktop Bridge plugin** you already have installe
 ### Runtime Safety
 
 If a Slides tool is called while connected to a Figma Design file or FigJam board, it returns a clear error message explaining that Slides tools require a Slides presentation. This prevents accidental misuse and gives the AI assistant enough context to guide you back on track.
-
-### Compatibility
-
-| Mode | Slides Support |
-|------|---------------|
-| Local (NPX/Git) | Full support |
-| Cloud Mode | Full support |
-| Remote (Read-Only) | Not available (requires Desktop Bridge) |
 
 ---
 

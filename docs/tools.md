@@ -7,101 +7,100 @@ description: "Complete API reference for all 107 MCP tools, including parameters
 
 This guide provides detailed documentation for each tool, including when to use them and best practices.
 
-> **Note:** Local Mode (NPX/Git) provides **112 tools** with full read/write capabilities and real-time monitoring. Remote Mode provides **9 read-only tools** by default, or **101 tools** (including full write access) when paired with the Desktop Bridge plugin via Cloud Relay. Tools marked "Local" in the table below require Local Mode. Tools marked "Local / Cloud" work in both Local Mode and Cloud Mode (after pairing).
+> **Note:** Local Mode (NPX/Git) provides **112 tools** with full read/write capabilities and real-time monitoring.
 
 ## Quick Reference
 
-| Category | Tool | Purpose | Mode |
-|----------|------|---------|------|
-| **🧭 Navigation** | `figma_navigate` | Open a Figma URL and start monitoring | All |
-| | `figma_get_status` | Check browser and monitoring status | All |
-| | `figma_reconnect` | Reconnect to Figma Desktop | Local |
-| **📋 Console** | `figma_get_console_logs` | Retrieve console logs with filters | All |
-| | `figma_watch_console` | Stream logs in real-time | All |
-| | `figma_clear_console` | Clear log buffer | All |
-| **🔍 Debugging** | `figma_take_screenshot` | Capture UI screenshots | All |
-| | `figma_reload_plugin` | Reload current page | All |
-| **🔁 Token Sync** | `figma_export_tokens` | Export Figma variables to DTCG JSON + CSS (replaces Style Dictionary) | Local / Cloud |
-| | `figma_import_tokens` | Push code-side token edits back to Figma (diff-aware merge) | Local / Cloud |
-| **🎨 Design System** | `figma_get_variables` | Extract design tokens/variables | All |
-| | `figma_get_styles` | Get color, text, effect styles | All |
-| | `figma_get_component` | Get component data | All |
-| | `figma_get_component_for_development` | Component + visual reference | All |
-| | `figma_get_component_image` | Just the component image | All |
-| | `figma_get_file_data` | File structure with verbosity control | All |
-| | `figma_get_file_for_plugin` | File data optimized for plugins | All |
-| | `figma_get_design_system_kit` | **Full design system in one call** (tokens, components, styles, visual specs) | All |
-| | `figma_get_design_system_summary` | Overview of design system | Local / Cloud |
-| | `figma_get_token_values` | Get variable values by mode | Local / Cloud |
-| **✏️ Design Creation** | `figma_execute` | Run Figma Plugin API code | Local / Cloud |
-| | `figma_create_component_set` | **Create a component set with variants in one call** — axes matrix or existing components | Local / Cloud |
-| | `figma_arrange_component_set` | Organize variants with labels | Local / Cloud |
-| | `figma_set_description` | Add component descriptions | Local / Cloud |
-| **🧩 Slots** | `figma_create_slot` | **Add a slot to a component** (auto-linked SLOT property; variants supported) | Local / Cloud |
-| | `figma_get_slots` | List slots on a component, set, or instance | Local / Cloud |
-| | `figma_append_to_slot` | **Populate an instance's slot** — clone a node or create content | Local / Cloud |
-| | `figma_reset_slot` | Clear a slot's content on an instance | Local / Cloud |
-| | `figma_add_slot_property` | Retrofit an existing frame as a slot (manual SLOT binding) | Local / Cloud |
-| **🧩 Components** | `figma_search_components` | Find components by name (local + library) | Local / Cloud |
-| | `figma_get_library_components` | Discover components from published libraries | Local |
-| | `figma_get_library_component_by_key` | **Resolve any component key to full props + variants + visual specs** — no library URL needed | Local / Cloud |
-| | `figma_get_component_details` | Get component details | Local / Cloud |
-| | `figma_instantiate_component` | Create component instance (local + library) | Local / Cloud |
-| **📚 Shared Library Variables** | `figma_get_library_variables` | List variables from subscribed libraries (no Enterprise plan needed) | Local / Cloud |
-| | `figma_import_library_variable` | Import a library variable into the current file | Local / Cloud |
-| | `figma_add_component_property` | Add component property | Local / Cloud |
-| | `figma_edit_component_property` | Edit component property | Local / Cloud |
-| | `figma_delete_component_property` | Remove component property | Local / Cloud |
-| **🔧 Variables** | `figma_create_variable_collection` | Create collections with modes | Local / Cloud |
-| | `figma_create_variable` | Create new variables | Local / Cloud |
-| | `figma_update_variable` | Update variable values | Local / Cloud |
-| | `figma_rename_variable` | Rename variables | Local / Cloud |
-| | `figma_delete_variable` | Delete variables | Local / Cloud |
-| | `figma_delete_variable_collection` | Delete collections | Local / Cloud |
-| | `figma_add_mode` | Add modes to collections | Local / Cloud |
-| | `figma_rename_mode` | Rename modes | Local / Cloud |
-| | `figma_batch_create_variables` | Create up to 100 variables at once | Local / Cloud |
-| | `figma_batch_update_variables` | Update up to 100 variables at once | Local / Cloud |
-| | `figma_setup_design_tokens` | Create collection + modes + variables atomically | Local / Cloud |
-| **🔍 Design-Code Parity** | `figma_check_design_parity` | Compare Figma specs vs code implementation | All |
-| | `figma_generate_component_doc` | Generate component documentation from Figma + code | All |
-| **💬 Comments** | `figma_get_comments` | Get comments on a Figma file | All |
-| | `figma_post_comment` | Post a comment, optionally pinned to a node | All |
-| | `figma_delete_comment` | Delete a comment by ID | All |
-| **📝 Annotations** | `figma_get_annotations` | Read annotations from nodes (with optional child traversal) | Local / Cloud |
-| | `figma_set_annotations` | Write or clear annotations (plain text, markdown, pinned properties) | Local / Cloud |
-| | `figma_get_annotation_categories` | List available annotation categories | Local / Cloud |
-| **🔬 Deep Analysis** | `figma_get_component_for_development_deep` | Unlimited-depth component tree with resolved token names and instance refs | Local / Cloud |
-| | `figma_analyze_component_set` | Variant state machine with CSS pseudo-class mappings and cross-variant diffs | Local / Cloud |
-| **📐 Node Manipulation** | `figma_resize_node` | Resize a node | Local / Cloud |
-| | `figma_move_node` | Move a node | Local / Cloud |
-| | `figma_clone_node` | Clone a node | Local / Cloud |
-| | `figma_delete_node` | Delete a node | Local / Cloud |
-| | `figma_rename_node` | Rename a node | Local / Cloud |
-| | `figma_set_text` | Set text content | Local / Cloud |
-| | `figma_set_fills` | Set fill colors | Local / Cloud |
-| | `figma_set_strokes` | Set stroke colors | Local / Cloud |
-| | `figma_create_child` | Create child node | Local / Cloud |
-| **🖼️ Image** | `figma_set_image_fill` | Set image fill on nodes | Local / Cloud |
-| **🔍 Accessibility** | `figma_lint_design` | 14 WCAG checks with AA/best-practice level tagging | Local / Cloud |
-| | `figma_audit_component_accessibility` | Deep component scorecard: states, focus, color-blind simulation | Local / Cloud |
-| | `figma_scan_code_accessibility` | Scan HTML with axe-core (104 rules): ARIA, labels, landmarks, semantics | Local / Cloud |
-| **📌 FigJam** | `figjam_create_sticky` | Create a sticky note | Local / Cloud |
-| | `figjam_create_stickies` | Batch create up to 200 stickies | Local / Cloud |
-| | `figjam_create_connector` | Connect two nodes with optional label | Local / Cloud |
-| | `figjam_create_shape_with_text` | Create a labeled shape (diamond, ellipse, etc.) | Local / Cloud |
-| | `figjam_create_table` | Create a table with cell data | Local / Cloud |
-| | `figjam_create_code_block` | Create a code block | Local / Cloud |
-| | `figjam_auto_arrange` | Arrange nodes in grid/row/column layout | Local / Cloud |
-| | `figjam_get_board_contents` | Read all content from a FigJam board | Local / Cloud |
-| | `figjam_get_connections` | Read the connection graph | Local / Cloud |
-| **🕒 Version History** | `figma_get_file_versions` | List version history with author/label/timestamp metadata | All |
-| | `figma_get_file_at_version` | Snapshot a file (or specific nodes) at a past version | All |
-| | `figma_diff_versions` | Structured diff between two versions: page changes, component property/binding deltas | All |
-| | `figma_get_changes_since_version` | Convenience wrapper: diff against current HEAD | All |
-| | `figma_generate_changelog` | Markdown changelog with author enrichment, ready for release notes | All |
-| | `figma_blame_node` | Binary-search blame walker: find when (and by whom) a property/variant was introduced | All |
-| **☁️ Cloud Relay** | `figma_pair_plugin` | Generate pairing code for Desktop Bridge | Cloud |
+| Category | Tool | Purpose |
+|----------|------|---------|
+| **🧭 Navigation** | `figma_navigate` | Open a Figma URL and start monitoring |
+| | `figma_get_status` | Check browser and monitoring status |
+| | `figma_reconnect` | Reconnect to Figma Desktop |
+| **📋 Console** | `figma_get_console_logs` | Retrieve console logs with filters |
+| | `figma_watch_console` | Stream logs in real-time |
+| | `figma_clear_console` | Clear log buffer |
+| **🔍 Debugging** | `figma_take_screenshot` | Capture UI screenshots |
+| | `figma_reload_plugin` | Reload current page |
+| **🔁 Token Sync** | `figma_export_tokens` | Export Figma variables to DTCG JSON + CSS (replaces Style Dictionary) |
+| | `figma_import_tokens` | Push code-side token edits back to Figma (diff-aware merge) |
+| **🎨 Design System** | `figma_get_variables` | Extract design tokens/variables |
+| | `figma_get_styles` | Get color, text, effect styles |
+| | `figma_get_component` | Get component data |
+| | `figma_get_component_for_development` | Component + visual reference |
+| | `figma_get_component_image` | Just the component image |
+| | `figma_get_file_data` | File structure with verbosity control |
+| | `figma_get_file_for_plugin` | File data optimized for plugins |
+| | `figma_get_design_system_kit` | **Full design system in one call** (tokens, components, styles, visual specs) |
+| | `figma_get_design_system_summary` | Overview of design system |
+| | `figma_get_token_values` | Get variable values by mode |
+| **✏️ Design Creation** | `figma_execute` | Run Figma Plugin API code |
+| | `figma_create_component_set` | **Create a component set with variants in one call** — axes matrix or existing components |
+| | `figma_arrange_component_set` | Organize variants with labels |
+| | `figma_set_description` | Add component descriptions |
+| **🧩 Slots** | `figma_create_slot` | **Add a slot to a component** (auto-linked SLOT property; variants supported) |
+| | `figma_get_slots` | List slots on a component, set, or instance |
+| | `figma_append_to_slot` | **Populate an instance's slot** — clone a node or create content |
+| | `figma_reset_slot` | Clear a slot's content on an instance |
+| | `figma_add_slot_property` | Retrofit an existing frame as a slot (manual SLOT binding) |
+| **🧩 Components** | `figma_search_components` | Find components by name (local + library) |
+| | `figma_get_library_components` | Discover components from published libraries |
+| | `figma_get_library_component_by_key` | **Resolve any component key to full props + variants + visual specs** — no library URL needed |
+| | `figma_get_component_details` | Get component details |
+| | `figma_instantiate_component` | Create component instance (local + library) |
+| **📚 Shared Library Variables** | `figma_get_library_variables` | List variables from subscribed libraries (no Enterprise plan needed) |
+| | `figma_import_library_variable` | Import a library variable into the current file |
+| | `figma_add_component_property` | Add component property |
+| | `figma_edit_component_property` | Edit component property |
+| | `figma_delete_component_property` | Remove component property |
+| **🔧 Variables** | `figma_create_variable_collection` | Create collections with modes |
+| | `figma_create_variable` | Create new variables |
+| | `figma_update_variable` | Update variable values |
+| | `figma_rename_variable` | Rename variables |
+| | `figma_delete_variable` | Delete variables |
+| | `figma_delete_variable_collection` | Delete collections |
+| | `figma_add_mode` | Add modes to collections |
+| | `figma_rename_mode` | Rename modes |
+| | `figma_batch_create_variables` | Create up to 100 variables at once |
+| | `figma_batch_update_variables` | Update up to 100 variables at once |
+| | `figma_setup_design_tokens` | Create collection + modes + variables atomically |
+| **🔍 Design-Code Parity** | `figma_check_design_parity` | Compare Figma specs vs code implementation |
+| | `figma_generate_component_doc` | Generate component documentation from Figma + code |
+| **💬 Comments** | `figma_get_comments` | Get comments on a Figma file |
+| | `figma_post_comment` | Post a comment, optionally pinned to a node |
+| | `figma_delete_comment` | Delete a comment by ID |
+| **📝 Annotations** | `figma_get_annotations` | Read annotations from nodes (with optional child traversal) |
+| | `figma_set_annotations` | Write or clear annotations (plain text, markdown, pinned properties) |
+| | `figma_get_annotation_categories` | List available annotation categories |
+| **🔬 Deep Analysis** | `figma_get_component_for_development_deep` | Unlimited-depth component tree with resolved token names and instance refs |
+| | `figma_analyze_component_set` | Variant state machine with CSS pseudo-class mappings and cross-variant diffs |
+| **📐 Node Manipulation** | `figma_resize_node` | Resize a node |
+| | `figma_move_node` | Move a node |
+| | `figma_clone_node` | Clone a node |
+| | `figma_delete_node` | Delete a node |
+| | `figma_rename_node` | Rename a node |
+| | `figma_set_text` | Set text content |
+| | `figma_set_fills` | Set fill colors |
+| | `figma_set_strokes` | Set stroke colors |
+| | `figma_create_child` | Create child node |
+| **🖼️ Image** | `figma_set_image_fill` | Set image fill on nodes |
+| **🔍 Accessibility** | `figma_lint_design` | 14 WCAG checks with AA/best-practice level tagging |
+| | `figma_audit_component_accessibility` | Deep component scorecard: states, focus, color-blind simulation |
+| | `figma_scan_code_accessibility` | Scan HTML with axe-core (104 rules): ARIA, labels, landmarks, semantics |
+| **📌 FigJam** | `figjam_create_sticky` | Create a sticky note |
+| | `figjam_create_stickies` | Batch create up to 200 stickies |
+| | `figjam_create_connector` | Connect two nodes with optional label |
+| | `figjam_create_shape_with_text` | Create a labeled shape (diamond, ellipse, etc.) |
+| | `figjam_create_table` | Create a table with cell data |
+| | `figjam_create_code_block` | Create a code block |
+| | `figjam_auto_arrange` | Arrange nodes in grid/row/column layout |
+| | `figjam_get_board_contents` | Read all content from a FigJam board |
+| | `figjam_get_connections` | Read the connection graph |
+| **🕒 Version History** | `figma_get_file_versions` | List version history with author/label/timestamp metadata |
+| | `figma_get_file_at_version` | Snapshot a file (or specific nodes) at a past version |
+| | `figma_diff_versions` | Structured diff between two versions: page changes, component property/binding deltas |
+| | `figma_get_changes_since_version` | Convenience wrapper: diff against current HEAD |
+| | `figma_generate_changelog` | Markdown changelog with author enrichment, ready for release notes |
+| | `figma_blame_node` | Binary-search blame walker: find when (and by whom) a property/variant was introduced |
 
 ---
 
@@ -109,7 +108,7 @@ This guide provides detailed documentation for each tool, including when to use 
 
 ### `figma_navigate`
 
-Switch the active Figma file target (Local Mode) or navigate the cloud headless browser to a file (Remote/Cloud Mode).
+Switch the active Figma file target.
 
 **Usage:**
 ```javascript
@@ -122,8 +121,6 @@ figma_navigate({
 **Local Mode:** Switches the active file among files that already have the Desktop Bridge plugin running. Does NOT launch a browser or open files — open the target file in Figma Desktop and run the Desktop Bridge plugin in it first.
 
 **`lock` (optional, Local Mode):** Pass `lock: true` to pin the target file. Once pinned, new plugin connections, reconnects, and your own selection/page changes in *other* files will not move the command target — so an AI agent can work in one file while you work in another without writes routing to the wrong file. The pin auto-releases when the pinned file's plugin disconnects or navigates to a different file; switching to another file (or passing `lock: false`) also releases it. Use `figma_list_open_files` to check the current `targetLocked` state before a write batch.
-
-**Remote/Cloud Mode:** Navigates the Cloudflare-hosted headless browser to the URL and starts monitoring.
 
 **Returns:**
 - Navigation status
@@ -143,7 +140,7 @@ figma_get_status()
 ```
 
 **Returns:**
-- **Setup validation** (local mode only):
+- **Setup validation**:
   - `setup.valid` - Whether the WebSocket transport is available
   - `setup.message` - Human-readable status
   - `setup.transport` - Transport status (`websocket` or `none`)
@@ -372,8 +369,6 @@ Import accepts **both** dialects unconditionally — no flag needed on `figma_im
 
 **Round-trip safety:** Every exported token carries its Figma `variableId` and `collectionId` in DTCG `$extensions["figma-console-mcp"]`. Renames on either side don't create duplicates — the ID is the primary match key. Also stamps `lastSyncedValue` (per-mode snapshot) and `lastSyncedAt` so two-sided conflicts can be detected on import, plus variable `scopes` (omitted when default) and per-platform `codeSyntax` so metadata survives the round-trip.
 
-**Cloud Mode:** Omit `configPath` and `outputPath`. The tool returns token content inline in the response; have your AI client write the files via its own Edit/Write tools. File I/O (autodiscovery, automatic writes) is Local Mode only.
-
 **Cross-library aliases:** Variables that reference targets in a published library (not in this file's local variable set) get stamped with `{__library:VariableID:...}` references — the original Figma ID is preserved for round-trip. CSS formatters emit a comment for skipped tokens with the original library variable ID, so you can see exactly what's missing and decide how to handle it.
 
 ---
@@ -422,8 +417,6 @@ figma_import_tokens({
 - ✅ `toDelete` (Figma-only variables): applied **only** under `strategy: "replace"`, and announced loudly in the response. The default `merge` strategy reports them without deleting.
 
 Partial-success semantics throughout — per-variable errors don't fail the batch; results are returned in `applyResult.errors[]`.
-
-**Cloud Mode:** Pass tokens inline via `payload` (single file) or `files` (multi-file). Omit `configPath`. The apply phase works in Cloud Mode because it routes through the paired Desktop Bridge plugin via the Cloud Plugin Relay — transport-agnostic.
 
 ---
 
@@ -726,7 +719,7 @@ figma_get_file_for_plugin({
 
 ## ✏️ Design Creation Tools
 
-> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. In Local Mode, the plugin connects via WebSocket. In Cloud Mode, pair first using `figma_pair_plugin` to connect through the cloud relay.
+> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. The plugin connects via WebSocket.
 
 ### Targeting a file (`fileKey`)
 
@@ -735,7 +728,6 @@ figma_get_file_for_plugin({
 - Leave `fileKey` out to use the active file, as before.
 - If that file's plugin isn't connected, the call is refused and nothing runs. The error names the file and lists the connected files with their keys. It never falls back to the active file.
 - `figma_list_open_files` lists the connected files and their keys.
-- Local Mode only. The cloud relay pairs with a single file, so it refuses a `fileKey`.
 
 ```javascript
 figma_rename_node({
@@ -837,7 +829,7 @@ frame.paddingRight = 16;
 
 ## 🔧 Variable Management Tools
 
-> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. In Local Mode, the plugin connects via WebSocket. In Cloud Mode, pair first using `figma_pair_plugin` to connect through the cloud relay.
+> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. The plugin connects via WebSocket.
 
 ### `figma_create_variable_collection`
 
@@ -1233,7 +1225,7 @@ figma_setup_design_tokens({
 
 ## 🧩 Component Tools
 
-> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. In Local Mode, the plugin connects via WebSocket. In Cloud Mode, pair first using `figma_pair_plugin` to connect through the cloud relay.
+> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. The plugin connects via WebSocket.
 
 ### `figma_search_components`
 
@@ -1321,7 +1313,7 @@ figma_get_library_components({
 2. Find the component you want and note its `key`
 3. Call `figma_instantiate_component` with that `componentKey` — the component is imported from the published library automatically
 
-**Note:** Requires `FIGMA_ACCESS_TOKEN` environment variable. Local mode only.
+**Note:** Requires `FIGMA_ACCESS_TOKEN` environment variable.
 
 ---
 
@@ -1634,7 +1626,7 @@ figma_arrange_component_set({
 
 Add a Figma Slot to a component via the GA `createSlot()` API. The linked SLOT component property is created automatically and named after the slot — renaming the slot later renames the property.
 
-**Mode:** Local / Cloud (requires Desktop Bridge)
+**Mode:** Local (requires Desktop Bridge)
 
 ```javascript
 figma_create_slot({
@@ -1652,13 +1644,13 @@ For a COMPONENT_SET, call once per variant component — each variant gets its o
 
 List slots on a COMPONENT, COMPONENT_SET (aggregated across variants, each tagged with `variantId`/`variantName`), or INSTANCE. Returns ids, names, property keys, dimensions, layout mode, and current children. Use on an instance before `figma_append_to_slot` to discover slot names.
 
-**Mode:** Local / Cloud (requires Desktop Bridge)
+**Mode:** Local (requires Desktop Bridge)
 
 ### `figma_append_to_slot`
 
 Populate a slot on a component instance. Slot content **cannot** be set through `figma_set_instance_properties` — Figma rejects slot values there by design; this tool is the population path.
 
-**Mode:** Local / Cloud (requires Desktop Bridge)
+**Mode:** Local (requires Desktop Bridge)
 
 ```javascript
 // Clone an existing node into the slot
@@ -1682,13 +1674,13 @@ Notes: main components can't be appended (clone an instance instead); in NONE-la
 
 Clear all content from a slot on an instance. Takes `slotId` or `instanceId` + `slotName`.
 
-**Mode:** Local / Cloud (requires Desktop Bridge)
+**Mode:** Local (requires Desktop Bridge)
 
 ### `figma_add_slot_property`
 
 Retrofit an existing frame as a slot: adds a SLOT component property and binds the frame to it via `componentPropertyReferences.slotContentId`. Prefer `figma_create_slot` for new slots. Supports `description` and `preferredValues` (the components the slot should accept). Works on standalone components and on component sets (bind a frame inside any variant). Existing property references on the frame are preserved.
 
-**Mode:** Local / Cloud (requires Desktop Bridge)
+**Mode:** Local (requires Desktop Bridge)
 
 ---
 
@@ -1919,8 +1911,6 @@ Extract your entire design system — tokens, components, and styles — in a si
 
 Returns component visual specs (exact colors, padding, typography, layout), rendered screenshots, token values per mode (light/dark), and resolved style values. Ideal for AI code generation — the `visualSpec` data provides pixel-accurate reproduction data.
 
-**Available in both Local and Remote modes.**
-
 **Usage:**
 ```javascript
 // Full design system extraction
@@ -2109,16 +2099,11 @@ figma_get_token_values({
 
 ### Prerequisites Checklist
 
-Before using write tools, ensure one of the following:
+Before using write tools, ensure the following:
 
-**Local Mode:**
 1. ✅ Running in **Local Mode** (NPX/Git)
 2. ✅ **Desktop Bridge plugin** is running in your Figma file
 3. ✅ `figma_get_status` returns `setup.valid: true`
-
-**Cloud Mode:**
-1. ✅ **Desktop Bridge plugin** is running in your Figma file with Cloud Mode enabled
-2. ✅ Paired via `figma_pair_plugin` (or natural language: "connect to my Figma plugin")
 
 ---
 
@@ -2376,7 +2361,7 @@ Annotation tools require the Desktop Bridge plugin to be running in Figma. Annot
 
 Read annotations from a Figma node. Annotations are designer-authored specs attached to nodes — they can include notes (plain text or markdown), pinned design properties (fills, width, fontSize, etc.), and category labels.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **When to Use:**
 - Discovering designer specs on a component before implementation
@@ -2411,7 +2396,7 @@ figma_get_annotations({ nodeId: '695:313', include_children: true, depth: 3 })
 
 Write or clear annotations on a Figma node. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. This operation is undoable in Figma (Cmd+Z).
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **When to Use:**
 - Documenting animation timings and easing curves on components
@@ -2473,7 +2458,7 @@ figma_set_annotations({ nodeId: '695:313', annotations: [] })
 
 List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes).
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **When to Use:**
 - Discovering available categories before creating annotations
@@ -2509,9 +2494,9 @@ figma_get_annotation_categories()
 
 ### `figma_set_image_fill`
 
-Set an image fill on one or more Figma nodes. Accepts base64-encoded image data or (in Local Mode) an absolute file path.
+Set an image fill on one or more Figma nodes. Accepts base64-encoded image data or an absolute file path.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **When to Use:**
 - Applying photos, illustrations, or textures to frames and shapes
@@ -2527,7 +2512,7 @@ figma_set_image_fill({
   scaleMode: "FILL"
 })
 
-// File path (Local Mode only)
+// File path
 figma_set_image_fill({
   nodeIds: ["123:456"],
   imageData: "/tmp/hero-image.jpg",
@@ -2537,7 +2522,7 @@ figma_set_image_fill({
 
 **Parameters:**
 - `nodeIds` (required): Array of node IDs to apply the image fill to
-- `imageData` (required): Base64-encoded image data (JPEG/PNG), or an absolute file path starting with `/` (Local Mode only)
+- `imageData` (required): Base64-encoded image data (JPEG/PNG), or an absolute file path starting with `/`
 - `scaleMode` (optional): How the image fills the node — `"FILL"` (default), `"FIT"`, `"CROP"`, or `"TILE"`
 
 **Returns:**
@@ -2555,7 +2540,7 @@ Three tools provide full-spectrum accessibility coverage across design and code 
 
 Run comprehensive WCAG 2.2 accessibility and design quality checks on the current page or a specific node tree. Returns categorized findings with severity levels.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **When to Use:**
 - Checking designs for WCAG accessibility compliance (14 checks)
@@ -2672,7 +2657,7 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 
 Deep accessibility audit for a specific component or component set. Produces a scorecard covering state coverage, focus indicator quality, non-color differentiation, target size consistency, annotation completeness, and color-blind simulation.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **When to Use:**
 - Validating a component's accessibility before design handoff
@@ -2716,7 +2701,7 @@ figma_audit_component_accessibility()
 
 Scan HTML code for accessibility violations using axe-core (Deque). Runs structural/semantic checks via JSDOM — no browser needed. Visual rules (color contrast) are disabled since they're handled by `figma_lint_design`.
 
-**Mode:** Local / Cloud (standalone — no Figma connection required)
+**Mode:** Local (standalone — no Figma connection required)
 
 **When to Use:**
 - Scanning component HTML for ARIA, label, and semantic issues
@@ -2770,7 +2755,7 @@ FigJam tools only work when the Desktop Bridge plugin is running in a FigJam boa
 
 Create a sticky note on a FigJam board.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter | Type   | Required | Description |
@@ -2784,7 +2769,7 @@ Create a sticky note on a FigJam board.
 
 Batch create multiple sticky notes (max 200). Font is loaded once for the entire batch.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter  | Type  | Required | Description |
@@ -2795,7 +2780,7 @@ Batch create multiple sticky notes (max 200). Font is loaded once for the entire
 
 Connect two nodes with a connector line. Use node IDs from creation results.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter     | Type   | Required | Description |
@@ -2808,7 +2793,7 @@ Connect two nodes with a connector line. Use node IDs from creation results.
 
 Create a labeled shape for flowcharts and diagrams.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter   | Type   | Required | Description |
@@ -2822,7 +2807,7 @@ Create a labeled shape for flowcharts and diagrams.
 
 Create a table with optional cell data.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter | Type     | Required | Description |
@@ -2837,7 +2822,7 @@ Create a table with optional cell data.
 
 Create a code block for sharing snippets and technical documentation.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter  | Type   | Required | Description |
@@ -2851,7 +2836,7 @@ Create a code block for sharing snippets and technical documentation.
 
 Arrange nodes in a grid, horizontal row, or vertical column layout.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter | Type     | Required | Description |
@@ -2865,7 +2850,7 @@ Arrange nodes in a grid, horizontal row, or vertical column layout.
 
 Read all content from a FigJam board. Returns stickies, shapes, connectors, tables, code blocks, and sections with their text content, positions, and type-specific properties (colors, shape types, cell data, connector endpoints).
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:**
 | Parameter   | Type     | Required | Description |
@@ -2883,7 +2868,7 @@ Read all content from a FigJam board. Returns stickies, shapes, connectors, tabl
 
 Read the connection graph from a FigJam board. Returns all connectors as edges with their start/end node references and labels, plus a lookup of connected nodes.
 
-**Mode:** Local / Cloud
+**Mode:** Local
 
 **Parameters:** None
 
@@ -2895,42 +2880,11 @@ Read the connection graph from a FigJam board. Returns all connectors as edges w
 
 ---
 
-## ☁️ Cloud Relay
-
-### `figma_pair_plugin`
-
-Generate a pairing code to connect the Figma Desktop Bridge plugin to the cloud relay. This enables write operations from web-based AI clients.
-
-**Mode:** Cloud only (available on `/mcp` endpoint)
-
-**Parameters:** None
-
-**Returns:**
-- `code` — 6-character alphanumeric pairing code (uppercase, no ambiguous characters)
-- `expiresIn` — Expiry time (5 minutes)
-- Instructions for the user
-
-**Natural language triggers:**
-- "Connect to my Figma plugin"
-- "Pair with my design file"
-- "Set up the cloud connection"
-- "Link Figma to this chat"
-
-**How it works:**
-1. Generates a unique 6-character code stored in KV with 5-minute TTL
-2. User enters code in the Desktop Bridge plugin's Cloud Mode section
-3. Plugin connects via WebSocket to the cloud relay Durable Object
-4. All subsequent write tool calls route through the relay to the plugin
-
-**Important:** The pairing code expires after 5 minutes. If it expires before the plugin connects, generate a new one.
-
----
-
 ## 🕒 Version History Tools
 
 Six tools that turn a Figma file from a static snapshot into a queryable history. They compose: list versions → diff → generate changelog → blame specific changes back to the version that introduced them. All cache aware (past versions are immutable, so repeat queries on the same range cost zero new API calls).
 
-**Required scope:** `file_versions:read` (OAuth) or **Versions** (Read) on a Personal Access Token, in addition to the standard `file_content:read`.
+**Required scope:** **Versions** (Read) on a Personal Access Token, in addition to the standard `file_content:read`.
 
 ### `figma_get_file_versions`
 
