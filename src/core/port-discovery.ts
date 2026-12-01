@@ -238,6 +238,19 @@ export function unadvertisePort(port: number): void {
   advertised.delete(port);
   try {
     if (existsSync(filePath)) {
+      // Only remove the file if it still belongs to this process — prevents a
+      // slow-exiting evicted instance from deleting a successor's port file.
+      try {
+        const raw = readFileSync(filePath, 'utf-8');
+        const data: PortFileData = JSON.parse(raw);
+        if (typeof data.pid === 'number' && data.pid !== process.pid) {
+          logger.debug({ port, filePath, ownerPid: data.pid }, 'Port file owned by another process — skipping unlink');
+          return;
+        }
+      } catch {
+        // Unparseable — skip unlinking to avoid racing a mid-write successor
+        return;
+      }
       unlinkSync(filePath);
       logger.debug({ port, filePath }, 'Port advertisement removed');
     }
@@ -430,12 +443,51 @@ function parseEtimeMs(out: string): number | null {
 function getProcessAgeMs(pid: number): number | null {
   if (process.platform === 'win32') return null;
   try {
-    const { execSync } = require('child_process');
-    const out = execSync(`ps -p ${pid} -o etime= 2>/dev/null`, {
+    const out = execFileSync('ps', ['-p', String(pid), '-o', 'etime='], {
       encoding: 'utf-8',
       timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
     });
     return parseEtimeMs(out);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Three-way check of whether a live PID is still an MCP server process
+ * (guards against OS PID reuse or planted port files before SIGTERM/SIGKILL):
+ *   - `true`  — confirmed MCP server (or win32, where `ps` is unavailable)
+ *   - `false` — confirmed non-MCP process (`ps` returned a non-matching cmdline)
+ *   - `null`  — inconclusive (`ps` failed, timed out, or returned empty output)
+ *
+ * Callers must neither terminate the PID nor delete the port file on `null`.
+ */
+function isMcpProcessSync(pid: number): boolean | null {
+  if (process.platform === 'win32') return true;
+  try {
+    const cmdline = execFileSync('ps', ['-p', String(pid), '-o', 'command='], {
+      encoding: 'utf-8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (!cmdline) return null;
+    return isMcpServerCommand(cmdline);
+  } catch {
+    return null;
+  }
+}
+
+/** Async variant of isMcpProcessSync for the periodic reaper. */
+async function isMcpProcessAsync(pid: number): Promise<boolean | null> {
+  if (process.platform === 'win32') return true;
+  try {
+    const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'command='], {
+      timeout: 2000,
+    });
+    const cmdline = stdout.trim();
+    if (!cmdline) return null;
+    return isMcpServerCommand(cmdline);
   } catch {
     return null;
   }
@@ -608,13 +660,30 @@ export function cleanupStalePortFiles(): number {
                   'Stale-looking instance not confirmed dead by liveness probe — skipping kill',
                 );
               } else {
-                logger.info(
-                  { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
-                  'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
-                );
-                terminateProcess(data.pid);
-                try { unlinkSync(filePath); } catch { /* best-effort */ }
-                cleaned++;
+                const isMcp = isMcpProcessSync(data.pid);
+                if (isMcp === null) {
+                  logger.debug(
+                    { port: data.port, pid: data.pid },
+                    'Could not inspect command line for stale port file PID — leaving file in place',
+                  );
+                } else if (isMcp === false) {
+                  // PID is alive but no longer an MCP server (OS PID reuse or planted file) —
+                  // clean up the stale port file without terminating an unrelated process.
+                  logger.info(
+                    { port: data.port, pid: data.pid },
+                    'Stale port file PID belongs to a non-MCP process — removing file without terminating',
+                  );
+                  try { unlinkSync(filePath); } catch { /* best-effort */ }
+                  cleaned++;
+                } else {
+                  logger.info(
+                    { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
+                    'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
+                  );
+                  terminateProcess(data.pid);
+                  try { unlinkSync(filePath); } catch { /* best-effort */ }
+                  cleaned++;
+                }
               }
             }
           }
@@ -682,13 +751,28 @@ export async function cleanupStalePortFilesAsync(): Promise<number> {
                   'Stale-looking instance not confirmed dead by liveness probe — skipping kill',
                 );
               } else {
-                logger.info(
-                  { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
-                  'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
-                );
-                await terminateProcessAsync(data.pid);
-                try { unlinkSync(filePath); } catch { /* best-effort */ }
-                cleaned++;
+                const isMcp = await isMcpProcessAsync(data.pid);
+                if (isMcp === null) {
+                  logger.debug(
+                    { port: data.port, pid: data.pid },
+                    'Could not inspect command line for stale port file PID — leaving file in place',
+                  );
+                } else if (isMcp === false) {
+                  logger.info(
+                    { port: data.port, pid: data.pid },
+                    'Stale port file PID belongs to a non-MCP process — removing file without terminating',
+                  );
+                  try { unlinkSync(filePath); } catch { /* best-effort */ }
+                  cleaned++;
+                } else {
+                  logger.info(
+                    { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
+                    'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
+                  );
+                  await terminateProcessAsync(data.pid);
+                  try { unlinkSync(filePath); } catch { /* best-effort */ }
+                  cleaned++;
+                }
               }
             }
           }
@@ -744,10 +828,10 @@ export function cleanupOrphanedProcesses(
   for (const port of ports) {
     try {
       // Find PIDs listening on this port via lsof
-      const { execSync } = require('child_process');
-      const output = execSync(`lsof -i :${port} -sTCP:LISTEN -t 2>/dev/null`, {
+      const output = execFileSync('lsof', ['-i', `:${port}`, '-sTCP:LISTEN', '-t'], {
         encoding: 'utf-8',
         timeout: 3000,
+        stdio: ['ignore', 'pipe', 'ignore'],
       }).trim();
 
       if (!output) continue;
@@ -759,9 +843,10 @@ export function cleanupOrphanedProcesses(
 
         // Verify this is actually a figma-console-mcp process before killing
         try {
-          const cmdline = execSync(`ps -p ${pid} -o command= 2>/dev/null`, {
+          const cmdline = execFileSync('ps', ['-p', String(pid), '-o', 'command='], {
             encoding: 'utf-8',
             timeout: 2000,
+            stdio: ['ignore', 'pipe', 'ignore'],
           }).trim();
 
           if (isMcpServerCommand(cmdline)) {
@@ -808,10 +893,7 @@ export function cleanupOrphanedProcesses(
 
   if (cleaned > 0) {
     // Give terminated processes a moment to release their ports
-    try {
-      const { execSync } = require('child_process');
-      execSync('sleep 0.5', { timeout: 2000 });
-    } catch { /* non-critical */ }
+    sleepSyncMs(500);
     logger.info({ cleaned }, `Cleaned up ${cleaned} orphaned MCP server process(es)`);
   }
 
@@ -820,7 +902,12 @@ export function cleanupOrphanedProcesses(
 
 /** Whether a process command line identifies a figma-console-mcp server. */
 function isMcpServerCommand(cmdline: string): boolean {
-  return cmdline.includes('figma-console-mcp') || cmdline.includes('figma_console_mcp') || cmdline.includes('local.js');
+  return (
+    cmdline.includes('figma-console-mcp') ||
+    cmdline.includes('figma_console_mcp') ||
+    cmdline.includes('local.js') ||
+    cmdline.includes('local.ts')
+  );
 }
 
 /**
@@ -1005,46 +1092,64 @@ export function evictOldestInstance(preferredPort: number = DEFAULT_WS_PORT): bo
     new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime()
   );
 
-  const oldest = candidates[0];
-  const ageMs = Date.now() - new Date(oldest.startedAt).getTime();
+  for (const candidate of candidates) {
+    const ageMs = Date.now() - new Date(candidate.startedAt).getTime();
 
-  // Safety: don't evict instances that started recently (prevents cascade)
-  if (ageMs < EVICTION_MIN_AGE_MS) {
-    logger.info(
-      { port: oldest.port, pid: oldest.pid, ageSeconds: Math.round(ageMs / 1000) },
-      'Oldest instance is too recent to evict — skipping',
-    );
-    return false;
-  }
-
-  // Re-read the port file to avoid TOCTOU race
-  try {
-    const raw = readFileSync(oldest.filePath, 'utf-8');
-    const freshData: PortFileData = JSON.parse(raw);
-    if (freshData.pid !== oldest.pid) {
-      // PID changed between reads — another process took over, skip
+    // Safety: don't evict instances that started recently (prevents cascade).
+    // Candidates are oldest-first, so every remaining entry is even younger.
+    if (ageMs < EVICTION_MIN_AGE_MS) {
+      logger.info(
+        { port: candidate.port, pid: candidate.pid, ageSeconds: Math.round(ageMs / 1000) },
+        'Oldest remaining instance is too recent to evict — skipping',
+      );
       return false;
     }
-  } catch {
-    // File disappeared — port may already be free
+
+    // Re-read the port file to avoid TOCTOU race
+    try {
+      const raw = readFileSync(candidate.filePath, 'utf-8');
+      const freshData: PortFileData = JSON.parse(raw);
+      if (freshData.pid !== candidate.pid) {
+        // PID changed between reads — another process took over, try next
+        continue;
+      }
+    } catch {
+      // File disappeared — port may already be free
+      return true;
+    }
+
+    const isMcp = isMcpProcessSync(candidate.pid);
+    if (isMcp === null) {
+      logger.debug(
+        { port: candidate.port, pid: candidate.pid },
+        'Could not inspect command line for eviction candidate — skipping',
+      );
+      continue;
+    }
+    if (isMcp === false) {
+      logger.info(
+        { port: candidate.port, pid: candidate.pid },
+        'Port file PID belongs to a non-MCP process — removing stale file and checking next candidate',
+      );
+      try { unlinkSync(candidate.filePath); } catch { /* best-effort */ }
+      continue;
+    }
+
+    logger.info(
+      { port: candidate.port, pid: candidate.pid, startedAt: candidate.startedAt, ageHours: Math.round(ageMs / 3600000 * 10) / 10 },
+      'Evicting oldest MCP server instance to free port (all ports exhausted)',
+    );
+
+    terminateProcess(candidate.pid);
+    try { unlinkSync(candidate.filePath); } catch { /* best-effort */ }
+
+    // Brief wait for the port to be released by the OS
+    sleepSyncMs(500);
+
     return true;
   }
 
-  logger.info(
-    { port: oldest.port, pid: oldest.pid, startedAt: oldest.startedAt, ageHours: Math.round(ageMs / 3600000 * 10) / 10 },
-    'Evicting oldest MCP server instance to free port (all ports exhausted)',
-  );
-
-  terminateProcess(oldest.pid);
-  try { unlinkSync(oldest.filePath); } catch { /* best-effort */ }
-
-  // Brief wait for the port to be released by the OS
-  try {
-    const { execSync } = require('child_process');
-    execSync('sleep 0.5', { timeout: 2000 });
-  } catch { /* non-critical */ }
-
-  return true;
+  return false;
 }
 
 /**

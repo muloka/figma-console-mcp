@@ -3076,7 +3076,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		// Register all write/manipulation tools (figma_execute, variable CRUD, node mutations,
 		// design-token setup, accessibility audits, etc.). Sourced from src/core/write-tools.ts
 		// so local mode and cloud mode share the same 30 implementations — no risk of drift.
-		registerWriteTools(server, (fileKey) => this.getDesktopConnector(fileKey));
+		registerWriteTools(server, (fileKey) => this.getDesktopConnector(fileKey), {
+			onVariableWrite: () => this.invalidateVariablesCache(),
+		});
 
 		// Register token sync tools — figma_export_tokens and figma_import_tokens.
 		// Replace Style Dictionary and Tokens Studio's export pipeline for the
@@ -3605,9 +3607,14 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						{ name: "Figma Console MCP (Local)", version: SERVER_VERSION },
 						{ instructions: MCP_SERVER_INSTRUCTIONS },
 					);
-					this.registerTools(reqServer);
+					// Must wrap BEFORE registerTools() so every registered handler gets
+					// `_mcp` tagging and `[figma-console-mcp]` error prefixing.
 					wrapServerForIdentity(reqServer);
+					this.registerTools(reqServer);
 					await reqServer.connect(transport);
+					res.once("close", () => {
+						reqServer.close().catch(() => {});
+					});
 					await transport.handleRequest(req, res);
 				} catch (error) {
 					logger.error({ error }, "Error handling HTTP MCP request");

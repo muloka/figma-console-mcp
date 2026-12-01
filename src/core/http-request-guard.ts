@@ -18,32 +18,30 @@ import { createChildLogger } from "./logger.js";
 const logger = createChildLogger({ component: "http-request-guard" });
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** Hostname of a Host header value or URL host, lowercased, IPv6 kept in brackets. */
-function hostnameOf(hostPort: string): string {
-	const h = hostPort.trim().toLowerCase();
-	if (h.startsWith("[")) return h.slice(0, h.indexOf("]") + 1);
-	return h.split(":")[0];
-}
+const ALLOWED_ORIGIN_PROTOCOLS = new Set(["http:", "https:"]);
 
 /** Why a request is refused, or null to let it through. */
 function refusalFor(headers: IncomingMessage["headers"], port: number): string | null {
+	const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
 	const host = headers.host;
-	if (!host || !LOOPBACK_HOSTNAMES.has(hostnameOf(host)) || !host.endsWith(`:${port}`)) {
+	if (!host || !allowedHosts.has(host.trim().toLowerCase())) {
 		return `Host "${host ?? ""}" is not allowed; connect to http://localhost:${port}/mcp`;
 	}
 	// Non-browser MCP clients send no Origin.
-	// Browsers always do; allow loopback pages and refuse the rest, including
-	// "null", which does not parse as a URL.
+	// Browsers always do; allow http(s) loopback pages and refuse the rest,
+	// including "null", which does not parse as a URL.
 	const origin = headers.origin;
 	if (origin !== undefined) {
-		let originHost = "";
+		let allowedOrigin = false;
 		try {
-			originHost = hostnameOf(new URL(origin).host);
+			const parsed = new URL(origin);
+			allowedOrigin =
+				ALLOWED_ORIGIN_PROTOCOLS.has(parsed.protocol) &&
+				LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase());
 		} catch {
 			// Unparseable: refused below.
 		}
-		if (!LOOPBACK_HOSTNAMES.has(originHost)) {
+		if (!allowedOrigin) {
 			return `Origin "${origin}" is not allowed`;
 		}
 	}

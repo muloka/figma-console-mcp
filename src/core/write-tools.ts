@@ -19,6 +19,30 @@ const fileKeyArg = z
 	);
 
 /**
+ * Shared inline JS helper embedded in batch variable scripts.
+ * Validates 3/4/6/8-digit hex strings instead of silently producing NaN channels.
+ */
+const HEX_TO_RGBA_HELPER = `function hexToRgba(hex) {
+  if (typeof hex !== 'string') throw new Error('Invalid color value: expected hex string, got ' + typeof hex);
+  let h = hex.trim().replace(/^#/, '');
+  if (h.length === 3 || h.length === 4) h = h.split('').map(c => c + c).join('');
+  if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(h)) {
+    throw new Error('Invalid hex color: "' + hex + '" (expected #RGB, #RGBA, #RRGGBB, or #RRGGBBAA)');
+  }
+  return {
+    r: parseInt(h.substring(0, 2), 16) / 255,
+    g: parseInt(h.substring(2, 4), 16) / 255,
+    b: parseInt(h.substring(4, 6), 16) / 255,
+    a: h.length === 8 ? parseInt(h.substring(6, 8), 16) / 255 : 1
+  };
+}`;
+
+export interface WriteToolsOptions {
+	/** Called after a variable, collection, or mode write succeeds so caches can invalidate immediately. */
+	onVariableWrite?: () => void;
+}
+
+/**
  * Register write/manipulation tools that require a Desktop Bridge connector.
  * Used by both local mode (src/local.ts) and cloud mode (src/index.ts).
  * `getDesktopConnector(fileKey)` returns a connector bound to that file;
@@ -27,6 +51,7 @@ const fileKeyArg = z
 export function registerWriteTools(
 	server: McpServer,
 	getDesktopConnector: (fileKey?: string) => Promise<any>,
+	options?: WriteToolsOptions,
 ) {
 	// ============================================================================
 	// EXECUTION TOOL
@@ -203,6 +228,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					updated.push("description");
 				}
 
+				options?.onVariableWrite?.();
+
 				return {
 					content: [
 						{
@@ -289,6 +316,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					throw new Error(result.error || "Failed to create variable");
 				}
 
+				options?.onVariableWrite?.();
+
 				return {
 					content: [
 						{
@@ -360,6 +389,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					);
 				}
 
+				options?.onVariableWrite?.();
+
 				return {
 					content: [
 						{
@@ -416,6 +447,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				if (!result.success) {
 					throw new Error(result.error || "Failed to delete variable");
 				}
+
+				options?.onVariableWrite?.();
 
 				return {
 					content: [
@@ -476,6 +509,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 						result.error || "Failed to delete variable collection",
 					);
 				}
+
+				options?.onVariableWrite?.();
 
 				return {
 					content: [
@@ -541,6 +576,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					throw new Error(result.error || "Failed to rename variable");
 				}
 
+				options?.onVariableWrite?.();
+
 				return {
 					content: [
 						{
@@ -604,6 +641,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				if (!result.success) {
 					throw new Error(result.error || "Failed to add mode");
 				}
+
+				options?.onVariableWrite?.();
 
 				return {
 					content: [
@@ -675,6 +714,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 				if (!result.success) {
 					throw new Error(result.error || "Failed to rename mode");
 				}
+
+				options?.onVariableWrite?.();
 
 				return {
 					content: [
@@ -767,16 +808,7 @@ const results = [];
 const collectionId = ${JSON.stringify(collectionId)};
 const vars = ${JSON.stringify(variables)};
 
-function hexToRgba(hex) {
-  hex = hex.replace('#', '');
-  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-  return {
-    r: parseInt(hex.substring(0, 2), 16) / 255,
-    g: parseInt(hex.substring(2, 4), 16) / 255,
-    b: parseInt(hex.substring(4, 6), 16) / 255,
-    a: hex.length === 8 ? parseInt(hex.substring(6, 8), 16) / 255 : 1
-  };
-}
+${HEX_TO_RGBA_HELPER}
 
 const collection = await figma.variables.getVariableCollectionByIdAsync(collectionId);
 if (!collection) return { created: 0, failed: vars.length, results: vars.map(v => ({ success: false, name: v.name, error: 'Collection not found: ' + collectionId })) };
@@ -839,6 +871,8 @@ return {
 					};
 				}
 
+				options?.onVariableWrite?.();
+
 				return {
 					content: [
 						{
@@ -897,7 +931,7 @@ return {
 						value: z
 							.union([z.string(), z.number(), z.boolean()])
 							.describe(
-								"New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false.",
+								"New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false. A string starting with 'VariableID:' (e.g. from figma_get_variables) aliases that variable directly by id.",
 							),
 					}),
 				)
@@ -914,23 +948,18 @@ return {
 const results = [];
 const updates = ${JSON.stringify(updates)};
 
-function hexToRgba(hex) {
-  hex = hex.replace('#', '');
-  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-  return {
-    r: parseInt(hex.substring(0, 2), 16) / 255,
-    g: parseInt(hex.substring(2, 4), 16) / 255,
-    b: parseInt(hex.substring(4, 6), 16) / 255,
-    a: hex.length === 8 ? parseInt(hex.substring(6, 8), 16) / 255 : 1
-  };
-}
+${HEX_TO_RGBA_HELPER}
 
 for (const u of updates) {
   try {
     const variable = await figma.variables.getVariableByIdAsync(u.variableId);
     if (!variable) throw new Error('Variable not found: ' + u.variableId);
-    const isColor = variable.resolvedType === 'COLOR';
-    const processed = isColor && typeof u.value === 'string' ? hexToRgba(u.value) : u.value;
+    let processed = u.value;
+    if (typeof u.value === 'string' && u.value.startsWith('VariableID:')) {
+      processed = { type: 'VARIABLE_ALIAS', id: u.value };
+    } else if (variable.resolvedType === 'COLOR' && typeof u.value === 'string') {
+      processed = hexToRgba(u.value);
+    }
     variable.setValueForMode(u.modeId, processed);
     results.push({ success: true, variableId: u.variableId, name: variable.name });
   } catch (err) {
@@ -968,6 +997,8 @@ return {
 						isError: true,
 					};
 				}
+
+				options?.onVariableWrite?.();
 
 				return {
 					content: [
@@ -1060,16 +1091,7 @@ const collectionName = ${JSON.stringify(collectionName)};
 const modeNames = ${JSON.stringify(modes)};
 const tokenDefs = ${JSON.stringify(tokens)};
 
-function hexToRgba(hex) {
-  hex = hex.replace('#', '');
-  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-  return {
-    r: parseInt(hex.substring(0, 2), 16) / 255,
-    g: parseInt(hex.substring(2, 4), 16) / 255,
-    b: parseInt(hex.substring(4, 6), 16) / 255,
-    a: hex.length === 8 ? parseInt(hex.substring(6, 8), 16) / 255 : 1
-  };
-}
+${HEX_TO_RGBA_HELPER}
 
 // Step 1: Create collection
 const collection = figma.variables.createVariableCollection(collectionName);
@@ -1290,6 +1312,8 @@ return {
 						isError: true,
 					};
 				}
+
+				options?.onVariableWrite?.();
 
 				return {
 					content: [

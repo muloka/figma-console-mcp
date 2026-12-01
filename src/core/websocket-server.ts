@@ -858,13 +858,20 @@ export class FigmaWebSocketServer extends EventEmitter {
     this._heartbeatInterval = setInterval(() => {
       if (!this.wss) return;
       for (const ws of this.wss.clients) {
+        if (ws.readyState !== WebSocket.OPEN) {
+          continue;
+        }
         if ((ws as any).isAlive === false) {
           logger.info('Terminating unresponsive WebSocket client (missed heartbeat pong)');
           ws.terminate();
           continue;
         }
         (ws as any).isAlive = false;
-        ws.ping();
+        try {
+          ws.ping();
+        } catch (error) {
+          logger.debug({ error }, 'Failed to ping WebSocket client during heartbeat');
+        }
       }
     }, 30000);
   }

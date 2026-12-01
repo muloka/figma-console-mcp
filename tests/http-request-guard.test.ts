@@ -9,8 +9,10 @@
  * requests, and check whether the request reached the handler behind it.
  */
 
+import { readFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { guardLocalHttpRequest } from '../src/core/http-request-guard';
 
 const PASSED = 'reached-handler';
@@ -72,6 +74,11 @@ describe('guardLocalHttpRequest', () => {
       const res = await send({ host: `localhost:${port}`, origin: 'http://localhost:6274' });
       expect(res).toEqual({ status: 200, body: PASSED });
     });
+
+    it('a browser page served from IPv6 loopback', async () => {
+      const res = await send({ host: `[::1]:${port}`, origin: 'http://[::1]:6274' });
+      expect(res).toEqual({ status: 200, body: PASSED });
+    });
   });
 
   describe('refuses before the handler runs', () => {
@@ -81,6 +88,8 @@ describe('guardLocalHttpRequest', () => {
       ['a hostname that only starts with localhost', () => `localhost.attacker.example:${port}`],
       ['a loopback hostname on another port', () => `localhost:${port + 1}`],
       ['a loopback hostname with no port', () => 'localhost'],
+      ['a malformed IPv6 host with trailing garbage', () => `[::1]evil:${port}`],
+      ['a host with extra colon segment before the port', () => `localhost:foo:${port}`],
     ])('Host with %s', async (_label, host) => {
       const res = await send({ host: host() });
       expect(res.status).toBe(403);
@@ -98,10 +107,27 @@ describe('guardLocalHttpRequest', () => {
       ['a site whose name only starts with localhost', 'http://localhost.attacker.example'],
       // sandboxed iframes and file: pages send the literal string "null"
       ['an opaque "null" origin', 'null'],
+      ['a non-HTTP loopback scheme', 'ws://localhost:6274'],
     ])('a browser Origin from %s, even with a loopback Host', async (_label, origin) => {
       const res = await send({ host: `localhost:${port}`, origin });
       expect(res.status).toBe(403);
       expect(res.body).not.toBe(PASSED);
+    });
+  });
+
+  describe('local HTTP server identity wrapping', () => {
+    it('wraps reqServer for identity BEFORE registering tools in src/local.ts', () => {
+      const src = readFileSync(join(__dirname, '..', 'src', 'local.ts'), 'utf-8');
+      const start = src.indexOf('private async startHttpServer()');
+      const end = src.indexOf('async start(): Promise<void>', start);
+      expect(start).toBeGreaterThan(-1);
+      expect(end).toBeGreaterThan(start);
+      const body = src.slice(start, end);
+      const wrapIdx = body.indexOf('wrapServerForIdentity(reqServer)');
+      const regIdx = body.indexOf('this.registerTools(reqServer)');
+      expect(wrapIdx).toBeGreaterThan(-1);
+      expect(regIdx).toBeGreaterThan(-1);
+      expect(wrapIdx).toBeLessThan(regIdx);
     });
   });
 });

@@ -162,6 +162,93 @@ describe("Write Tools", () => {
 		});
 	});
 
+	describe("figma_batch_update_variables script behavior", () => {
+		it("resolves VariableID: aliases and rejects invalid hex colors instead of writing NaN", async () => {
+			let capturedScript = "";
+			mockConnector.executeCodeViaUI.mockImplementation(async (script: string) => {
+				capturedScript = script;
+				return { success: true, result: { updated: 0, failed: 0, results: [] } };
+			});
+
+			const tool = server._getTool("figma_batch_update_variables");
+			await tool.handler({
+				updates: [
+					{ variableId: "VariableID:1:1", modeId: "1:0", value: "VariableID:2:2" },
+					{ variableId: "VariableID:1:2", modeId: "1:0", value: "#336699" },
+					{ variableId: "VariableID:1:3", modeId: "1:0", value: "#F088" },
+					{ variableId: "VariableID:1:4", modeId: "1:0", value: "not-a-hex" },
+				],
+			});
+
+			const setCalls: Array<{ id: string; modeId: string; value: unknown }> = [];
+			const fakeFigma = {
+				variables: {
+					getVariableByIdAsync: async (id: string) => ({
+						id,
+						name: `var-${id}`,
+						resolvedType: "COLOR",
+						setValueForMode: (modeId: string, value: unknown) => {
+							setCalls.push({ id, modeId, value });
+						},
+					}),
+				},
+			};
+
+			const fn = new Function("figma", `return (async () => {\n${capturedScript}\n})();`);
+			const out = await fn(fakeFigma);
+
+			expect(out.updated).toBe(3);
+			expect(out.failed).toBe(1);
+			expect(setCalls[0]).toEqual({
+				id: "VariableID:1:1",
+				modeId: "1:0",
+				value: { type: "VARIABLE_ALIAS", id: "VariableID:2:2" },
+			});
+			expect(setCalls[1].id).toBe("VariableID:1:2");
+			expect(setCalls[1].value).toEqual({
+				r: 0x33 / 255,
+				g: 0x66 / 255,
+				b: 0x99 / 255,
+				a: 1,
+			});
+			expect(setCalls[2]).toEqual({
+				id: "VariableID:1:3",
+				modeId: "1:0",
+				value: {
+					r: 1,
+					g: 0,
+					b: 0x88 / 255,
+					a: 0x88 / 255,
+				},
+			});
+			expect(out.results[3].success).toBe(false);
+			expect(out.results[3].error).toContain("Invalid hex color");
+		});
+	});
+
+	describe("onVariableWrite cache invalidation callback", () => {
+		it("invokes onVariableWrite on successful variable writes and skips it on failure", async () => {
+			const onVariableWrite = jest.fn();
+			const localServer = createMockServer();
+			const connector = createMockConnector();
+			registerWriteTools(localServer as any, async () => connector as any, { onVariableWrite });
+
+			await localServer._getTool("figma_update_variable").handler({
+				variableId: "v1",
+				modeId: "1:0",
+				value: "#FF0000",
+			});
+			await localServer._getTool("figma_batch_update_variables").handler({
+				updates: [{ variableId: "v1", modeId: "1:0", value: "#00FF00" }],
+			});
+			expect(onVariableWrite).toHaveBeenCalledTimes(2);
+
+			connector.deleteVariable.mockResolvedValue({ success: false, error: "not found" });
+			await localServer._getTool("figma_delete_variable").handler({ variableId: "v1" });
+			expect(onVariableWrite).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	// ========================================================================
 	// fileKey targeting (TECH-32) — the token-sync write tools
 	// ========================================================================

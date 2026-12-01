@@ -2202,6 +2202,38 @@ describe('Multi-client WebSocket', () => {
 
       expect(server.getActiveClientLastPongAt()).toBeNull();
     });
+
+    it('should skip non-OPEN sockets and catch ping throws during heartbeat', async () => {
+      jest.useFakeTimers();
+      try {
+        server = new FigmaWebSocketServer({ port: TEST_PORT });
+        const closingPing = jest.fn(() => { throw new Error('WebSocket is not open'); });
+        const openThrowingPing = jest.fn(() => { throw new Error('socket closing'); });
+        const healthyPing = jest.fn();
+
+        (server as any).wss = {
+          clients: new Set([
+            { readyState: WebSocket.CLOSING, isAlive: true, ping: closingPing, terminate: jest.fn() },
+            { readyState: WebSocket.CONNECTING, isAlive: true, ping: closingPing, terminate: jest.fn() },
+            { readyState: WebSocket.OPEN, isAlive: true, ping: openThrowingPing, terminate: jest.fn() },
+            { readyState: WebSocket.OPEN, isAlive: true, ping: healthyPing, terminate: jest.fn() },
+          ]),
+        };
+
+        (server as any).startHeartbeat();
+        expect(() => jest.advanceTimersByTime(30000)).not.toThrow();
+
+        expect(closingPing).not.toHaveBeenCalled();
+        expect(openThrowingPing).toHaveBeenCalledTimes(1);
+        expect(healthyPing).toHaveBeenCalledTimes(1);
+
+        clearInterval((server as any)._heartbeatInterval);
+        (server as any)._heartbeatInterval = null;
+        (server as any).wss = null;
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   // ==========================================================================

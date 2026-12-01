@@ -165,6 +165,20 @@ describe('Port Discovery Module', () => {
     it('should not throw when file does not exist', () => {
       expect(() => unadvertisePort(TEST_PORT_BASE + 99)).not.toThrow();
     });
+
+    it('should not remove a port file owned by another PID', () => {
+      const filePath = getPortFilePath(TEST_PORT_BASE);
+      writeFileSync(filePath, JSON.stringify({
+        port: TEST_PORT_BASE,
+        pid: process.pid + 1000,
+        host: 'localhost',
+        startedAt: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+      }));
+
+      unadvertisePort(TEST_PORT_BASE);
+      expect(existsSync(filePath)).toBe(true);
+    });
   });
 
   describe('discoverActiveInstances', () => {
@@ -757,8 +771,10 @@ describe('cleanupStalePortFilesAsync — kill-safety gates (integration)', () =>
     return false;
   };
 
-  // A live sibling-shaped child: real PID, but not this test process.
-  const spawnKeepalive = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  // A live MCP-shaped sibling child: real PID, not this test process, recognizable by isMcpServerCommand.
+  const spawnKeepalive = () => spawn(process.execPath, ['-e', '/* figma-console-mcp */ setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  // A live non-MCP child (simulates OS PID reuse by an unrelated process).
+  const spawnUnrelated = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
 
   // lastSeen old enough to pass BOTH gates (stale + kill-eligibility margin)
   const killEligibleLastSeen = () =>
@@ -828,6 +844,62 @@ describe('cleanupStalePortFilesAsync — kill-safety gates (integration)', () =>
     } finally {
       try { child.kill('SIGKILL'); } catch { /* ignore */ }
       try { unlinkSync(getPortFilePath(port)); } catch { /* ignore */ }
+    }
+  }, 20000);
+
+  runIf('does NOT kill an unrelated process (PID reuse) even when stale and probe fails', async () => {
+    const port = TEST_PORT_BASE + 5;
+    const child = spawnUnrelated();
+    try {
+      writeStaleFile(port, child.pid!, killEligibleLastSeen());
+
+      const cleaned = await cleanupStalePortFilesAsync();
+
+      expect(cleaned).toBeGreaterThanOrEqual(1);
+      // Stale port file is cleaned up, but the unrelated process is spared
+      expect(existsSync(getPortFilePath(port))).toBe(false);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(isAlive(child.pid!)).toBe(true);
+    } finally {
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      try { unlinkSync(getPortFilePath(port)); } catch { /* ignore */ }
+    }
+  }, 20000);
+
+  runIf('evictOldestInstance skips a non-MCP oldest candidate and evicts the next MCP candidate', async () => {
+    const port1 = TEST_PORT_BASE;
+    const port2 = TEST_PORT_BASE + 1;
+    const unrelated = spawnUnrelated();
+    const mcpChild = spawnKeepalive();
+    try {
+      // Oldest port file points to a recycled non-MCP PID; second-oldest is an evictable MCP PID.
+      writeFileSync(getPortFilePath(port1), JSON.stringify({
+        port: port1,
+        pid: unrelated.pid!,
+        host: 'localhost',
+        startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+        lastSeen: new Date().toISOString(),
+      }));
+      writeFileSync(getPortFilePath(port2), JSON.stringify({
+        port: port2,
+        pid: mcpChild.pid!,
+        host: 'localhost',
+        startedAt: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
+        lastSeen: new Date().toISOString(),
+      }));
+
+      const evicted = evictOldestInstance(TEST_PORT_BASE);
+
+      expect(evicted).toBe(true);
+      expect(existsSync(getPortFilePath(port1))).toBe(false);
+      expect(existsSync(getPortFilePath(port2))).toBe(false);
+      expect(isAlive(unrelated.pid!)).toBe(true);
+      expect(await waitFor(() => !isAlive(mcpChild.pid!), 3000)).toBe(true);
+    } finally {
+      try { unrelated.kill('SIGKILL'); } catch { /* ignore */ }
+      try { mcpChild.kill('SIGKILL'); } catch { /* ignore */ }
+      try { unlinkSync(getPortFilePath(port1)); } catch { /* ignore */ }
+      try { unlinkSync(getPortFilePath(port2)); } catch { /* ignore */ }
     }
   }, 20000);
 });
@@ -1010,6 +1082,14 @@ describe('Reaper self-harm regressions', () => {
         expect(body).toContain('probeServerHealth');
         expect(body).toContain("health !== false");
       }
+    });
+
+    it('contains no CommonJS require() calls (ESM-safe in production)', () => {
+      const src = readFileSync(
+        join(__dirname, '..', 'src', 'core', 'port-discovery.ts'),
+        'utf-8',
+      );
+      expect(src).not.toMatch(/\brequire\s*\(/);
     });
   });
 });
