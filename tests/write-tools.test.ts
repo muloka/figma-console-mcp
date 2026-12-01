@@ -5,6 +5,7 @@
  * response shapes, edge cases, and code generation logic.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -30,10 +31,10 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: Record<string, RegisteredTool> = {};
 	return {
-		tool: jest.fn(
-			(name: string, description: string, schema: any, handler: any) => {
+		registerTool: jest.fn(
+			asRegisterTool((name: string, description: string, schema: any, handler: any) => {
 				tools[name] = { name, description, schema, handler };
-			}
+			})
 		),
 		_tools: tools,
 		_getTool(name: string): RegisteredTool {
@@ -119,7 +120,7 @@ describe("Write Tools", () => {
 	// ========================================================================
 
 	it("registers all 31 write tools", () => {
-		expect(server.tool).toHaveBeenCalledTimes(31);
+		expect(server.registerTool).toHaveBeenCalledTimes(31);
 	});
 
 	// ========================================================================

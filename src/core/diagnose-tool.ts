@@ -104,15 +104,17 @@ export function registerDiagnoseTool(
 	server: McpServer,
 	options: DiagnoseToolOptions,
 ): void {
-	server.tool(
+	server.registerTool(
 		"figma_diagnose",
-		`Designer-readable health check for ${MCP_NAME}. Use this when something seems wrong — it self-identifies the server, reports plugin connection / file / token status in plain language, and disambiguates errors that may be coming from a different Figma-related MCP server. Recommended as the first step when a user reports a "token expired" or "plugin disconnected" issue.`,
 		{
-			verbose: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Include the raw structured state alongside the human-readable report."),
+			description: `Designer-readable health check for ${MCP_NAME}. Use this when something seems wrong — it self-identifies the server, reports plugin connection / file / token status in plain language, and disambiguates errors that may be coming from a different Figma-related MCP server. Recommended as the first step when a user reports a "token expired" or "plugin disconnected" issue.`,
+			inputSchema: z.object({
+				verbose: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Include the raw structured state alongside the human-readable report."),
+			}),
 		},
 		async ({ verbose }) => {
 			const report = buildReport(options);

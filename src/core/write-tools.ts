@@ -77,9 +77,10 @@ export function registerWriteTools(
 	// EXECUTION TOOL
 	// ============================================================================
 
-	server.tool(
+	server.registerTool(
 		"figma_execute",
-		`Execute arbitrary JavaScript in Figma's plugin context with full access to the figma API. Use for complex operations not covered by other tools. Requires Desktop Bridge plugin. CAUTION: Can modify your document.
+		{
+			description: `Execute arbitrary JavaScript in Figma's plugin context with full access to the figma API. Use for complex operations not covered by other tools. Requires Desktop Bridge plugin. CAUTION: Can modify your document.
 
 **COMPONENT INSTANCES:** For instances (node.type === 'INSTANCE'), use figma_set_instance_properties — direct text editing FAILS SILENTLY. Check instance.componentProperties for available props (may have #nodeId suffixes).
 
@@ -96,21 +97,22 @@ After creating: screenshot to verify clean placement and no overlaps.
 On failure/retry: DELETE any partial artifacts (empty frames, orphaned layers, blank pages) before retrying. Use node.remove() to clean up.
 Pages: NEVER create a new page if one with that name already exists — use the existing one. If you created a blank page during a failed attempt, delete it.
 Layers: If your code creates helper frames, placeholder nodes, or intermediate layers that aren't part of the final result, remove them.`,
-		{
-			code: z
-				.string()
-				.describe(
-					"JavaScript code to execute. Has access to the 'figma' global object. " +
-						"Example: 'const rect = figma.createRectangle(); rect.resize(100, 100); return { id: rect.id };'",
-				),
-			timeout: z
-				.number()
-				.optional()
-				.default(5000)
-				.describe(
-					"Execution timeout in milliseconds (default: 5000, max: 30000)",
-				),
-			fileKey: fileKeyArg,
+			inputSchema: z.object({
+				code: z
+					.string()
+					.describe(
+						"JavaScript code to execute. Has access to the 'figma' global object. " +
+							"Example: 'const rect = figma.createRectangle(); rect.resize(100, 100); return { id: rect.id };'",
+					),
+				timeout: z
+					.number()
+					.optional()
+					.default(5000)
+					.describe(
+						"Execution timeout in milliseconds (default: 5000, max: 30000)",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ code, timeout, fileKey }) => {
 			try {
@@ -167,34 +169,36 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	// ============================================================================
 
 	// Tool: Update a variable's value
-	server.tool(
+	server.registerTool(
 		"figma_update_variable",
-		"Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires Desktop Bridge plugin.",
 		{
-			variableId: z
-				.string()
-				.describe(
-					"The variable ID to update (e.g., 'VariableID:123:456'). Get this from figma_get_variables.",
-				),
-			modeId: z
-				.string()
-				.optional()
-				.describe(
-					"The mode ID to update the value in (e.g., '1:0'). Required when updating a value. Get this from the variable's collection modes.",
-				),
-			value: z
-				.union([z.string(), z.number(), z.boolean()])
-				.optional()
-				.describe(
-					"The new value (requires modeId). For COLOR: hex string like '#FF0000'. For FLOAT: number. For STRING: text. For BOOLEAN: true/false.",
-				),
-			description: z
-				.string()
-				.optional()
-				.describe(
-					"Set the variable's description (the 'How to use this variable' field; exported as DTCG $description). Pass an empty string to clear it.",
-				),
-			fileKey: fileKeyArg,
+			description: "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				variableId: z
+					.string()
+					.describe(
+						"The variable ID to update (e.g., 'VariableID:123:456'). Get this from figma_get_variables.",
+					),
+				modeId: z
+					.string()
+					.optional()
+					.describe(
+						"The mode ID to update the value in (e.g., '1:0'). Required when updating a value. Get this from the variable's collection modes.",
+					),
+				value: z
+					.union([z.string(), z.number(), z.boolean()])
+					.optional()
+					.describe(
+						"The new value (requires modeId). For COLOR: hex string like '#FF0000'. For FLOAT: number. For STRING: text. For BOOLEAN: true/false.",
+					),
+				description: z
+					.string()
+					.optional()
+					.describe(
+						"Set the variable's description (the 'How to use this variable' field; exported as DTCG $description). Pass an empty string to clear it.",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ variableId, modeId, value, description, fileKey }) => {
 			try {
@@ -289,32 +293,34 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	);
 
 	// Tool: Create a new variable
-	server.tool(
+	server.registerTool(
 		"figma_create_variable",
-		"Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires Desktop Bridge plugin.",
 		{
-			name: z
-				.string()
-				.describe("Name for the new variable (e.g., 'primary-blue')"),
-			collectionId: z
-				.string()
-				.describe(
-					"The collection ID to create the variable in (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
-				),
-			resolvedType: z
-				.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"])
-				.describe("The variable type: COLOR, FLOAT, STRING, or BOOLEAN"),
-			description: z
-				.string()
-				.optional()
-				.describe("Optional description for the variable"),
-			valuesByMode: z
-				.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
-				.optional()
-				.describe(
-					"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }",
-				),
-			fileKey: fileKeyArg,
+			description: "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				name: z
+					.string()
+					.describe("Name for the new variable (e.g., 'primary-blue')"),
+				collectionId: z
+					.string()
+					.describe(
+						"The collection ID to create the variable in (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
+					),
+				resolvedType: z
+					.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"])
+					.describe("The variable type: COLOR, FLOAT, STRING, or BOOLEAN"),
+				description: z
+					.string()
+					.optional()
+					.describe("Optional description for the variable"),
+				valuesByMode: z
+					.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+					.optional()
+					.describe(
+						"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({
 			name,
@@ -379,26 +385,28 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	);
 
 	// Tool: Create a new variable collection
-	server.tool(
+	server.registerTool(
 		"figma_create_variable_collection",
-		"Create an empty variable collection. To create a collection WITH variables and modes in one step, use figma_setup_design_tokens instead. Requires Desktop Bridge plugin.",
 		{
-			name: z
-				.string()
-				.describe("Name for the new collection (e.g., 'Brand Colors')"),
-			initialModeName: z
-				.string()
-				.optional()
-				.describe(
-					"Name for the initial mode (default mode is created automatically). Example: 'Light'",
-				),
-			additionalModes: z
-				.array(z.string())
-				.optional()
-				.describe(
-					"Additional mode names to create. Example: ['Dark', 'High Contrast']",
-				),
-			fileKey: fileKeyArg,
+			description: "Create an empty variable collection. To create a collection WITH variables and modes in one step, use figma_setup_design_tokens instead. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				name: z
+					.string()
+					.describe("Name for the new collection (e.g., 'Brand Colors')"),
+				initialModeName: z
+					.string()
+					.optional()
+					.describe(
+						"Name for the initial mode (default mode is created automatically). Example: 'Light'",
+					),
+				additionalModes: z
+					.array(z.string())
+					.optional()
+					.describe(
+						"Additional mode names to create. Example: ['Dark', 'High Contrast']",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ name, initialModeName, additionalModes, fileKey }) => {
 			try {
@@ -453,16 +461,18 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	);
 
 	// Tool: Delete a variable
-	server.tool(
+	server.registerTool(
 		"figma_delete_variable",
-		"Delete a Figma variable. WARNING: This is a destructive operation that cannot be undone (except with Figma's undo). Use figma_get_variables first to get variable IDs. Requires the Desktop Bridge plugin to be running.",
 		{
-			variableId: z
-				.string()
-				.describe(
-					"The variable ID to delete (e.g., 'VariableID:123:456'). Get this from figma_get_variables.",
-				),
-			fileKey: fileKeyArg,
+			description: "Delete a Figma variable. WARNING: This is a destructive operation that cannot be undone (except with Figma's undo). Use figma_get_variables first to get variable IDs. Requires the Desktop Bridge plugin to be running.",
+			inputSchema: z.object({
+				variableId: z
+					.string()
+					.describe(
+						"The variable ID to delete (e.g., 'VariableID:123:456'). Get this from figma_get_variables.",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ variableId, fileKey }) => {
 			try {
@@ -514,16 +524,18 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	);
 
 	// Tool: Delete a variable collection
-	server.tool(
+	server.registerTool(
 		"figma_delete_variable_collection",
-		"Delete a Figma variable collection and ALL its variables. WARNING: This is a destructive operation that deletes all variables in the collection and cannot be undone (except with Figma's undo). Requires the Desktop Bridge plugin to be running.",
 		{
-			collectionId: z
-				.string()
-				.describe(
-					"The collection ID to delete (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
-				),
-			fileKey: fileKeyArg,
+			description: "Delete a Figma variable collection and ALL its variables. WARNING: This is a destructive operation that deletes all variables in the collection and cannot be undone (except with Figma's undo). Requires the Desktop Bridge plugin to be running.",
+			inputSchema: z.object({
+				collectionId: z
+					.string()
+					.describe(
+						"The collection ID to delete (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ collectionId, fileKey }) => {
 			try {
@@ -577,21 +589,23 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	);
 
 	// Tool: Rename a variable
-	server.tool(
+	server.registerTool(
 		"figma_rename_variable",
-		"Rename an existing Figma variable. This updates the variable's name while preserving all its values and settings. Requires the Desktop Bridge plugin to be running.",
 		{
-			variableId: z
-				.string()
-				.describe(
-					"The variable ID to rename (e.g., 'VariableID:123:456'). Get this from figma_get_variables.",
-				),
-			newName: z
-				.string()
-				.describe(
-					"The new name for the variable. Can include slashes for grouping (e.g., 'colors/primary/background').",
-				),
-			fileKey: fileKeyArg,
+			description: "Rename an existing Figma variable. This updates the variable's name while preserving all its values and settings. Requires the Desktop Bridge plugin to be running.",
+			inputSchema: z.object({
+				variableId: z
+					.string()
+					.describe(
+						"The variable ID to rename (e.g., 'VariableID:123:456'). Get this from figma_get_variables.",
+					),
+				newName: z
+					.string()
+					.describe(
+						"The new name for the variable. Can include slashes for grouping (e.g., 'colors/primary/background').",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ variableId, newName, fileKey }) => {
 			try {
@@ -642,21 +656,23 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	);
 
 	// Tool: Add a mode to a collection
-	server.tool(
+	server.registerTool(
 		"figma_add_mode",
-		"Add a new mode to an existing Figma variable collection. Modes allow variables to have different values for different contexts (e.g., Light/Dark themes, device sizes). Requires the Desktop Bridge plugin to be running.",
 		{
-			collectionId: z
-				.string()
-				.describe(
-					"The collection ID to add the mode to (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
-				),
-			modeName: z
-				.string()
-				.describe(
-					"The name for the new mode (e.g., 'Dark', 'Mobile', 'High Contrast').",
-				),
-			fileKey: fileKeyArg,
+			description: "Add a new mode to an existing Figma variable collection. Modes allow variables to have different values for different contexts (e.g., Light/Dark themes, device sizes). Requires the Desktop Bridge plugin to be running.",
+			inputSchema: z.object({
+				collectionId: z
+					.string()
+					.describe(
+						"The collection ID to add the mode to (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
+					),
+				modeName: z
+					.string()
+					.describe(
+						"The name for the new mode (e.g., 'Dark', 'Mobile', 'High Contrast').",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ collectionId, modeName, fileKey }) => {
 			try {
@@ -709,26 +725,28 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	);
 
 	// Tool: Rename a mode in a collection
-	server.tool(
+	server.registerTool(
 		"figma_rename_mode",
-		"Rename an existing mode in a Figma variable collection. Requires the Desktop Bridge plugin to be running.",
 		{
-			collectionId: z
-				.string()
-				.describe(
-					"The collection ID containing the mode (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
-				),
-			modeId: z
-				.string()
-				.describe(
-					"The mode ID to rename (e.g., '123:0'). Get this from the collection's modes array in figma_get_variables.",
-				),
-			newName: z
-				.string()
-				.describe(
-					"The new name for the mode (e.g., 'Dark Theme', 'Tablet').",
-				),
-			fileKey: fileKeyArg,
+			description: "Rename an existing mode in a Figma variable collection. Requires the Desktop Bridge plugin to be running.",
+			inputSchema: z.object({
+				collectionId: z
+					.string()
+					.describe(
+						"The collection ID containing the mode (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables.",
+					),
+				modeId: z
+					.string()
+					.describe(
+						"The mode ID to rename (e.g., '123:0'). Get this from the collection's modes array in figma_get_variables.",
+					),
+				newName: z
+					.string()
+					.describe(
+						"The new name for the mode (e.g., 'Dark Theme', 'Tablet').",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ collectionId, modeId, newName, fileKey }) => {
 			try {
@@ -790,41 +808,43 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	// Use these instead of calling individual tools repeatedly.
 
 	// Tool: Batch create variables
-	server.tool(
+	server.registerTool(
 		"figma_batch_create_variables",
-		"Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
 		{
-			collectionId: z
-				.string()
-				.describe(
-					"Collection ID to create all variables in (e.g., 'VariableCollectionId:123:456')",
-				),
-			variables: z
-				.array(
-					z.object({
-						name: z.string().describe("Variable name (e.g., 'primary-blue')"),
-						resolvedType: z
-							.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"])
-							.describe("Variable type"),
-						description: z
-							.string()
-							.optional()
-							.describe("Optional description"),
-						valuesByMode: z
-							.record(
-								z.string(),
-								z.union([z.string(), z.number(), z.boolean()]),
-							)
-							.optional()
-							.describe(
-								"Values by mode ID. For COLOR: hex like '#FF0000'. Example: { '1:0': '#FF0000' }",
-							),
-					}),
-				)
-				.min(1)
-				.max(100)
-				.describe("Array of variables to create (1-100)"),
-			fileKey: fileKeyArg,
+			description: "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				collectionId: z
+					.string()
+					.describe(
+						"Collection ID to create all variables in (e.g., 'VariableCollectionId:123:456')",
+					),
+				variables: z
+					.array(
+						z.object({
+							name: z.string().describe("Variable name (e.g., 'primary-blue')"),
+							resolvedType: z
+								.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"])
+								.describe("Variable type"),
+							description: z
+								.string()
+								.optional()
+								.describe("Optional description"),
+							valuesByMode: z
+								.record(
+									z.string(),
+									z.union([z.string(), z.number(), z.boolean()]),
+								)
+								.optional()
+								.describe(
+									"Values by mode ID. For COLOR: hex like '#FF0000'. Example: { '1:0': '#FF0000' }",
+								),
+						}),
+					)
+					.min(1)
+					.max(100)
+					.describe("Array of variables to create (1-100)"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ collectionId, variables, fileKey }) => {
 			try {
@@ -940,32 +960,34 @@ return {
 	);
 
 	// Tool: Batch update variables
-	server.tool(
+	server.registerTool(
 		"figma_batch_update_variables",
-		"Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
 		{
-			updates: z
-				.array(
-					z.object({
-						variableId: z
-							.string()
-							.describe(
-								"Variable ID (e.g., 'VariableID:123:456')",
-							),
-						modeId: z
-							.string()
-							.describe("Mode ID (e.g., '1:0')"),
-						value: z
-							.union([z.string(), z.number(), z.boolean()])
-							.describe(
-								"New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false. A string starting with 'VariableID:' (e.g. from figma_get_variables) aliases that variable directly by id.",
-							),
-					}),
-				)
-				.min(1)
-				.max(100)
-				.describe("Array of updates to apply (1-100)"),
-			fileKey: fileKeyArg,
+			description: "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				updates: z
+					.array(
+						z.object({
+							variableId: z
+								.string()
+								.describe(
+									"Variable ID (e.g., 'VariableID:123:456')",
+								),
+							modeId: z
+								.string()
+								.describe("Mode ID (e.g., '1:0')"),
+							value: z
+								.union([z.string(), z.number(), z.boolean()])
+								.describe(
+									"New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false. A string starting with 'VariableID:' (e.g. from figma_get_variables) aliases that variable directly by id.",
+								),
+						}),
+					)
+					.min(1)
+					.max(100)
+					.describe("Array of updates to apply (1-100)"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ updates, fileKey }) => {
 			try {
@@ -1067,47 +1089,49 @@ return {
 	);
 
 	// Tool: Setup design tokens (collection + modes + variables atomically)
-	server.tool(
+	server.registerTool(
 		"figma_setup_design_tokens",
-		"Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires Desktop Bridge plugin.",
 		{
-			collectionName: z
-				.string()
-				.describe("Name for the token collection (e.g., 'Brand Tokens')"),
-			modes: z
-				.array(z.string())
-				.min(1)
-				.max(40)
-				.describe(
-					"Mode names (first becomes default). Example: ['Light', 'Dark']. Your Figma plan's per-collection mode limit applies at RUNTIME (e.g. Professional 10, Organization 20) — exceeding it fails cleanly with the file's real ceiling in planModeLimit and no collection left behind.",
-				),
-			tokens: z
-				.array(
-					z.object({
-						name: z
-							.string()
-							.describe("Token name (e.g., 'color/primary')"),
-						resolvedType: z
-							.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"])
-							.describe("Token type"),
-						description: z
-							.string()
-							.optional()
-							.describe("Optional description"),
-						values: z
-							.record(
-								z.string(),
-								z.union([z.string(), z.number(), z.boolean()]),
-							)
-							.describe(
-								"Values keyed by mode NAME (not ID). Example: { 'Light': '#FFFFFF', 'Dark': '#000000' }. A string value wrapped in braces is an ALIAS reference resolved to another variable: '{color.blue.600}' matches variable name 'color/blue/600' — first among variables created in THIS call, then existing local variables (exact match, then case-insensitive). Set-qualified references ('{primitives.color.blue.600}') strip the leading collection name. Unresolvable references skip that value and surface in the response's warnings[]. A string starting with 'VariableID:' (e.g. from figma_get_variables) aliases that variable directly by id.",
-							),
-					}),
-				)
-				.min(1)
-				.max(100)
-				.describe("Token definitions (1-100)"),
-			fileKey: fileKeyArg,
+			description: "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				collectionName: z
+					.string()
+					.describe("Name for the token collection (e.g., 'Brand Tokens')"),
+				modes: z
+					.array(z.string())
+					.min(1)
+					.max(40)
+					.describe(
+						"Mode names (first becomes default). Example: ['Light', 'Dark']. Your Figma plan's per-collection mode limit applies at RUNTIME (e.g. Professional 10, Organization 20) — exceeding it fails cleanly with the file's real ceiling in planModeLimit and no collection left behind.",
+					),
+				tokens: z
+					.array(
+						z.object({
+							name: z
+								.string()
+								.describe("Token name (e.g., 'color/primary')"),
+							resolvedType: z
+								.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"])
+								.describe("Token type"),
+							description: z
+								.string()
+								.optional()
+								.describe("Optional description"),
+							values: z
+								.record(
+									z.string(),
+									z.union([z.string(), z.number(), z.boolean()]),
+								)
+								.describe(
+									"Values keyed by mode NAME (not ID). Example: { 'Light': '#FFFFFF', 'Dark': '#000000' }. A string value wrapped in braces is an ALIAS reference resolved to another variable: '{color.blue.600}' matches variable name 'color/blue/600' — first among variables created in THIS call, then existing local variables (exact match, then case-insensitive). Set-qualified references ('{primitives.color.blue.600}') strip the leading collection name. Unresolvable references skip that value and surface in the response's warnings[]. A string starting with 'VariableID:' (e.g. from figma_get_variables) aliases that variable directly by id.",
+								),
+						}),
+					)
+					.min(1)
+					.max(100)
+					.describe("Token definitions (1-100)"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ collectionName, modes, tokens, fileKey }) => {
 			try {
@@ -1386,9 +1410,10 @@ return {
 	// ============================================================================
 
 	// Tool: Instantiate Component
-	server.tool(
+	server.registerTool(
 		"figma_instantiate_component",
-		`Create an instance of a component from the design system.
+		{
+			description: `Create an instance of a component from the design system.
 
 **CRITICAL: Always pass BOTH componentKey AND nodeId together!**
 Search results return both identifiers. Pass both so the tool can automatically fall back to nodeId if the component isn't published to a library. Most local/unpublished components require nodeId.
@@ -1398,43 +1423,44 @@ NodeIds are session-specific and may be stale from previous conversations. ALWAY
 
 **VISUAL VALIDATION WORKFLOW:**
 After instantiating components, use figma_take_screenshot to verify the result looks correct. Check placement, sizing, and visual balance.`,
-		{
-			componentKey: z
-				.string()
-				.optional()
-				.describe(
-					"The component key from search results. Pass this WITH nodeId for automatic fallback.",
-				),
-			nodeId: z
-				.string()
-				.optional()
-				.describe(
-					"The node ID from search results. ALWAYS pass this alongside componentKey - most local components need it.",
-				),
-			variant: z
-				.record(z.string(), z.string())
-				.optional()
-				.describe(
-					"Variant properties to set (e.g., { Type: 'Simple', State: 'Active' })",
-				),
-			overrides: z
-				.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
-				.optional()
-				.describe(
-					"Property overrides (e.g., { 'Button Label': 'Click Me' })",
-				),
-			position: z
-				.object({
-					x: z.number(),
-					y: z.number(),
-				})
-				.optional()
-				.describe("Position on canvas (default: 0, 0)"),
-			parentId: z
-				.string()
-				.optional()
-				.describe("Parent node ID to append the instance to"),
-			fileKey: fileKeyArg,
+			inputSchema: z.object({
+				componentKey: z
+					.string()
+					.optional()
+					.describe(
+						"The component key from search results. Pass this WITH nodeId for automatic fallback.",
+					),
+				nodeId: z
+					.string()
+					.optional()
+					.describe(
+						"The node ID from search results. ALWAYS pass this alongside componentKey - most local components need it.",
+					),
+				variant: z
+					.record(z.string(), z.string())
+					.optional()
+					.describe(
+						"Variant properties to set (e.g., { Type: 'Simple', State: 'Active' })",
+					),
+				overrides: z
+					.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+					.optional()
+					.describe(
+						"Property overrides (e.g., { 'Button Label': 'Click Me' })",
+					),
+				position: z
+					.object({
+						x: z.number(),
+						y: z.number(),
+					})
+					.optional()
+					.describe("Position on canvas (default: 0, 0)"),
+				parentId: z
+					.string()
+					.optional()
+					.describe("Parent node ID to append the instance to"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({
 			componentKey,
@@ -1513,21 +1539,23 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	// ============================================================================
 
 	// Tool: Set Node Description
-	server.tool(
+	server.registerTool(
 		"figma_set_description",
-		"Set the description text on a component, component set, or style. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting.",
 		{
-			nodeId: z
-				.string()
-				.describe(
-					"The node ID of the component or style to update (e.g., '123:456')",
-				),
-			description: z.string().describe("The plain text description to set"),
-			descriptionMarkdown: z
-				.string()
-				.optional()
-				.describe("Optional rich text description using markdown formatting"),
-			fileKey: fileKeyArg,
+			description: "Set the description text on a component, component set, or style. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting.",
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.describe(
+						"The node ID of the component or style to update (e.g., '123:456')",
+					),
+				description: z.string().describe("The plain text description to set"),
+				descriptionMarkdown: z
+					.string()
+					.optional()
+					.describe("Optional rich text description using markdown formatting"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, description, descriptionMarkdown, fileKey }) => {
 			try {
@@ -1578,41 +1606,43 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Add Component Property
-	server.tool(
+	server.registerTool(
 		"figma_add_component_property",
-		"Add a new component property to a component or component set. Properties enable dynamic content and behavior in component instances. Supported types: BOOLEAN (toggle), TEXT (string), INSTANCE_SWAP (component swap), VARIANT (variant selection), SLOT (freeform slot — prefer figma_create_slot for new slots).",
 		{
-			nodeId: z.string().describe("The component or component set node ID"),
-			propertyName: z
-				.string()
-				.describe(
-					"Name for the new property (e.g., 'Show Icon', 'Button Label', 'Content')",
-				),
-			type: z
-				.enum(["BOOLEAN", "TEXT", "INSTANCE_SWAP", "VARIANT", "SLOT"])
-				.describe(
-					"Property type: BOOLEAN for toggles, TEXT for strings, INSTANCE_SWAP for component swaps, VARIANT for variant selection, SLOT for freeform slot areas",
-				),
-			defaultValue: z
-				.union([z.string(), z.number(), z.boolean()])
-				.optional()
-				.describe(
-					"Default value. Required for TEXT (string), INSTANCE_SWAP (component id), and VARIANT (a non-empty variant option name — Figma rejects empty). Optional for BOOLEAN (defaults false). Omit for SLOT.",
-				),
-			description: z
-				.string()
-				.optional()
-				.describe("Property description (SLOT properties only)"),
-			preferredValues: z
-				.array(
-					z.object({
-						type: z.enum(["COMPONENT", "COMPONENT_SET"]),
-						key: z.string(),
-					}),
-				)
-				.optional()
-				.describe("Preferred components (INSTANCE_SWAP and SLOT only)"),
-			fileKey: fileKeyArg,
+			description: "Add a new component property to a component or component set. Properties enable dynamic content and behavior in component instances. Supported types: BOOLEAN (toggle), TEXT (string), INSTANCE_SWAP (component swap), VARIANT (variant selection), SLOT (freeform slot — prefer figma_create_slot for new slots).",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The component or component set node ID"),
+				propertyName: z
+					.string()
+					.describe(
+						"Name for the new property (e.g., 'Show Icon', 'Button Label', 'Content')",
+					),
+				type: z
+					.enum(["BOOLEAN", "TEXT", "INSTANCE_SWAP", "VARIANT", "SLOT"])
+					.describe(
+						"Property type: BOOLEAN for toggles, TEXT for strings, INSTANCE_SWAP for component swaps, VARIANT for variant selection, SLOT for freeform slot areas",
+					),
+				defaultValue: z
+					.union([z.string(), z.number(), z.boolean()])
+					.optional()
+					.describe(
+						"Default value. Required for TEXT (string), INSTANCE_SWAP (component id), and VARIANT (a non-empty variant option name — Figma rejects empty). Optional for BOOLEAN (defaults false). Omit for SLOT.",
+					),
+				description: z
+					.string()
+					.optional()
+					.describe("Property description (SLOT properties only)"),
+				preferredValues: z
+					.array(
+						z.object({
+							type: z.enum(["COMPONENT", "COMPONENT_SET"]),
+							key: z.string(),
+						}),
+					)
+					.optional()
+					.describe("Preferred components (INSTANCE_SWAP and SLOT only)"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, propertyName, type, defaultValue, description, preferredValues, fileKey }) => {
 			try {
@@ -1690,37 +1720,39 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Edit Component Property
-	server.tool(
+	server.registerTool(
 		"figma_edit_component_property",
-		"Edit an existing component property. Can change the name, default value, or preferred values (for INSTANCE_SWAP). Use the full property name including the unique suffix.",
 		{
-			nodeId: z.string().describe("The component or component set node ID"),
-			propertyName: z
-				.string()
-				.describe(
-					"The full property name with suffix (e.g., 'Show Icon#123:456')",
-				),
-			newValue: z
-				.object({
-					name: z.string().optional().describe("New name for the property"),
-					defaultValue: z
-						.union([z.string(), z.number(), z.boolean()])
-						.optional()
-						.describe("New default value"),
-					preferredValues: z
-						.array(
-							z.object({
-								type: z
-									.enum(["COMPONENT", "COMPONENT_SET"])
-									.describe("Type of preferred value"),
-								key: z.string().describe("Component or component set key"),
-							}),
-						)
-						.optional()
-						.describe("Preferred values (INSTANCE_SWAP only)"),
-				})
-				.describe("Object with the values to update"),
-			fileKey: fileKeyArg,
+			description: "Edit an existing component property. Can change the name, default value, or preferred values (for INSTANCE_SWAP). Use the full property name including the unique suffix.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The component or component set node ID"),
+				propertyName: z
+					.string()
+					.describe(
+						"The full property name with suffix (e.g., 'Show Icon#123:456')",
+					),
+				newValue: z
+					.object({
+						name: z.string().optional().describe("New name for the property"),
+						defaultValue: z
+							.union([z.string(), z.number(), z.boolean()])
+							.optional()
+							.describe("New default value"),
+						preferredValues: z
+							.array(
+								z.object({
+									type: z
+										.enum(["COMPONENT", "COMPONENT_SET"])
+										.describe("Type of preferred value"),
+									key: z.string().describe("Component or component set key"),
+								}),
+							)
+							.optional()
+							.describe("Preferred values (INSTANCE_SWAP only)"),
+					})
+					.describe("Object with the values to update"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, propertyName, newValue, fileKey }) => {
 			try {
@@ -1770,17 +1802,19 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Delete Component Property
-	server.tool(
+	server.registerTool(
 		"figma_delete_component_property",
-		"Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). This is a destructive operation.",
 		{
-			nodeId: z.string().describe("The component or component set node ID"),
-			propertyName: z
-				.string()
-				.describe(
-					"The full property name with suffix (e.g., 'Show Icon#123:456')",
-				),
-			fileKey: fileKeyArg,
+			description: "Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). This is a destructive operation.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The component or component set node ID"),
+				propertyName: z
+					.string()
+					.describe(
+						"The full property name with suffix (e.g., 'Show Icon#123:456')",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, propertyName, fileKey }) => {
 			try {
@@ -1833,21 +1867,23 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	// ============================================================================
 
 	// Tool: Resize Node
-	server.tool(
+	server.registerTool(
 		"figma_resize_node",
-		"Resize a node to specific dimensions. By default respects child constraints; use withConstraints=false to ignore them.",
 		{
-			nodeId: z.string().describe("The node ID to resize"),
-			width: z.number().describe("New width in pixels"),
-			height: z.number().describe("New height in pixels"),
-			withConstraints: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe(
-					"Whether to apply child constraints during resize (default: true)",
-				),
-			fileKey: fileKeyArg,
+			description: "Resize a node to specific dimensions. By default respects child constraints; use withConstraints=false to ignore them.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The node ID to resize"),
+				width: z.number().describe("New width in pixels"),
+				height: z.number().describe("New height in pixels"),
+				withConstraints: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe(
+						"Whether to apply child constraints during resize (default: true)",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, width, height, withConstraints, fileKey }) => {
 			try {
@@ -1898,14 +1934,16 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Move Node
-	server.tool(
+	server.registerTool(
 		"figma_move_node",
-		"Move a node to a new position within its parent.",
 		{
-			nodeId: z.string().describe("The node ID to move"),
-			x: z.number().describe("New X position"),
-			y: z.number().describe("New Y position"),
-			fileKey: fileKeyArg,
+			description: "Move a node to a new position within its parent.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The node ID to move"),
+				x: z.number().describe("New X position"),
+				y: z.number().describe("New Y position"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, x, y, fileKey }) => {
 			try {
@@ -1951,37 +1989,39 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Set Node Fills
-	server.tool(
+	server.registerTool(
 		"figma_set_fills",
-		"Set the fill colors on a node. Accepts hex color strings (e.g., '#FF0000'). To bind a fill to a design token / color variable, pass that fill's variableId — the variable drives the color and this works on any Figma plan via the bridge (no raw figma_execute needed).",
 		{
-			nodeId: z.string().describe("The node ID to modify"),
-			fills: z
-				.array(
-					z.object({
-						type: z
-							.literal("SOLID")
-							.describe("Fill type (currently only SOLID supported)"),
-						color: z
-							.string()
-							.optional()
-							.describe(
-								"Hex color string (e.g., '#FF0000', '#FF000080' for transparency). Optional when variableId is provided.",
-							),
-						opacity: z
-							.number()
-							.optional()
-							.describe("Opacity 0-1 (default: 1)"),
-						variableId: z
-							.string()
-							.optional()
-							.describe(
-								"Bind this fill's color to a Figma variable by id (e.g. 'VariableID:1:23' from figma_get_variables). When set, the variable drives the color. Import library variables first via figma_import_library_variable.",
-							),
-					}),
-				)
-				.describe("Array of fill objects"),
-			fileKey: fileKeyArg,
+			description: "Set the fill colors on a node. Accepts hex color strings (e.g., '#FF0000'). To bind a fill to a design token / color variable, pass that fill's variableId — the variable drives the color and this works on any Figma plan via the bridge (no raw figma_execute needed).",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The node ID to modify"),
+				fills: z
+					.array(
+						z.object({
+							type: z
+								.literal("SOLID")
+								.describe("Fill type (currently only SOLID supported)"),
+							color: z
+								.string()
+								.optional()
+								.describe(
+									"Hex color string (e.g., '#FF0000', '#FF000080' for transparency). Optional when variableId is provided.",
+								),
+							opacity: z
+								.number()
+								.optional()
+								.describe("Opacity 0-1 (default: 1)"),
+							variableId: z
+								.string()
+								.optional()
+								.describe(
+									"Bind this fill's color to a Figma variable by id (e.g. 'VariableID:1:23' from figma_get_variables). When set, the variable drives the color. Import library variables first via figma_import_library_variable.",
+								),
+						}),
+					)
+					.describe("Array of fill objects"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, fills, fileKey }) => {
 			try {
@@ -2027,16 +2067,18 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Set Image Fill on nodes
-	server.tool(
+	server.registerTool(
 		"figma_set_image_fill",
-		"Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded " +
-		"image string (JPEG/PNG). The image is decoded in the browser bridge and passed " +
-		"as raw bytes to the Figma plugin. Requires Desktop Bridge plugin.",
 		{
-			nodeIds: z.array(z.string()).describe("Array of node IDs to apply the image fill to"),
-			imageData: z.string().describe("Base64-encoded image data (JPEG/PNG)"),
-			scaleMode: z.enum(["FILL", "FIT", "CROP", "TILE"]).optional().describe("How the image fills the node (default: FILL)"),
-			fileKey: fileKeyArg,
+			description: "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded " +
+			"image string (JPEG/PNG). The image is decoded in the browser bridge and passed " +
+			"as raw bytes to the Figma plugin. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				nodeIds: z.array(z.string()).describe("Array of node IDs to apply the image fill to"),
+				imageData: z.string().describe("Base64-encoded image data (JPEG/PNG)"),
+				scaleMode: z.enum(["FILL", "FIT", "CROP", "TILE"]).optional().describe("How the image fills the node (default: FILL)"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeIds, imageData, scaleMode, fileKey }) => {
 			try {
@@ -2078,34 +2120,36 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Set Node Strokes
-	server.tool(
+	server.registerTool(
 		"figma_set_strokes",
-		"Set the stroke (border) on a node. Accepts hex color strings and optional stroke weight. To bind a stroke to a design token / color variable, pass that stroke's variableId — works on any Figma plan via the bridge.",
 		{
-			nodeId: z.string().describe("The node ID to modify"),
-			strokes: z
-				.array(
-					z.object({
-						type: z.literal("SOLID").describe("Stroke type"),
-						color: z
-							.string()
-							.optional()
-							.describe("Hex color string. Optional when variableId is provided."),
-						opacity: z.number().optional().describe("Opacity 0-1"),
-						variableId: z
-							.string()
-							.optional()
-							.describe(
-								"Bind this stroke's color to a Figma variable by id (e.g. 'VariableID:1:23' from figma_get_variables). When set, the variable drives the color.",
-							),
-					}),
-				)
-				.describe("Array of stroke objects"),
-			strokeWeight: z
-				.number()
-				.optional()
-				.describe("Stroke thickness in pixels"),
-			fileKey: fileKeyArg,
+			description: "Set the stroke (border) on a node. Accepts hex color strings and optional stroke weight. To bind a stroke to a design token / color variable, pass that stroke's variableId — works on any Figma plan via the bridge.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The node ID to modify"),
+				strokes: z
+					.array(
+						z.object({
+							type: z.literal("SOLID").describe("Stroke type"),
+							color: z
+								.string()
+								.optional()
+								.describe("Hex color string. Optional when variableId is provided."),
+							opacity: z.number().optional().describe("Opacity 0-1"),
+							variableId: z
+								.string()
+								.optional()
+								.describe(
+									"Bind this stroke's color to a Figma variable by id (e.g. 'VariableID:1:23' from figma_get_variables). When set, the variable drives the color.",
+								),
+						}),
+					)
+					.describe("Array of stroke objects"),
+				strokeWeight: z
+					.number()
+					.optional()
+					.describe("Stroke thickness in pixels"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, strokes, strokeWeight, fileKey }) => {
 			try {
@@ -2155,12 +2199,14 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Clone Node
-	server.tool(
+	server.registerTool(
 		"figma_clone_node",
-		"Duplicate a node. The clone is placed at a slight offset from the original.",
 		{
-			nodeId: z.string().describe("The node ID to clone"),
-			fileKey: fileKeyArg,
+			description: "Duplicate a node. The clone is placed at a slight offset from the original.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The node ID to clone"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, fileKey }) => {
 			try {
@@ -2206,12 +2252,14 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Delete Node
-	server.tool(
+	server.registerTool(
 		"figma_delete_node",
-		"Delete a node from the canvas. WARNING: This is a destructive operation (can be undone with Figma's undo).",
 		{
-			nodeId: z.string().describe("The node ID to delete"),
-			fileKey: fileKeyArg,
+			description: "Delete a node from the canvas. WARNING: This is a destructive operation (can be undone with Figma's undo).",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The node ID to delete"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, fileKey }) => {
 			try {
@@ -2257,13 +2305,15 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Rename Node
-	server.tool(
+	server.registerTool(
 		"figma_rename_node",
-		"Rename a node in the layer panel.",
 		{
-			nodeId: z.string().describe("The node ID to rename"),
-			newName: z.string().describe("The new name for the node"),
-			fileKey: fileKeyArg,
+			description: "Rename a node in the layer panel.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The node ID to rename"),
+				newName: z.string().describe("The new name for the node"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, newName, fileKey }) => {
 			try {
@@ -2309,24 +2359,26 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Set Text Content
-	server.tool(
+	server.registerTool(
 		"figma_set_text",
-		"Set the text content of a text node. Optionally adjust font size and the font family/style. Font style names are space-sensitive ('Semi Bold', not 'SemiBold'), but this tool auto-corrects common no-space variants and falls back gracefully — so you don't need raw figma_execute to change typography.",
 		{
-			nodeId: z.string().describe("The text node ID"),
-			text: z.string().describe("The new text content"),
-			fontSize: z.number().optional().describe("Optional font size to set"),
-			fontFamily: z
-				.string()
-				.optional()
-				.describe("Optional font family to apply (e.g., 'Inter')"),
-			fontStyle: z
-				.string()
-				.optional()
-				.describe(
-					"Optional font style/weight to apply (e.g., 'Bold', 'Semi Bold'). No-space variants like 'SemiBold' are auto-corrected.",
-				),
-			fileKey: fileKeyArg,
+			description: "Set the text content of a text node. Optionally adjust font size and the font family/style. Font style names are space-sensitive ('Semi Bold', not 'SemiBold'), but this tool auto-corrects common no-space variants and falls back gracefully — so you don't need raw figma_execute to change typography.",
+			inputSchema: z.object({
+				nodeId: z.string().describe("The text node ID"),
+				text: z.string().describe("The new text content"),
+				fontSize: z.number().optional().describe("Optional font size to set"),
+				fontFamily: z
+					.string()
+					.optional()
+					.describe("Optional font family to apply (e.g., 'Inter')"),
+				fontStyle: z
+					.string()
+					.optional()
+					.describe(
+						"Optional font style/weight to apply (e.g., 'Bold', 'Semi Bold'). No-space variants like 'SemiBold' are auto-corrected.",
+					),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, text, fontSize, fontFamily, fontStyle, fileKey }) => {
 			try {
@@ -2379,38 +2431,40 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	);
 
 	// Tool: Create Child Node
-	server.tool(
+	server.registerTool(
 		"figma_create_child",
-		"Create a new child node inside a parent container. Always place inside an existing Section or Frame — never on a bare page. If no suitable parent exists, create a Section first. Clean up any empty or orphaned nodes if the operation fails.",
 		{
-			parentId: z.string().describe("The parent node ID"),
-			nodeType: z
-				.enum(["RECTANGLE", "ELLIPSE", "FRAME", "TEXT", "LINE", "POLYGON", "STAR", "VECTOR"])
-				.describe("Type of node to create"),
-			properties: z
-				.object({
-					name: z.string().optional().describe("Name for the new node"),
-					x: z.number().optional().describe("X position within parent"),
-					y: z.number().optional().describe("Y position within parent"),
-					width: z.number().optional().describe("Width (default: 100)"),
-					height: z.number().optional().describe("Height (default: 100)"),
-					fills: z
-						.array(
-							z.object({
-								type: z.literal("SOLID"),
-								color: z.string(),
-							}),
-						)
-						.optional()
-						.describe("Fill colors (hex strings)"),
-					text: z
-						.string()
-						.optional()
-						.describe("Text content (for TEXT nodes only)"),
-				})
-				.optional()
-				.describe("Properties for the new node"),
-			fileKey: fileKeyArg,
+			description: "Create a new child node inside a parent container. Always place inside an existing Section or Frame — never on a bare page. If no suitable parent exists, create a Section first. Clean up any empty or orphaned nodes if the operation fails.",
+			inputSchema: z.object({
+				parentId: z.string().describe("The parent node ID"),
+				nodeType: z
+					.enum(["RECTANGLE", "ELLIPSE", "FRAME", "TEXT", "LINE", "POLYGON", "STAR", "VECTOR"])
+					.describe("Type of node to create"),
+				properties: z
+					.object({
+						name: z.string().optional().describe("Name for the new node"),
+						x: z.number().optional().describe("X position within parent"),
+						y: z.number().optional().describe("Y position within parent"),
+						width: z.number().optional().describe("Width (default: 100)"),
+						height: z.number().optional().describe("Height (default: 100)"),
+						fills: z
+							.array(
+								z.object({
+									type: z.literal("SOLID"),
+									color: z.string(),
+								}),
+							)
+							.optional()
+							.describe("Fill colors (hex strings)"),
+						text: z
+							.string()
+							.optional()
+							.describe("Text content (for TEXT nodes only)"),
+					})
+					.optional()
+					.describe("Properties for the new node"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ parentId, nodeType, properties, fileKey }) => {
 			try {
@@ -2918,48 +2972,50 @@ return {
 	// Tool: Arrange Component Set (Professional Layout with Native Visualization)
 	// Rearranges variants IN PLACE (sets x/y on existing children) so the component
 	// set's identity is preserved and placed instances are unaffected
-	server.tool(
+	server.registerTool(
 		"figma_arrange_component_set",
-		`Organize a component set with Figma's native purple dashed visualization. Use after creating variants, adding states (hover/disabled/pressed), or when component sets need cleanup.
+		{
+			description: `Organize a component set with Figma's native purple dashed visualization. Use after creating variants, adding states (hover/disabled/pressed), or when component sets need cleanup.
 
 Non-destructive: rearranges the existing variants in place (grid positions on the existing set's children), so the component set keeps its node ID and all placed instances remain intact. Arranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. Safe to run on component sets with placed instances, and safe to re-run.`,
-		{
-			componentSetId: z
-				.string()
-				.optional()
-				.describe(
-					"Node ID of the component set to arrange. If not provided, will look for a selected component set.",
-				),
-			componentSetName: z
-				.string()
-				.optional()
-				.describe(
-					"Name of the component set to find. Used if componentSetId not provided.",
-				),
-			options: z
-				.object({
-					gap: z
-						.number()
-						.optional()
-						.default(24)
-						.describe("Gap between grid cells in pixels (default: 24)"),
-					cellPadding: z
-						.number()
-						.optional()
-						.default(20)
-						.describe(
-							"Padding inside each cell around the variant (default: 20)",
-						),
-					columnProperty: z
-						.string()
-						.optional()
-						.describe(
-							"Property to use for columns (default: auto-detect last property, usually 'State')",
-						),
-				})
-				.optional()
-				.describe("Layout options"),
-			fileKey: fileKeyArg,
+			inputSchema: z.object({
+				componentSetId: z
+					.string()
+					.optional()
+					.describe(
+						"Node ID of the component set to arrange. If not provided, will look for a selected component set.",
+					),
+				componentSetName: z
+					.string()
+					.optional()
+					.describe(
+						"Name of the component set to find. Used if componentSetId not provided.",
+					),
+				options: z
+					.object({
+						gap: z
+							.number()
+							.optional()
+							.default(24)
+							.describe("Gap between grid cells in pixels (default: 24)"),
+						cellPadding: z
+							.number()
+							.optional()
+							.default(20)
+							.describe(
+								"Padding inside each cell around the variant (default: 20)",
+							),
+						columnProperty: z
+							.string()
+							.optional()
+							.describe(
+								"Property to use for columns (default: auto-detect last property, usually 'State')",
+							),
+					})
+					.optional()
+					.describe("Layout options"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ componentSetId, componentSetName, options, fileKey }) => {
 			try {
@@ -3015,9 +3071,10 @@ Non-destructive: rearranges the existing variants in place (grid positions on th
 
 	// Tool: Create Component Set with variants (structured command — no hand-written
 	// figma_execute scripts, no 30s execution-cap juggling for callers)
-	server.tool(
+	server.registerTool(
 		"figma_create_component_set",
-		`Create a component set with variants in one call — replaces hand-written figma.combineAsVariants scripts.
+		{
+			description: `Create a component set with variants in one call — replaces hand-written figma.combineAsVariants scripts.
 
 Two modes:
 1. **Generate from a base component**: pass baseComponentId + properties (variant axes). The base is cloned for every combination of the axes ({ State: ['default','hover','disabled'], Size: ['sm','lg'] } → 6 variants), each named 'Prop=Value' comma-joined (e.g. 'State=hover, Size=sm'), then combined into a set. The base component itself becomes the FIRST variant (same node ID), so existing instances of the base survive as instances of that variant.
@@ -3028,61 +3085,62 @@ Figma derives the variant property definitions from the names; they live on the 
 Set autoArrange:true to lay the new set out as a labeled grid inside a white container (same layout as figma_arrange_component_set). Requires Desktop Bridge plugin.
 
 SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count (~1.2s/variant, 30s floor / 2min cap), but above ~40 variants the single-pass clone+combine gets slow and heavy base components may still push the limit — prefer splitting large matrices into multiple sets (e.g. one set per Size).`,
-		{
-			baseComponentId: z
-				.string()
-				.optional()
-				.describe(
-					"Node ID of an existing COMPONENT to use as the base. Cloned per property combination; becomes the set's first variant (keeps its node ID, so placed instances survive). Mutually exclusive with componentIds.",
-				),
-			properties: z
-				.record(z.string(), z.array(z.string()))
-				.optional()
-				.describe(
-					"Variant property axes — required with baseComponentId. Example: { State: ['default','hover','disabled'], Size: ['sm','lg'] } creates 6 variants. Max 100 combinations. Names and values must not contain '=' or ','.",
-				),
-			componentIds: z
-				.array(z.string())
-				.optional()
-				.describe(
-					"Node IDs of existing COMPONENT nodes to combine as variants. Mutually exclusive with baseComponentId. Components already inside a component set are rejected.",
-				),
-			variantProperties: z
-				.array(z.record(z.string(), z.string()))
-				.optional()
-				.describe(
-					"Only with componentIds: one property map per component, aligned by index — e.g. [{ State: 'default' }, { State: 'hover' }]. Each component is renamed to 'Prop=Value, ...' before combining. Without this, existing names are kept (names lacking '=' become 'Property 1=<name>').",
-				),
-			name: z
-				.string()
-				.optional()
-				.describe("Name for the component set (e.g., 'Button'). Defaults to Figma's derived name."),
-			parentId: z
-				.string()
-				.optional()
-				.describe(
-					"Node ID of the container (frame/section) to create the set in. Defaults to the current page.",
-				),
-			position: z
-				.object({ x: z.number(), y: z.number() })
-				.optional()
-				.describe("Position of the set within its parent."),
-			autoArrange: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe(
-					"If true, arrange the new set in a labeled grid (columns = last property, rows = other properties) inside a white container — same in-place layout as figma_arrange_component_set.",
-				),
-			arrangeOptions: z
-				.object({
-					gap: z.number().optional().describe("Gap between grid cells in pixels (default: 24)"),
-					cellPadding: z.number().optional().describe("Padding inside each cell around the variant (default: 20)"),
-					columnProperty: z.string().optional().describe("Property to use for columns (default: last property)"),
-				})
-				.optional()
-				.describe("Grid layout options, used when autoArrange is true."),
-			fileKey: fileKeyArg,
+			inputSchema: z.object({
+				baseComponentId: z
+					.string()
+					.optional()
+					.describe(
+						"Node ID of an existing COMPONENT to use as the base. Cloned per property combination; becomes the set's first variant (keeps its node ID, so placed instances survive). Mutually exclusive with componentIds.",
+					),
+				properties: z
+					.record(z.string(), z.array(z.string()))
+					.optional()
+					.describe(
+						"Variant property axes — required with baseComponentId. Example: { State: ['default','hover','disabled'], Size: ['sm','lg'] } creates 6 variants. Max 100 combinations. Names and values must not contain '=' or ','.",
+					),
+				componentIds: z
+					.array(z.string())
+					.optional()
+					.describe(
+						"Node IDs of existing COMPONENT nodes to combine as variants. Mutually exclusive with baseComponentId. Components already inside a component set are rejected.",
+					),
+				variantProperties: z
+					.array(z.record(z.string(), z.string()))
+					.optional()
+					.describe(
+						"Only with componentIds: one property map per component, aligned by index — e.g. [{ State: 'default' }, { State: 'hover' }]. Each component is renamed to 'Prop=Value, ...' before combining. Without this, existing names are kept (names lacking '=' become 'Property 1=<name>').",
+					),
+				name: z
+					.string()
+					.optional()
+					.describe("Name for the component set (e.g., 'Button'). Defaults to Figma's derived name."),
+				parentId: z
+					.string()
+					.optional()
+					.describe(
+						"Node ID of the container (frame/section) to create the set in. Defaults to the current page.",
+					),
+				position: z
+					.object({ x: z.number(), y: z.number() })
+					.optional()
+					.describe("Position of the set within its parent."),
+				autoArrange: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe(
+						"If true, arrange the new set in a labeled grid (columns = last property, rows = other properties) inside a white container — same in-place layout as figma_arrange_component_set.",
+					),
+				arrangeOptions: z
+					.object({
+						gap: z.number().optional().describe("Gap between grid cells in pixels (default: 24)"),
+						cellPadding: z.number().optional().describe("Padding inside each cell around the variant (default: 20)"),
+						columnProperty: z.string().optional().describe("Property to use for columns (default: last property)"),
+					})
+					.optional()
+					.describe("Grid layout options, used when autoArrange is true."),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({
 			baseComponentId,
@@ -3230,26 +3288,28 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 	);
 
 	// Tool: Lint Design for accessibility and quality issues
-	server.tool(
+	server.registerTool(
 		"figma_lint_design",
-		"Run comprehensive accessibility (WCAG 2.2) and design quality checks on the current page or a specific node tree. " +
-		"WCAG conformance checks (10 rules): color contrast (AA), non-text contrast (1.4.11), color-only differentiation (1.4.1), " +
-		"focus indicators (2.4.7), touch targets (2.5.8), image alt text (1.1.1), heading hierarchy (1.3.1), " +
-		"reflow/responsive (1.4.10), reading order (1.3.2), and disabled context (4.1.2). " +
-		"Best-practice readability hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing. " +
-		"Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern, see figma_scan_code_accessibility), not specific design values — so these are non-normative hints scoped to multi-line text only. " +
-		"Design system checks: hardcoded colors, missing text styles, default names, detached components. " +
-		"Layout checks: missing auto-layout, empty containers. " +
-		"Default audit runs WCAG + design-system + layout (best-practice hints excluded). " +
-		"Returns categorized findings with severity levels (critical/warning/info) and WCAG conformance level (a/aa/aaa/best-practice) so teams can filter by target level. " +
-		"Use natural language like 'check my design for accessibility issues' or 'lint this page'. " +
-		"Requires Desktop Bridge plugin.",
 		{
-			nodeId: z.string().optional().describe("Node ID to lint (defaults to current page)"),
-			rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (10 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
-			maxDepth: z.number().optional().describe("Maximum tree depth to traverse (default: 10)"),
-			maxFindings: z.number().optional().describe("Maximum findings before stopping (default: 100)"),
-			fileKey: fileKeyArg,
+			description: "Run comprehensive accessibility (WCAG 2.2) and design quality checks on the current page or a specific node tree. " +
+			"WCAG conformance checks (10 rules): color contrast (AA), non-text contrast (1.4.11), color-only differentiation (1.4.1), " +
+			"focus indicators (2.4.7), touch targets (2.5.8), image alt text (1.1.1), heading hierarchy (1.3.1), " +
+			"reflow/responsive (1.4.10), reading order (1.3.2), and disabled context (4.1.2). " +
+			"Best-practice readability hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing. " +
+			"Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern, see figma_scan_code_accessibility), not specific design values — so these are non-normative hints scoped to multi-line text only. " +
+			"Design system checks: hardcoded colors, missing text styles, default names, detached components. " +
+			"Layout checks: missing auto-layout, empty containers. " +
+			"Default audit runs WCAG + design-system + layout (best-practice hints excluded). " +
+			"Returns categorized findings with severity levels (critical/warning/info) and WCAG conformance level (a/aa/aaa/best-practice) so teams can filter by target level. " +
+			"Use natural language like 'check my design for accessibility issues' or 'lint this page'. " +
+			"Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				nodeId: z.string().optional().describe("Node ID to lint (defaults to current page)"),
+				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (10 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
+				maxDepth: z.number().optional().describe("Maximum tree depth to traverse (default: 10)"),
+				maxFindings: z.number().optional().describe("Maximum findings before stopping (default: 100)"),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, rules, maxDepth, maxFindings, fileKey }) => {
 			try {
@@ -3292,18 +3352,20 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 	);
 
 	// Tool: Audit Component Accessibility
-	server.tool(
+	server.registerTool(
 		"figma_audit_component_accessibility",
-		"Deep accessibility audit for a specific component or component set. Produces a scorecard covering: " +
-		"state coverage (default/hover/focus/disabled/error/active/loading), focus indicator quality and contrast, " +
-		"non-color differentiation (WCAG 1.4.1), target size consistency (WCAG 2.5.8), annotation completeness, " +
-		"and color-blind simulation (protanopia/deuteranopia/tritanopia). Returns per-category scores (0-100) " +
-		"and prioritized recommendations. Use after designing a component to validate accessibility before handoff. " +
-		"Requires Desktop Bridge plugin.",
 		{
-			nodeId: z.string().optional().describe("Node ID of a COMPONENT_SET, COMPONENT, or INSTANCE to audit. Falls back to current selection if omitted."),
-			targetSize: z.number().optional().describe("Minimum touch target size in px (default: 24 per WCAG 2.5.8). Use 44 for iOS or 48 for Android guidelines."),
-			fileKey: fileKeyArg,
+			description: "Deep accessibility audit for a specific component or component set. Produces a scorecard covering: " +
+			"state coverage (default/hover/focus/disabled/error/active/loading), focus indicator quality and contrast, " +
+			"non-color differentiation (WCAG 1.4.1), target size consistency (WCAG 2.5.8), annotation completeness, " +
+			"and color-blind simulation (protanopia/deuteranopia/tritanopia). Returns per-category scores (0-100) " +
+			"and prioritized recommendations. Use after designing a component to validate accessibility before handoff. " +
+			"Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				nodeId: z.string().optional().describe("Node ID of a COMPONENT_SET, COMPONENT, or INSTANCE to audit. Falls back to current selection if omitted."),
+				targetSize: z.number().optional().describe("Minimum touch target size in px (default: 24 per WCAG 2.5.8). Use 44 for iOS or 48 for Android guidelines."),
+				fileKey: fileKeyArg,
+			}),
 		},
 		async ({ nodeId, targetSize, fileKey }) => {
 			try {

@@ -1,3 +1,4 @@
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerWriteTools } from "../src/core/write-tools";
 
 interface RegisteredTool {
@@ -10,10 +11,10 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: Record<string, RegisteredTool> = {};
 	return {
-		tool: jest.fn(
-			(name: string, description: string, schema: any, handler: any) => {
+		registerTool: jest.fn(
+			asRegisterTool((name: string, description: string, schema: any, handler: any) => {
 				tools[name] = { name, description, schema, handler };
-			},
+			}),
 		),
 		_getTool(name: string): RegisteredTool {
 			return tools[name];

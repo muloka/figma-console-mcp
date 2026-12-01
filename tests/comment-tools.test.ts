@@ -5,13 +5,14 @@
  * Tests the registerCommentTools() function with a mock McpServer and FigmaAPI.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerCommentTools } from "../src/core/comment-tools";
 
 // ============================================================================
 // Mock infrastructure
 // ============================================================================
 
-/** Captures tool registrations from server.tool() calls */
+/** Captures tool registrations from server.registerTool() calls */
 interface RegisteredTool {
 	name: string;
 	description: string;
@@ -22,9 +23,9 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: RegisteredTool[] = {};
 	return {
-		tool: jest.fn((name: string, description: string, schema: any, handler: any) => {
+		registerTool: jest.fn(asRegisterTool((name: string, description: string, schema: any, handler: any) => {
 			(tools as any)[name] = { name, description, schema, handler };
-		}),
+		})),
 		_tools: tools,
 		_getTool(name: string): RegisteredTool {
 			return (tools as any)[name];
@@ -71,8 +72,8 @@ describe("Comment Tools", () => {
 	});
 
 	it("registers all 3 comment tools", () => {
-		expect(server.tool).toHaveBeenCalledTimes(3);
-		const names = server.tool.mock.calls.map((c: any[]) => c[0]);
+		expect(server.registerTool).toHaveBeenCalledTimes(3);
+		const names = server.registerTool.mock.calls.map((c: any[]) => c[0]);
 		expect(names).toContain("figma_get_comments");
 		expect(names).toContain("figma_post_comment");
 		expect(names).toContain("figma_delete_comment");

@@ -29,29 +29,31 @@ export function registerSlotTools(
 	server: McpServer,
 	getDesktopConnector: () => Promise<any>,
 ): void {
-	server.tool(
+	server.registerTool(
 		"figma_create_slot",
-		`Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires Desktop Bridge.`,
 		{
-			nodeId: z
-				.string()
-				.describe("The COMPONENT node ID to add a slot to"),
-			name: z
-				.string()
-				.optional()
-				.describe("Slot layer name (e.g. 'Content', 'Footer')"),
-			width: z
-				.number()
-				.optional()
-				.describe("Initial slot width in pixels"),
-			height: z
-				.number()
-				.optional()
-				.describe("Initial slot height in pixels"),
-			layoutMode: z
-				.enum(SLOT_LAYOUT_MODES)
-				.optional()
-				.describe("Auto-layout mode for the slot (GRID is not supported)"),
+			description: `Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires Desktop Bridge.`,
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.describe("The COMPONENT node ID to add a slot to"),
+				name: z
+					.string()
+					.optional()
+					.describe("Slot layer name (e.g. 'Content', 'Footer')"),
+				width: z
+					.number()
+					.optional()
+					.describe("Initial slot width in pixels"),
+				height: z
+					.number()
+					.optional()
+					.describe("Initial slot height in pixels"),
+				layoutMode: z
+					.enum(SLOT_LAYOUT_MODES)
+					.optional()
+					.describe("Auto-layout mode for the slot (GRID is not supported)"),
+			}),
 		},
 		async ({ nodeId, name, width, height, layoutMode }) => {
 			try {
@@ -97,13 +99,15 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_get_slots",
-		`List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs.`,
 		{
-			nodeId: z
-				.string()
-				.describe("COMPONENT, COMPONENT_SET, or INSTANCE node ID"),
+			description: `List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs.`,
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.describe("COMPONENT, COMPONENT_SET, or INSTANCE node ID"),
+			}),
 		},
 		async ({ nodeId }) => {
 			try {
@@ -140,44 +144,46 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_append_to_slot",
-		`Add content to a slot on a component instance. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots.`,
 		{
-			slotId: z
-				.string()
-				.optional()
-				.describe("Direct SlotNode ID (from figma_get_slots)"),
-			instanceId: z
-				.string()
-				.optional()
-				.describe("Instance ID — use with slotName when slotId is unknown"),
-			slotName: z
-				.string()
-				.optional()
-				.describe("Slot layer name on the instance (e.g. 'Content')"),
-			sourceNodeId: z
-				.string()
-				.optional()
-				.describe("Node to clone into the slot (default: clone=true)"),
-			nodeType: z
-				.enum(SLOT_CHILD_NODE_TYPES)
-				.optional()
-				.describe("Create a new node in the slot instead of cloning"),
-			properties: z
-				.record(z.string(), z.union([z.string(), z.number()]))
-				.optional()
-				.describe("Properties for created nodes: name, text, width, height"),
-			clone: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe("When using sourceNodeId, clone the node (default true). Set false to move."),
-			clearExisting: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Remove existing slot children before appending"),
+			description: `Add content to a slot on a component instance. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots.`,
+			inputSchema: z.object({
+				slotId: z
+					.string()
+					.optional()
+					.describe("Direct SlotNode ID (from figma_get_slots)"),
+				instanceId: z
+					.string()
+					.optional()
+					.describe("Instance ID — use with slotName when slotId is unknown"),
+				slotName: z
+					.string()
+					.optional()
+					.describe("Slot layer name on the instance (e.g. 'Content')"),
+				sourceNodeId: z
+					.string()
+					.optional()
+					.describe("Node to clone into the slot (default: clone=true)"),
+				nodeType: z
+					.enum(SLOT_CHILD_NODE_TYPES)
+					.optional()
+					.describe("Create a new node in the slot instead of cloning"),
+				properties: z
+					.record(z.string(), z.union([z.string(), z.number()]))
+					.optional()
+					.describe("Properties for created nodes: name, text, width, height"),
+				clone: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe("When using sourceNodeId, clone the node (default true). Set false to move."),
+				clearExisting: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Remove existing slot children before appending"),
+			}),
 		},
 		async (args) => {
 			try {
@@ -230,22 +236,24 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_reset_slot",
-		`Reset a slot on a component instance to its default (empty) state from the main component. Uses SlotNode.resetSlot().`,
 		{
-			slotId: z
-				.string()
-				.optional()
-				.describe("Direct SlotNode ID"),
-			instanceId: z
-				.string()
-				.optional()
-				.describe("Instance ID — use with slotName when slotId is unknown"),
-			slotName: z
-				.string()
-				.optional()
-				.describe("Slot layer name on the instance"),
+			description: `Reset a slot on a component instance to its default (empty) state from the main component. Uses SlotNode.resetSlot().`,
+			inputSchema: z.object({
+				slotId: z
+					.string()
+					.optional()
+					.describe("Direct SlotNode ID"),
+				instanceId: z
+					.string()
+					.optional()
+					.describe("Instance ID — use with slotName when slotId is unknown"),
+				slotName: z
+					.string()
+					.optional()
+					.describe("Slot layer name on the instance"),
+			}),
 		},
 		async ({ slotId, instanceId, slotName }) => {
 			try {
@@ -288,23 +296,25 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_add_slot_property",
-		`Manually add a SLOT component property and bind it to an existing frame (alternative to figma_create_slot). The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. Supports description and preferredValues.`,
 		{
-			nodeId: z.string().describe("COMPONENT or COMPONENT_SET node ID"),
-			propertyName: z.string().describe("Slot property name (e.g. 'Content')"),
-			frameNodeId: z
-				.string()
-				.describe("Frame node ID to bind as the slot content area"),
-			description: z
-				.string()
-				.optional()
-				.describe("Slot property description (SLOT-only)"),
-			preferredValues: z
-				.array(preferredValueSchema)
-				.optional()
-				.describe("Preferred components for slot content (SLOT-only)"),
+			description: `Manually add a SLOT component property and bind it to an existing frame (alternative to figma_create_slot). The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. Supports description and preferredValues.`,
+			inputSchema: z.object({
+				nodeId: z.string().describe("COMPONENT or COMPONENT_SET node ID"),
+				propertyName: z.string().describe("Slot property name (e.g. 'Content')"),
+				frameNodeId: z
+					.string()
+					.describe("Frame node ID to bind as the slot content area"),
+				description: z
+					.string()
+					.optional()
+					.describe("Slot property description (SLOT-only)"),
+				preferredValues: z
+					.array(preferredValueSchema)
+					.optional()
+					.describe("Preferred components for slot content (SLOT-only)"),
+			}),
 		},
 		async ({ nodeId, propertyName, frameNodeId, description, preferredValues }) => {
 			try {

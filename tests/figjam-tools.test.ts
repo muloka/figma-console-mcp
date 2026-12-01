@@ -7,6 +7,7 @@
  * Tests the registerFigJamTools() function with a mock McpServer and connector.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerFigJamTools } from "../src/core/figjam-tools";
 
 // ============================================================================
@@ -23,10 +24,10 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: Record<string, RegisteredTool> = {};
 	return {
-		tool: jest.fn(
-			(name: string, description: string, schema: any, handler: any) => {
+		registerTool: jest.fn(
+			asRegisterTool((name: string, description: string, schema: any, handler: any) => {
 				tools[name] = { name, description, schema, handler };
-			}
+			})
 		),
 		_tools: tools,
 		_getTool(name: string): RegisteredTool {
@@ -119,8 +120,8 @@ describe("FigJam Tools", () => {
 	// ========================================================================
 
 	it("registers all 10 FigJam tools", () => {
-		expect(server.tool).toHaveBeenCalledTimes(10);
-		const names = server.tool.mock.calls.map((c: any[]) => c[0]);
+		expect(server.registerTool).toHaveBeenCalledTimes(10);
+		const names = server.registerTool.mock.calls.map((c: any[]) => c[0]);
 		expect(names).toContain("figjam_create_sticky");
 		expect(names).toContain("figjam_create_stickies");
 		expect(names).toContain("figjam_create_connector");

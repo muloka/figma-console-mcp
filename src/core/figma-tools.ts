@@ -825,43 +825,45 @@ export function registerFigmaAPITools(
 	// NOTE: For specific use cases, consider using specialized tools:
 	// - figma_get_component_for_development: For UI component implementation
 	// - figma_get_file_for_plugin: For plugin development
-	server.tool(
+	server.registerTool(
 		"figma_get_file_data",
-		"Get full file structure and document tree. WARNING: Can consume large amounts of tokens. NOT recommended for component descriptions (use figma_get_component instead). Best for understanding file structure or finding component nodeIds. Start with verbosity='summary' and depth=1 for initial exploration.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe(
-					"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
-				),
-			depth: z
-				.number()
-				.min(0)
-				.max(3)
-				.optional()
-				.default(1)
-				.describe(
-					"How many levels of children to include (default: 1, max: 3). Start with 1 to prevent context exhaustion. Use 0 for full tree only when absolutely necessary."
-				),
-			verbosity: z
-				.enum(["summary", "standard", "full"])
-				.optional()
-				.default("summary")
-				.describe(
-					"Controls payload size: 'summary' (IDs/names/types only, ~90% smaller - RECOMMENDED), 'standard' (essential properties, ~50% smaller), 'full' (everything). Default: summary for token efficiency."
-				),
-			nodeIds: z
-				.array(z.string())
-				.optional()
-				.describe("Specific node IDs to retrieve (optional)"),
-			enrich: z
-				.boolean()
-				.optional()
-				.describe(
-					"Set to true when user asks for: file statistics, health metrics, design system audit, or quality analysis. Adds statistics, health scores, and audit summaries. Default: false"
-				),
+			description: "Get full file structure and document tree. WARNING: Can consume large amounts of tokens. NOT recommended for component descriptions (use figma_get_component instead). Best for understanding file structure or finding component nodeIds. Start with verbosity='summary' and depth=1 for initial exploration.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe(
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+					),
+				depth: z
+					.number()
+					.min(0)
+					.max(3)
+					.optional()
+					.default(1)
+					.describe(
+						"How many levels of children to include (default: 1, max: 3). Start with 1 to prevent context exhaustion. Use 0 for full tree only when absolutely necessary."
+					),
+				verbosity: z
+					.enum(["summary", "standard", "full"])
+					.optional()
+					.default("summary")
+					.describe(
+						"Controls payload size: 'summary' (IDs/names/types only, ~90% smaller - RECOMMENDED), 'standard' (essential properties, ~50% smaller), 'full' (everything). Default: summary for token efficiency."
+					),
+				nodeIds: z
+					.array(z.string())
+					.optional()
+					.describe("Specific node IDs to retrieve (optional)"),
+				enrich: z
+					.boolean()
+					.optional()
+					.describe(
+						"Set to true when user asks for: file statistics, health metrics, design system audit, or quality analysis. Adds statistics, health scores, and audit summaries. Default: false"
+					),
+			}),
 		},
 		async ({ fileUrl, depth, nodeIds, enrich, verbosity }) => {
 			try {
@@ -1062,123 +1064,125 @@ export function registerFigmaAPITools(
 	 * removed in the Phase 3 cleanup. Setting parseFromConsole=true now
 	 * throws an identified error pointing the caller at the bridge.
 	 */
-	server.tool(
+	server.registerTool(
 		"figma_get_variables",
-		"Extract design tokens and variables from a Figma file with code export support (CSS, Tailwind, TypeScript, Sass). Use when user asks for: design system tokens, variables, color/spacing values, theme data, or code exports. Handles multi-mode variables (Light/Dark themes). NOT for component metadata (use figma_get_component). Returns a compact summary by default — pass format='full' for the complete dataset or format='filtered' with collection/namePattern/mode filters for specific variables. Supports verbosity control to prevent token exhaustion. Resolution order: Desktop Bridge plugin (works on any plan) → Variables REST API (Enterprise only) → Styles API as a partial fallback. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe(
-					"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
-				),
-			includePublished: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe("Include published variables from libraries"),
-			verbosity: z
-				.enum(["inventory", "summary", "standard", "full"])
-				.optional()
-				.default("standard")
-				.describe(
-					"Controls payload size: 'inventory' (names/IDs only, ~95% smaller, use with filtered), 'summary' (names/values only, ~80% smaller), 'standard' (essential properties, ~45% smaller), 'full' (everything). Default: standard"
-				),
-			enrich: z
-				.boolean()
-				.optional()
-				.describe(
-					"Set to true when user asks for: CSS/Sass/Tailwind exports, code examples, design tokens, usage information, dependencies, or any export format. Adds resolved values, dependency graphs, and usage analysis. Default: false"
-				),
-			include_usage: z
-				.boolean()
-				.optional()
-				.describe("Include usage in styles and components (requires enrich=true)"),
-			include_dependencies: z
-				.boolean()
-				.optional()
-				.describe("Include variable dependency graph (requires enrich=true)"),
-			include_exports: z
-				.boolean()
-				.optional()
-				.describe("Include export format examples (requires enrich=true)"),
-				export_formats: z
-				.array(z.enum(["css", "sass", "tailwind", "typescript", "json"]))
-				.optional()
-				.describe("Which code formats to generate examples for. Use when user mentions specific formats like 'CSS', 'Tailwind', 'SCSS', 'TypeScript', etc. Automatically enables enrichment."),
-			format: z
-				.enum(["summary", "filtered", "full"])
-				.optional()
-				.describe(
-					"Response format: 'summary' (~2K tokens with overview and names only), 'filtered' (apply collection/name/mode filters), 'full' (complete dataset from cache or fetch). " +
-					"Default: summary (token-efficient). When format is omitted, filter params (collection/namePattern/mode) auto-select 'filtered', and enrichment/export/resolveAliases/returnAsLinks params auto-select 'full'. " +
-					"Full format returns all data but may be auto-summarized if >25K tokens."
-				),
-			collection: z
-				.string()
-				.optional()
-				.describe("Filter variables by collection name or ID. Case-insensitive substring match. Only applies when format='filtered'. Example: 'Primitives' or 'VariableCollectionId:123'"),
-			namePattern: z
-				.string()
-				.optional()
-				.describe("Filter variables by name using regex pattern or substring. Case-insensitive. Only applies when format='filtered'. Example: 'color/brand' or '^typography'"),
-			mode: z
-				.string()
-				.optional()
-				.describe("Filter variables by mode name or ID. Only returns variables that have values for this mode. Only applies when format='filtered'. Example: 'Light' or 'Dark'"),
-			returnAsLinks: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Return variables as resource_link references instead of full data. Drastically reduces payload size (100+ variables = ~20KB vs >1MB). Recommended for large variable sets — combine with format='filtered' + namePattern/collection/mode to fetch only the variables you need. Default: false"),
-			refreshCache: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Force refresh cache by fetching fresh data from Figma. Use when data may have changed since last fetch. Default: false (use cached data if available and fresh)"),
-			useConsoleFallback: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe(
-					"DEPRECATED — has no effect. The console-snippet workflow was removed in the Phase 3 CDP cleanup; the Desktop Bridge plugin now handles all non-REST variable extraction automatically. Kept for parameter compatibility only — safe to ignore."
-				),
-			parseFromConsole: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe(
-					"DEPRECATED — setting this to true now raises an explicit error. The Puppeteer-based console parser no longer exists. Open the Figma Console MCP Desktop Bridge plugin in Figma Desktop and call figma_get_variables() without parseFromConsole; the plugin returns full variable data through the WebSocket bridge."
-				),
-			// NOTE: deliberately no .default() on either param. Every consumer below
-			// applies its own fallback (?? 1 / ?? 50), and leaving these undefined is
-			// what lets format='full' tell "caller asked for page 2" apart from
-			// "caller passed nothing" — without that distinction, honoring them would
-			// silently truncate every full response to 50 variables.
-			page: z
-				.number()
-				.int()
-				.min(1)
-				.optional()
-				.describe("Page number for paginated results (1-based). Use when the response is too large to handle in one call. Applies to format='filtered' and format='full'. Default: 1. IMPORTANT: a page number beyond the last page is CLAMPED to the last page, not rejected — it returns that page's data again with currentPage set to the real last page. Drive iteration off pagination.hasNextPage; a loop that just increments page will repeat the final page forever."),
-			pageSize: z
-				.number()
-				.int()
-				.min(1)
-				.max(100)
-				.optional()
-				.describe("Number of variables per page. Hard limit 100 — higher values are rejected with a validation error, not clamped. Default: 50. Applies to format='filtered' and format='full'. For format='full', pagination is applied only when page or pageSize is explicitly passed; otherwise the complete dataset is returned. SOFT LIMIT: a page that exceeds ~25K estimated tokens is auto-summarized, so the page is discarded rather than returned — measured on a 689-variable file, pageSize=100 reached ~16K tokens at standard verbosity and ~20K with verbosity='full' plus resolveAliases. 100 is safe at roughly 200 tokens/variable; prefer 50 when resolving aliases on a mode-heavy file."),
-			resolveAliases: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe(
-					"Automatically resolve variable aliases to their final values (hex colors, numbers, etc.). " +
-					"When true, each variable will include a 'resolvedValuesByMode' field with the actual values " +
-					"instead of just alias references. Useful for getting color hex values without manual resolution. " +
-					"Default: false."
-				),
+			description: "Extract design tokens and variables from a Figma file with code export support (CSS, Tailwind, TypeScript, Sass). Use when user asks for: design system tokens, variables, color/spacing values, theme data, or code exports. Handles multi-mode variables (Light/Dark themes). NOT for component metadata (use figma_get_component). Returns a compact summary by default — pass format='full' for the complete dataset or format='filtered' with collection/namePattern/mode filters for specific variables. Supports verbosity control to prevent token exhaustion. Resolution order: Desktop Bridge plugin (works on any plan) → Variables REST API (Enterprise only) → Styles API as a partial fallback. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe(
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+					),
+				includePublished: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe("Include published variables from libraries"),
+				verbosity: z
+					.enum(["inventory", "summary", "standard", "full"])
+					.optional()
+					.default("standard")
+					.describe(
+						"Controls payload size: 'inventory' (names/IDs only, ~95% smaller, use with filtered), 'summary' (names/values only, ~80% smaller), 'standard' (essential properties, ~45% smaller), 'full' (everything). Default: standard"
+					),
+				enrich: z
+					.boolean()
+					.optional()
+					.describe(
+						"Set to true when user asks for: CSS/Sass/Tailwind exports, code examples, design tokens, usage information, dependencies, or any export format. Adds resolved values, dependency graphs, and usage analysis. Default: false"
+					),
+				include_usage: z
+					.boolean()
+					.optional()
+					.describe("Include usage in styles and components (requires enrich=true)"),
+				include_dependencies: z
+					.boolean()
+					.optional()
+					.describe("Include variable dependency graph (requires enrich=true)"),
+				include_exports: z
+					.boolean()
+					.optional()
+					.describe("Include export format examples (requires enrich=true)"),
+					export_formats: z
+					.array(z.enum(["css", "sass", "tailwind", "typescript", "json"]))
+					.optional()
+					.describe("Which code formats to generate examples for. Use when user mentions specific formats like 'CSS', 'Tailwind', 'SCSS', 'TypeScript', etc. Automatically enables enrichment."),
+				format: z
+					.enum(["summary", "filtered", "full"])
+					.optional()
+					.describe(
+						"Response format: 'summary' (~2K tokens with overview and names only), 'filtered' (apply collection/name/mode filters), 'full' (complete dataset from cache or fetch). " +
+						"Default: summary (token-efficient). When format is omitted, filter params (collection/namePattern/mode) auto-select 'filtered', and enrichment/export/resolveAliases/returnAsLinks params auto-select 'full'. " +
+						"Full format returns all data but may be auto-summarized if >25K tokens."
+					),
+				collection: z
+					.string()
+					.optional()
+					.describe("Filter variables by collection name or ID. Case-insensitive substring match. Only applies when format='filtered'. Example: 'Primitives' or 'VariableCollectionId:123'"),
+				namePattern: z
+					.string()
+					.optional()
+					.describe("Filter variables by name using regex pattern or substring. Case-insensitive. Only applies when format='filtered'. Example: 'color/brand' or '^typography'"),
+				mode: z
+					.string()
+					.optional()
+					.describe("Filter variables by mode name or ID. Only returns variables that have values for this mode. Only applies when format='filtered'. Example: 'Light' or 'Dark'"),
+				returnAsLinks: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Return variables as resource_link references instead of full data. Drastically reduces payload size (100+ variables = ~20KB vs >1MB). Recommended for large variable sets — combine with format='filtered' + namePattern/collection/mode to fetch only the variables you need. Default: false"),
+				refreshCache: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Force refresh cache by fetching fresh data from Figma. Use when data may have changed since last fetch. Default: false (use cached data if available and fresh)"),
+				useConsoleFallback: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe(
+						"DEPRECATED — has no effect. The console-snippet workflow was removed in the Phase 3 CDP cleanup; the Desktop Bridge plugin now handles all non-REST variable extraction automatically. Kept for parameter compatibility only — safe to ignore."
+					),
+				parseFromConsole: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe(
+						"DEPRECATED — setting this to true now raises an explicit error. The Puppeteer-based console parser no longer exists. Open the Figma Console MCP Desktop Bridge plugin in Figma Desktop and call figma_get_variables() without parseFromConsole; the plugin returns full variable data through the WebSocket bridge."
+					),
+				// NOTE: deliberately no .default() on either param. Every consumer below
+				// applies its own fallback (?? 1 / ?? 50), and leaving these undefined is
+				// what lets format='full' tell "caller asked for page 2" apart from
+				// "caller passed nothing" — without that distinction, honoring them would
+				// silently truncate every full response to 50 variables.
+				page: z
+					.number()
+					.int()
+					.min(1)
+					.optional()
+					.describe("Page number for paginated results (1-based). Use when the response is too large to handle in one call. Applies to format='filtered' and format='full'. Default: 1. IMPORTANT: a page number beyond the last page is CLAMPED to the last page, not rejected — it returns that page's data again with currentPage set to the real last page. Drive iteration off pagination.hasNextPage; a loop that just increments page will repeat the final page forever."),
+				pageSize: z
+					.number()
+					.int()
+					.min(1)
+					.max(100)
+					.optional()
+					.describe("Number of variables per page. Hard limit 100 — higher values are rejected with a validation error, not clamped. Default: 50. Applies to format='filtered' and format='full'. For format='full', pagination is applied only when page or pageSize is explicitly passed; otherwise the complete dataset is returned. SOFT LIMIT: a page that exceeds ~25K estimated tokens is auto-summarized, so the page is discarded rather than returned — measured on a 689-variable file, pageSize=100 reached ~16K tokens at standard verbosity and ~20K with verbosity='full' plus resolveAliases. 100 is safe at roughly 200 tokens/variable; prefer 50 when resolving aliases on a mode-heavy file."),
+				resolveAliases: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe(
+						"Automatically resolve variable aliases to their final values (hex colors, numbers, etc.). " +
+						"When true, each variable will include a 'resolvedValuesByMode' field with the actual values " +
+						"instead of just alias references. Useful for getting color hex values without manual resolution. " +
+						"Default: false."
+					),
+			}),
 		},
 		async ({
 			fileUrl,
@@ -2556,33 +2560,35 @@ export function registerFigmaAPITools(
 	const componentDescription = isRemoteMode
 		? "Get a SINGLE component's metadata or reconstruction specification. Two export formats: (1) 'metadata' (default) - comprehensive documentation with properties, variants, and design tokens for style guides and references, (2) 'reconstruction' - node tree specification compatible with Figma Component Reconstructor plugin for programmatic component creation. TIP: To get ALL components with visual specs in one call, prefer figma_get_design_system_kit instead."
 		: "Get a SINGLE component's metadata or reconstruction specification. Two export formats: (1) 'metadata' (default) - comprehensive documentation with properties, variants, and design tokens for style guides and references, (2) 'reconstruction' - node tree specification compatible with Figma Component Reconstructor plugin for programmatic component creation. IMPORTANT: For local/unpublished components with metadata format, ensure the Figma Desktop Bridge plugin is running (Right-click in Figma → Plugins → Development → Figma Desktop Bridge) to get complete description data. TIP: To get ALL components with visual specs in one call, prefer figma_get_design_system_kit instead.";
-	server.tool(
+	server.registerTool(
 		"figma_get_component",
-		componentDescription,
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe(
-					"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
-				),
-			nodeId: z
-				.string()
-				.describe("Component node ID (e.g., '123:456')"),
-			format: z
-				.enum(["metadata", "reconstruction"])
-				.optional()
-				.default("metadata")
-				.describe(
-					"Export format: 'metadata' (default) for comprehensive documentation, 'reconstruction' for node tree specification compatible with Figma Component Reconstructor plugin"
-				),
-			enrich: z
-				.boolean()
-				.optional()
-				.describe(
-					"Set to true when user asks for: design token coverage, hardcoded value analysis, or component quality metrics. Adds token coverage analysis and hardcoded value detection. Default: false. Only applicable for metadata format."
-				),
+			description: componentDescription,
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe(
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+					),
+				nodeId: z
+					.string()
+					.describe("Component node ID (e.g., '123:456')"),
+				format: z
+					.enum(["metadata", "reconstruction"])
+					.optional()
+					.default("metadata")
+					.describe(
+						"Export format: 'metadata' (default) for comprehensive documentation, 'reconstruction' for node tree specification compatible with Figma Component Reconstructor plugin"
+					),
+				enrich: z
+					.boolean()
+					.optional()
+					.describe(
+						"Set to true when user asks for: design token coverage, hardcoded value analysis, or component quality metrics. Adds token coverage analysis and hardcoded value detection. Default: false. Only applicable for metadata format."
+					),
+			}),
 		},
 		async ({ fileUrl, nodeId, format = "metadata", enrich }) => {
 			try {
@@ -2855,44 +2861,46 @@ export function registerFigmaAPITools(
 	);
 
 	// Tool 11: Get Styles
-	server.tool(
+	server.registerTool(
 		"figma_get_styles",
-		"Get all styles (color, text, effects, grids) from a Figma file with optional code exports. Use when user asks for: text styles, color palette, design system styles, typography, or style documentation. Returns organized style definitions with resolved values. NOT for design tokens/variables (use figma_get_variables). Set enrich=true for CSS/Tailwind/Sass code examples. Supports verbosity control to manage payload size. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe(
-					"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
-				),
-			verbosity: z
-				.enum(["summary", "standard", "full"])
-				.optional()
-				.default("standard")
-				.describe(
-					"Controls payload size: 'summary' (names/types only, ~85% smaller), 'standard' (essential properties, ~40% smaller), 'full' (everything). Default: standard"
-				),
-			enrich: z
-				.boolean()
-				.optional()
-				.describe(
-					"Set to true when user asks for: CSS/Sass/Tailwind code, export formats, usage information, code examples, or design system exports. Adds resolved values, usage analysis, and export format examples. Default: false for backward compatibility"
-				),
-			include_usage: z
-				.boolean()
-				.optional()
-				.describe("Include component usage information (requires enrich=true)"),
-			include_exports: z
-				.boolean()
-				.optional()
-				.describe("Include export format examples (requires enrich=true)"),
-			export_formats: z
-				.array(z.enum(["css", "sass", "tailwind", "typescript", "json"]))
-				.optional()
-				.describe(
-					"Which code formats to generate examples for. Use when user mentions specific formats like 'CSS', 'Tailwind', 'SCSS', 'TypeScript', etc. Automatically enables enrichment. Default: all formats"
-				),
+			description: "Get all styles (color, text, effects, grids) from a Figma file with optional code exports. Use when user asks for: text styles, color palette, design system styles, typography, or style documentation. Returns organized style definitions with resolved values. NOT for design tokens/variables (use figma_get_variables). Set enrich=true for CSS/Tailwind/Sass code examples. Supports verbosity control to manage payload size. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe(
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+					),
+				verbosity: z
+					.enum(["summary", "standard", "full"])
+					.optional()
+					.default("standard")
+					.describe(
+						"Controls payload size: 'summary' (names/types only, ~85% smaller), 'standard' (essential properties, ~40% smaller), 'full' (everything). Default: standard"
+					),
+				enrich: z
+					.boolean()
+					.optional()
+					.describe(
+						"Set to true when user asks for: CSS/Sass/Tailwind code, export formats, usage information, code examples, or design system exports. Adds resolved values, usage analysis, and export format examples. Default: false for backward compatibility"
+					),
+				include_usage: z
+					.boolean()
+					.optional()
+					.describe("Include component usage information (requires enrich=true)"),
+				include_exports: z
+					.boolean()
+					.optional()
+					.describe("Include export format examples (requires enrich=true)"),
+				export_formats: z
+					.array(z.enum(["css", "sass", "tailwind", "typescript", "json"]))
+					.optional()
+					.describe(
+						"Which code formats to generate examples for. Use when user mentions specific formats like 'CSS', 'Tailwind', 'SCSS', 'TypeScript', etc. Automatically enables enrichment. Default: all formats"
+					),
+			}),
 		},
 		async ({ fileUrl, verbosity, enrich, include_usage, include_exports, export_formats }) => {
 			try {
@@ -3040,32 +3048,34 @@ export function registerFigmaAPITools(
 	);
 
 	// Tool 12: Get Component Image (Visual Reference)
-	server.tool(
+	server.registerTool(
 		"figma_get_component_image",
-		"Render a specific component or node as an image (PNG, JPG, SVG, PDF). Returns image URL valid for 30 days. Use when user asks for: component screenshot, visual preview, rendered output, or 'show me'. NOT for component metadata/properties (use figma_get_component). NOT for getting code/layout data (use figma_get_component_for_development). Best for: visual references, design review, documentation.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe(
-					"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
-				),
-			nodeId: z
-				.string()
-				.describe("Component node ID to render as image (e.g., '695:313')"),
-			scale: z
-				.number()
-				.min(0.01)
-				.max(4)
-				.optional()
-				.default(2)
-				.describe("Image scale factor (0.01-4, default: 2 for high quality)"),
-			format: z
-				.enum(["png", "jpg", "svg", "pdf"])
-				.optional()
-				.default("png")
-				.describe("Image format (default: png)"),
+			description: "Render a specific component or node as an image (PNG, JPG, SVG, PDF). Returns image URL valid for 30 days. Use when user asks for: component screenshot, visual preview, rendered output, or 'show me'. NOT for component metadata/properties (use figma_get_component). NOT for getting code/layout data (use figma_get_component_for_development). Best for: visual references, design review, documentation.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe(
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+					),
+				nodeId: z
+					.string()
+					.describe("Component node ID to render as image (e.g., '695:313')"),
+				scale: z
+					.number()
+					.min(0.01)
+					.max(4)
+					.optional()
+					.default(2)
+					.describe("Image scale factor (0.01-4, default: 2 for high quality)"),
+				format: z
+					.enum(["png", "jpg", "svg", "pdf"])
+					.optional()
+					.default("png")
+					.describe("Image format (default: png)"),
+			}),
 		},
 		async ({ fileUrl, nodeId, scale, format }) => {
 			try {
@@ -3193,29 +3203,31 @@ export function registerFigmaAPITools(
 	);
 
 	// Tool 13: Get Component for Development (UI Implementation)
-	server.tool(
+	server.registerTool(
 		"figma_get_component_for_development",
-		"Get component data optimized for high-fidelity UI implementation. Returns a deep component tree (depth 4) with design tokens (boundVariables), interaction states (reactions), sizing constraints (min/max/layoutSizing), text behavior (autoResize, truncation), Figma slots (named freeform-content regions on a component, with the components each accepts and any min/max limit violations), and design annotations. Automatically includes 2x rendered image. Use when user asks to: 'build this component', 'implement this in React/Vue', 'generate code for', or needs both visual reference and technical specs for production-quality, accessible, token-aware code. For just metadata/descriptions, use figma_get_component. For just image, use figma_get_component_image. For full annotation details, use figma_get_annotations. To resolve variable IDs to names/values, use figma_get_variables.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe(
-					"Figma file URL (e.g., https://figma.com/design/abc123). REQUIRED unless figma_navigate was already called."
-				),
-			nodeId: z
-				.string()
-				.describe("Component node ID to get data for (e.g., '695:313')"),
-			includeImage: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe("Include rendered image for visual reference (default: true)"),
-			codebasePath: z
-				.string()
-				.optional()
-				.describe("Path to target codebase components directory (e.g., '/Users/me/project/src/components'). When provided, scans for existing components and includes a registry in the response to prevent recreating components that already exist. Strongly recommended for design-to-code workflows."),
+			description: "Get component data optimized for high-fidelity UI implementation. Returns a deep component tree (depth 4) with design tokens (boundVariables), interaction states (reactions), sizing constraints (min/max/layoutSizing), text behavior (autoResize, truncation), Figma slots (named freeform-content regions on a component, with the components each accepts and any min/max limit violations), and design annotations. Automatically includes 2x rendered image. Use when user asks to: 'build this component', 'implement this in React/Vue', 'generate code for', or needs both visual reference and technical specs for production-quality, accessible, token-aware code. For just metadata/descriptions, use figma_get_component. For just image, use figma_get_component_image. For full annotation details, use figma_get_annotations. To resolve variable IDs to names/values, use figma_get_variables.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe(
+						"Figma file URL (e.g., https://figma.com/design/abc123). REQUIRED unless figma_navigate was already called."
+					),
+				nodeId: z
+					.string()
+					.describe("Component node ID to get data for (e.g., '695:313')"),
+				includeImage: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe("Include rendered image for visual reference (default: true)"),
+				codebasePath: z
+					.string()
+					.optional()
+					.describe("Path to target codebase components directory (e.g., '/Users/me/project/src/components'). When provided, scans for existing components and includes a registry in the response to prevent recreating components that already exist. Strongly recommended for design-to-code workflows."),
+			}),
 		},
 		async ({ fileUrl, nodeId, includeImage, codebasePath }) => {
 			try {
@@ -3610,30 +3622,32 @@ export function registerFigmaAPITools(
 	);
 
 	// Tool 14: Get File for Plugin Development
-	server.tool(
+	server.registerTool(
 		"figma_get_file_for_plugin",
-		"Get file data optimized for plugin development with filtered properties (IDs, structure, plugin data, component relationships). Excludes visual properties (fills, strokes, effects) to reduce payload. Use when user asks for: plugin development, file structure for manipulation, node IDs for plugin API. NOT for component descriptions (use figma_get_component). NOT for visual/styling data (use figma_get_component_for_development). Supports deeper tree traversal (max depth=5) than figma_get_file_data.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe(
-					"Figma file URL (e.g., https://figma.com/design/abc123). REQUIRED unless figma_navigate was already called."
-				),
-			depth: z
-				.number()
-				.min(0)
-				.max(5)
-				.optional()
-				.default(2)
-				.describe(
-					"How many levels of children to include (default: 2, max: 5). Higher depths are safe here due to filtering."
-				),
-			nodeIds: z
-				.array(z.string())
-				.optional()
-				.describe("Specific node IDs to retrieve (optional)"),
+			description: "Get file data optimized for plugin development with filtered properties (IDs, structure, plugin data, component relationships). Excludes visual properties (fills, strokes, effects) to reduce payload. Use when user asks for: plugin development, file structure for manipulation, node IDs for plugin API. NOT for component descriptions (use figma_get_component). NOT for visual/styling data (use figma_get_component_for_development). Supports deeper tree traversal (max depth=5) than figma_get_file_data.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe(
+						"Figma file URL (e.g., https://figma.com/design/abc123). REQUIRED unless figma_navigate was already called."
+					),
+				depth: z
+					.number()
+					.min(0)
+					.max(5)
+					.optional()
+					.default(2)
+					.describe(
+						"How many levels of children to include (default: 2, max: 5). Higher depths are safe here due to filtering."
+					),
+				nodeIds: z
+					.array(z.string())
+					.optional()
+					.describe("Specific node IDs to retrieve (optional)"),
+			}),
 		},
 		async ({ fileUrl, depth, nodeIds }) => {
 			try {
@@ -3813,28 +3827,30 @@ export function registerFigmaAPITools(
 	// Tool 15: Capture Screenshot via Plugin (Desktop Bridge)
 	// This uses exportAsync() which reads the current plugin runtime state, not the cloud state
 	// Solves race condition where REST API screenshots show stale data after changes
-	server.tool(
+	server.registerTool(
 		"figma_capture_screenshot",
-		"Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Requires Desktop Bridge connection (Figma Desktop with plugin running).",
 		{
-			nodeId: z
-				.string()
-				.optional()
-				.describe(
-					"ID of the node to capture (e.g., '1:234'). If not provided, captures the current page."
-				),
-			format: z
-				.enum(["PNG", "JPG", "SVG"])
-				.optional()
-				.default("PNG")
-				.describe("Image format (default: PNG). Use JPG for photographic or gradient-heavy content."),
-			scale: z
-				.number()
-				.min(0.5)
-				.max(4)
-				.optional()
-				.default(1)
-				.describe("Scale factor (default: 1). The plugin automatically caps the effective scale so the exported image does not exceed 1568px on its longest side (the AI vision processing ceiling)."),
+			description: "Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Requires Desktop Bridge connection (Figma Desktop with plugin running).",
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.optional()
+					.describe(
+						"ID of the node to capture (e.g., '1:234'). If not provided, captures the current page."
+					),
+				format: z
+					.enum(["PNG", "JPG", "SVG"])
+					.optional()
+					.default("PNG")
+					.describe("Image format (default: PNG). Use JPG for photographic or gradient-heavy content."),
+				scale: z
+					.number()
+					.min(0.5)
+					.max(4)
+					.optional()
+					.default(1)
+					.describe("Scale factor (default: 1). The plugin automatically caps the effective scale so the exported image does not exceed 1568px on its longest side (the AI vision processing ceiling)."),
+			}),
 		},
 		async ({ nodeId, format, scale }) => {
 			try {
@@ -3919,22 +3935,24 @@ export function registerFigmaAPITools(
 	// Tool 16: Set Instance Properties (Desktop Bridge)
 	// Updates component properties on an instance using setProperties()
 	// This is the correct way to update TEXT/BOOLEAN/VARIANT properties on component instances
-	server.tool(
+	server.registerTool(
 		"figma_set_instance_properties",
-		"Update component properties on a component instance. IMPORTANT: Use this tool instead of trying to edit text nodes directly when working with component instances. Components often expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content. SLOT properties CANNOT be set here — use figma_append_to_slot to populate slot content. Direct text node editing may fail silently if the component uses properties. This tool handles the #nodeId suffix pattern automatically. Requires Desktop Bridge connection.",
 		{
-			nodeId: z
-				.string()
-				.describe(
-					"ID of the INSTANCE node to update (e.g., '1:234'). Must be a component instance, not a regular frame."
-				),
-			properties: z
-				.record(z.string(), z.union([z.string(), z.boolean()]))
-				.describe(
-					"Properties to set. Keys are property names (e.g., 'Label', 'Show Icon', 'Size'). " +
-					"Values are strings for TEXT/VARIANT properties, booleans for BOOLEAN properties. " +
-					"The tool automatically handles the #nodeId suffix for TEXT/BOOLEAN/INSTANCE_SWAP properties."
-				),
+			description: "Update component properties on a component instance. IMPORTANT: Use this tool instead of trying to edit text nodes directly when working with component instances. Components often expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content. SLOT properties CANNOT be set here — use figma_append_to_slot to populate slot content. Direct text node editing may fail silently if the component uses properties. This tool handles the #nodeId suffix pattern automatically. Requires Desktop Bridge connection.",
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.describe(
+						"ID of the INSTANCE node to update (e.g., '1:234'). Must be a component instance, not a regular frame."
+					),
+				properties: z
+					.record(z.string(), z.union([z.string(), z.boolean()]))
+					.describe(
+						"Properties to set. Keys are property names (e.g., 'Label', 'Show Icon', 'Size'). " +
+						"Values are strings for TEXT/VARIANT properties, booleans for BOOLEAN properties. " +
+						"The tool automatically handles the #nodeId suffix for TEXT/BOOLEAN/INSTANCE_SWAP properties."
+					),
+			}),
 		},
 		async ({ nodeId, properties }) => {
 			try {

@@ -2,8 +2,8 @@
  * zod 4 converts every z.record(z.string(), …) to JSON Schema with
  * `propertyNames: {type:"string"}`. The keyword says nothing (JSON object keys
  * are always strings) and Gemini rejects it with a 400, so tools/list must not
- * carry it. wrapServerForIdentity quiets it on every tool registered through
- * the wrapped server; records whose keys actually constrain keep it.
+ * carry it. withToolIdentity quiets it on every tool registered through the
+ * wrapped server class; records whose keys actually constrain keep it.
  *
  * Drives a real McpServer and Client over an in-memory transport, so the
  * assertions are on the JSON Schema a client actually receives.
@@ -13,15 +13,14 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { quietStringRecordKeys, wrapServerForIdentity } from "../src/core/identity";
+import { quietStringRecordKeys, withToolIdentity } from "../src/core/identity";
 
 type JsonSchema = Record<string, any>;
 
 async function listInputSchemas(
 	register: (server: McpServer) => void,
 ): Promise<Record<string, JsonSchema>> {
-	const server = new McpServer({ name: "t", version: "0" });
-	wrapServerForIdentity(server);
+	const server = new (withToolIdentity(McpServer))({ name: "t", version: "0" });
 	register(server);
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	await server.connect(serverTransport);
@@ -38,13 +37,15 @@ async function listInputSchemas(
 
 const ok = async () => ({ content: [{ type: "text" as const, text: "ok" }] });
 
-describe("wrapServerForIdentity quiets string record keys", () => {
+describe("withToolIdentity quiets string record keys", () => {
 	it("serves a bare string-keyed record without propertyNames, keeping its value schema", async () => {
 		const schemas = await listInputSchemas((server) => {
-			server.tool(
+			server.registerTool(
 				"record_tool",
-				"test",
-				{ overrides: z.record(z.string(), z.union([z.string(), z.number()])).optional() },
+				{
+					description: "test",
+					inputSchema: z.object({ overrides: z.record(z.string(), z.union([z.string(), z.number()])).optional() }),
+				},
 				ok,
 			);
 		});
@@ -54,16 +55,16 @@ describe("wrapServerForIdentity quiets string record keys", () => {
 		expect(JSON.stringify(schemas)).not.toContain("propertyNames");
 	});
 
-	it("quiets records nested inside arrays and objects of the raw shape", async () => {
+	it("quiets records nested inside arrays and objects of the input schema", async () => {
 		const schemas = await listInputSchemas((server) => {
-			server.tool(
+			server.registerTool(
 				"nested_tool",
-				"test",
 				{
-					rows: z.array(
-						z.object({ values: z.record(z.string(), z.string()) }),
-					),
-					maps: z.array(z.record(z.string(), z.string())).optional(),
+					description: "test",
+					inputSchema: z.object({
+						rows: z.array(z.object({ values: z.record(z.string(), z.string()) })),
+						maps: z.array(z.record(z.string(), z.string())).optional(),
+					}),
 				},
 				ok,
 			);
@@ -73,10 +74,9 @@ describe("wrapServerForIdentity quiets string record keys", () => {
 
 	it("keeps propertyNames on a record whose keys constrain (enum keys)", async () => {
 		const schemas = await listInputSchemas((server) => {
-			server.tool(
+			server.registerTool(
 				"enum_keyed_tool",
-				"test",
-				{ byMode: z.record(z.enum(["light", "dark"]), z.string()) },
+				{ description: "test", inputSchema: z.object({ byMode: z.record(z.enum(["light", "dark"]), z.string()) }) },
 				ok,
 			);
 		});
@@ -87,10 +87,9 @@ describe("wrapServerForIdentity quiets string record keys", () => {
 
 	it("keeps propertyNames on a record whose string keys carry a pattern", async () => {
 		const schemas = await listInputSchemas((server) => {
-			server.tool(
+			server.registerTool(
 				"pattern_keyed_tool",
-				"test",
-				{ ids: z.record(z.string().regex(/^VariableID:/), z.string()) },
+				{ description: "test", inputSchema: z.object({ ids: z.record(z.string().regex(/^VariableID:/), z.string()) }) },
 				ok,
 			);
 		});

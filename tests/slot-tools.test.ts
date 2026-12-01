@@ -4,6 +4,7 @@
  * Unit tests for Figma Slots MCP tools.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerSlotTools } from "../src/core/slot-tools";
 
 interface RegisteredTool {
@@ -16,10 +17,10 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: Record<string, RegisteredTool> = {};
 	return {
-		tool: jest.fn(
-			(name: string, description: string, schema: Record<string, unknown>, handler: RegisteredTool["handler"]) => {
+		registerTool: jest.fn(
+			asRegisterTool((name: string, description: string, schema: Record<string, unknown>, handler: RegisteredTool["handler"]) => {
 				tools[name] = { name, description, schema, handler };
-			},
+			}),
 		),
 		_tools: tools,
 		_getTool(name: string): RegisteredTool {

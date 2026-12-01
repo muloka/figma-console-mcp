@@ -116,18 +116,21 @@ describe('guardLocalHttpRequest', () => {
   });
 
   describe('local HTTP server identity wrapping', () => {
-    it('wraps reqServer for identity BEFORE registering tools in src/local.ts', () => {
+    it('builds each per-request HTTP server from the identity-wrapped class in src/local.ts', () => {
       const src = readFileSync(join(__dirname, '..', 'src', 'local.ts'), 'utf-8');
+      // Identity comes with the class (withToolIdentity), so a server built from
+      // it cannot register a tool before being wrapped.
+      expect(src).toMatch(/const IdentifiedMcpServer = withToolIdentity\(McpServer\);/);
       const start = src.indexOf('private async startHttpServer()');
       const end = src.indexOf('async start(): Promise<void>', start);
       expect(start).toBeGreaterThan(-1);
       expect(end).toBeGreaterThan(start);
       const body = src.slice(start, end);
-      const wrapIdx = body.indexOf('wrapServerForIdentity(reqServer)');
+      const ctorIdx = body.indexOf('const reqServer = new IdentifiedMcpServer(');
       const regIdx = body.indexOf('this.registerTools(reqServer)');
-      expect(wrapIdx).toBeGreaterThan(-1);
-      expect(regIdx).toBeGreaterThan(-1);
-      expect(wrapIdx).toBeLessThan(regIdx);
+      expect(ctorIdx).toBeGreaterThan(-1);
+      expect(regIdx).toBeGreaterThan(ctorIdx);
+      expect(body).not.toMatch(/new McpServer\(/);
     });
   });
 });

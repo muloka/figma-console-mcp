@@ -2682,27 +2682,29 @@ export function registerDesignCodeTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_check_design_parity
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_check_design_parity",
-		"Compare a Figma component's design specs against code-side data to find discrepancies. Returns a parity score, categorized discrepancies, and actionable fix items for both design-side (Figma tool calls) and code-side (file edits). Read the component source code first, then pass the data in codeSpec.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			nodeId: z.string().describe("Component node ID (e.g., '695:313')"),
-			codeSpec: codeSpecSchema,
-			canonicalSource: z
-				.enum(["design", "code"])
-				.optional()
-				.default("design")
-				.describe("Which source is the canonical truth. Fixes will target the other side. Default: 'design'"),
-			enrich: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe("Enable token coverage and enrichment analysis. Default: true"),
+			description: "Compare a Figma component's design specs against code-side data to find discrepancies. Returns a parity score, categorized discrepancies, and actionable fix items for both design-side (Figma tool calls) and code-side (file edits). Read the component source code first, then pass the data in codeSpec.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				nodeId: z.string().describe("Component node ID (e.g., '695:313')"),
+				codeSpec: codeSpecSchema,
+				canonicalSource: z
+					.enum(["design", "code"])
+					.optional()
+					.default("design")
+					.describe("Which source is the canonical truth. Fixes will target the other side. Default: 'design'"),
+				enrich: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe("Enable token coverage and enrichment analysis. Default: true"),
+			}),
 		},
 		async ({ fileUrl, nodeId, codeSpec, canonicalSource = "design", enrich = true }) => {
 			try {
@@ -2902,36 +2904,38 @@ export function registerDesignCodeTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_generate_component_doc
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_generate_component_doc",
-		"Generate AI-complete component documentation from a Figma component. Produces structured markdown with anatomy, per-variant color tokens, typography, content guidelines (parsed from Figma description), design annotations (animation timings, interaction specs, accessibility notes from Dev Mode), icon mapping, spacing tokens, and design-code parity analysis. Merges Figma design data with optional code-side info (CVA definitions, sub-component APIs, source files). Output works with any docs platform. For richest output, read the component source code first and pass codeInfo.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			nodeId: z.string().describe("Component node ID (e.g., '695:313')"),
-			codeInfo: codeDocInfoSchema.optional(),
-			sections: z.object({
-				overview: z.boolean().optional().default(true),
-				anatomy: z.boolean().optional().default(true),
-				statesAndVariants: z.boolean().optional().default(true),
-				visualSpecs: z.boolean().optional().default(true),
-				typography: z.boolean().optional().default(true),
-				contentGuidelines: z.boolean().optional().default(true),
-				behavior: z.boolean().optional().default(false),
-				implementation: z.boolean().optional().default(true),
-				accessibility: z.boolean().optional().default(true),
-				designAnnotations: z.boolean().optional().default(true),
-				relatedComponents: z.boolean().optional().default(false),
-				changelog: z.boolean().optional().default(true),
-				parity: z.boolean().optional().default(true),
-			}).optional().describe("Toggle which sections to include"),
-			outputPath: z.string().optional().describe("Suggested output file path"),
-			systemName: z.string().optional().describe("Design system name for headers"),
-			enrich: z.boolean().optional().default(true).describe("Enable enrichment for token data"),
-			includeFrontmatter: z.boolean().optional().default(true).describe("Include YAML frontmatter metadata"),
+			description: "Generate AI-complete component documentation from a Figma component. Produces structured markdown with anatomy, per-variant color tokens, typography, content guidelines (parsed from Figma description), design annotations (animation timings, interaction specs, accessibility notes from Dev Mode), icon mapping, spacing tokens, and design-code parity analysis. Merges Figma design data with optional code-side info (CVA definitions, sub-component APIs, source files). Output works with any docs platform. For richest output, read the component source code first and pass codeInfo.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				nodeId: z.string().describe("Component node ID (e.g., '695:313')"),
+				codeInfo: codeDocInfoSchema.optional(),
+				sections: z.object({
+					overview: z.boolean().optional().default(true),
+					anatomy: z.boolean().optional().default(true),
+					statesAndVariants: z.boolean().optional().default(true),
+					visualSpecs: z.boolean().optional().default(true),
+					typography: z.boolean().optional().default(true),
+					contentGuidelines: z.boolean().optional().default(true),
+					behavior: z.boolean().optional().default(false),
+					implementation: z.boolean().optional().default(true),
+					accessibility: z.boolean().optional().default(true),
+					designAnnotations: z.boolean().optional().default(true),
+					relatedComponents: z.boolean().optional().default(false),
+					changelog: z.boolean().optional().default(true),
+					parity: z.boolean().optional().default(true),
+				}).optional().describe("Toggle which sections to include"),
+				outputPath: z.string().optional().describe("Suggested output file path"),
+				systemName: z.string().optional().describe("Design system name for headers"),
+				enrich: z.boolean().optional().default(true).describe("Enable enrichment for token data"),
+				includeFrontmatter: z.boolean().optional().default(true).describe("Include YAML frontmatter metadata"),
+			}),
 		},
 		async ({
 			fileUrl,

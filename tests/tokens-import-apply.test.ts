@@ -14,6 +14,7 @@
  * are parsed to inspect the embedded plan/update payloads.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import {
   convertFigmaVariablesToDocument,
   type TokenDocument,
@@ -164,9 +165,9 @@ function makeMockConnector(
 function captureImportHandler(connector: any) {
   const handlers: Record<string, any> = {};
   const fakeServer = {
-    tool: (name: string, _desc: string, _schema: any, cb: any) => {
+    registerTool: asRegisterTool((name: string, _desc: string, _schema: any, cb: any) => {
       handlers[name] = cb;
-    },
+    }),
   } as any;
   // isRemoteMode: true skips tokens.config.json autodiscovery — the tests
   // always pass inline payloads.

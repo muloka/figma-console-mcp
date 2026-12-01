@@ -190,32 +190,34 @@ export function registerVersionTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_get_file_versions
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_get_file_versions",
-		"List a Figma file's version history with metadata (label, description, author, timestamp). Auto-paginates up to max_versions. By default returns only labeled versions (skips auto-saves). Pass include_autosaves=true to see every saved state. Use the returned pagination.next_cursor to continue paging. Required scope: file_versions:read (OAuth) or 'Versions' Read (PAT).",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			include_autosaves: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Include auto-saved versions (those without a label). Default: false."),
-			max_versions: z
-				.number()
-				.int()
-				.min(1)
-				.max(MAX_VERSIONS_HARD_CAP)
-				.optional()
-				.default(50)
-				.describe("Hard cap on returned versions. Default 50, max 200."),
-			cursor: z
-				.string()
-				.optional()
-				.describe("Version ID returned as pagination.next_cursor on a previous call. Pass to continue from where the last call stopped."),
+			description: "List a Figma file's version history with metadata (label, description, author, timestamp). Auto-paginates up to max_versions. By default returns only labeled versions (skips auto-saves). Pass include_autosaves=true to see every saved state. Use the returned pagination.next_cursor to continue paging. Required scope: file_versions:read (OAuth) or 'Versions' Read (PAT).",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				include_autosaves: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Include auto-saved versions (those without a label). Default: false."),
+				max_versions: z
+					.number()
+					.int()
+					.min(1)
+					.max(MAX_VERSIONS_HARD_CAP)
+					.optional()
+					.default(50)
+					.describe("Hard cap on returned versions. Default 50, max 200."),
+				cursor: z
+					.string()
+					.optional()
+					.describe("Version ID returned as pagination.next_cursor on a previous call. Pass to continue from where the last call stopped."),
+			}),
 		},
 		async ({ fileUrl, include_autosaves = false, max_versions = 50, cursor }) => {
 			try {
@@ -371,29 +373,31 @@ export function registerVersionTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_get_file_at_version
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_get_file_at_version",
-		"Fetch a Figma file (or specific nodes) as it existed at a past version_id. Thin snapshot tool — same shape as figma_get_file_data but bound to a historical version. Use figma_get_file_versions to discover version IDs. Combine with depth and node_ids to keep payloads small. Required scope: file_content:read (already standard).",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			version_id: z
-				.string()
-				.describe("The version ID to snapshot (from figma_get_file_versions)."),
-			node_ids: z
-				.array(z.string())
-				.optional()
-				.describe("Optional: snapshot only these node IDs instead of the full file. Reduces payload significantly for targeted inspection."),
-			depth: z
-				.number()
-				.int()
-				.min(1)
-				.max(10)
-				.optional()
-				.describe("How deep into the document tree to recurse. Lower is cheaper. Default: full depth (no limit)."),
+			description: "Fetch a Figma file (or specific nodes) as it existed at a past version_id. Thin snapshot tool — same shape as figma_get_file_data but bound to a historical version. Use figma_get_file_versions to discover version IDs. Combine with depth and node_ids to keep payloads small. Required scope: file_content:read (already standard).",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				version_id: z
+					.string()
+					.describe("The version ID to snapshot (from figma_get_file_versions)."),
+				node_ids: z
+					.array(z.string())
+					.optional()
+					.describe("Optional: snapshot only these node IDs instead of the full file. Reduces payload significantly for targeted inspection."),
+				depth: z
+					.number()
+					.int()
+					.min(1)
+					.max(10)
+					.optional()
+					.describe("How deep into the document tree to recurse. Lower is cheaper. Default: full depth (no limit)."),
+			}),
 		},
 		async ({ fileUrl, version_id, node_ids, depth }) => {
 			try {
@@ -870,30 +874,32 @@ export function registerVersionTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_diff_versions
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_diff_versions",
-		"Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the Desktop Bridge plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			from_version: z
-				.string()
-				.describe("The earlier version_id to compare from. Get from figma_get_file_versions."),
-			to_version: z
-				.string()
-				.describe("The later version_id to compare to. Use 'current' for HEAD."),
-			component_ids: z
-				.array(z.string())
-				.optional()
-				.describe("Optional. Node IDs (typically COMPONENT_SETs) to diff in detail. If omitted, falls back to the current Figma selection. If neither is available, only the page-structure diff is returned. Use figma_get_design_system_kit or figma_search_components to discover IDs explicitly."),
-			mode: z
-				.enum(["summary", "standard", "detailed"])
-				.optional()
-				.default("standard")
-				.describe("Output verbosity. summary=counts only, standard=names+counts (default), detailed=full property/binding details."),
+			description: "Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the Desktop Bridge plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				from_version: z
+					.string()
+					.describe("The earlier version_id to compare from. Get from figma_get_file_versions."),
+				to_version: z
+					.string()
+					.describe("The later version_id to compare to. Use 'current' for HEAD."),
+				component_ids: z
+					.array(z.string())
+					.optional()
+					.describe("Optional. Node IDs (typically COMPONENT_SETs) to diff in detail. If omitted, falls back to the current Figma selection. If neither is available, only the page-structure diff is returned. Use figma_get_design_system_kit or figma_search_components to discover IDs explicitly."),
+				mode: z
+					.enum(["summary", "standard", "detailed"])
+					.optional()
+					.default("standard")
+					.describe("Output verbosity. summary=counts only, standard=names+counts (default), detailed=full property/binding details."),
+			}),
 		},
 		async (args) => runDiff(args as any),
 	);
@@ -901,26 +907,28 @@ export function registerVersionTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_get_changes_since_version
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_get_changes_since_version",
-		"Convenience wrapper for figma_diff_versions: compares a given version against the current HEAD. Same output shape as figma_diff_versions, with to_version implicitly 'current'. Useful for 'what's changed since the last code-sync' workflows.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			since_version: z
-				.string()
-				.describe("The version_id to compare against the current HEAD."),
-			component_ids: z
-				.array(z.string())
-				.optional()
-				.describe("Optional. Node IDs to diff in detail. If omitted, falls back to the current Figma selection. Same semantics as figma_diff_versions otherwise."),
-			mode: z
-				.enum(["summary", "standard", "detailed"])
-				.optional()
-				.default("standard"),
+			description: "Convenience wrapper for figma_diff_versions: compares a given version against the current HEAD. Same output shape as figma_diff_versions, with to_version implicitly 'current'. Useful for 'what's changed since the last code-sync' workflows.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				since_version: z
+					.string()
+					.describe("The version_id to compare against the current HEAD."),
+				component_ids: z
+					.array(z.string())
+					.optional()
+					.describe("Optional. Node IDs to diff in detail. If omitted, falls back to the current Figma selection. Same semantics as figma_diff_versions otherwise."),
+				mode: z
+					.enum(["summary", "standard", "detailed"])
+					.optional()
+					.default("standard"),
+			}),
 		},
 		async ({ fileUrl, since_version, component_ids, mode }) =>
 			runDiff({
@@ -935,30 +943,32 @@ export function registerVersionTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_generate_changelog
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_generate_changelog",
-		"Generate a human-readable markdown changelog between two versions. Wraps figma_diff_versions and enriches the output with author labels and timestamps via figma_get_file_versions lookback (one extra cheap API call). Returns BOTH a `markdown` string (paste into release notes / PRs / Storybook MDX) and the structured diff data. Same component_ids and mode semantics as figma_diff_versions. Use 'current' for to_version to changelog against HEAD.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			from_version: z
-				.string()
-				.describe("The earlier version_id. Get from figma_get_file_versions."),
-			to_version: z
-				.string()
-				.describe("The later version_id. Use 'current' for HEAD."),
-			component_ids: z
-				.array(z.string())
-				.optional()
-				.describe("Optional. Node IDs to include in the per-component changelog section. If omitted, falls back to the current Figma selection."),
-			mode: z
-				.enum(["summary", "standard", "detailed"])
-				.optional()
-				.default("standard")
-				.describe("Output verbosity. summary=one-liner, standard=sectioned with counts (default), detailed=full per-property/per-binding bullets."),
+			description: "Generate a human-readable markdown changelog between two versions. Wraps figma_diff_versions and enriches the output with author labels and timestamps via figma_get_file_versions lookback (one extra cheap API call). Returns BOTH a `markdown` string (paste into release notes / PRs / Storybook MDX) and the structured diff data. Same component_ids and mode semantics as figma_diff_versions. Use 'current' for to_version to changelog against HEAD.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				from_version: z
+					.string()
+					.describe("The earlier version_id. Get from figma_get_file_versions."),
+				to_version: z
+					.string()
+					.describe("The later version_id. Use 'current' for HEAD."),
+				component_ids: z
+					.array(z.string())
+					.optional()
+					.describe("Optional. Node IDs to include in the per-component changelog section. If omitted, falls back to the current Figma selection."),
+				mode: z
+					.enum(["summary", "standard", "detailed"])
+					.optional()
+					.default("standard")
+					.describe("Output verbosity. summary=one-liner, standard=sectioned with counts (default), detailed=full per-property/per-binding bullets."),
+			}),
 		},
 		async ({ fileUrl, from_version, to_version, component_ids, mode }) => {
 			const effectiveMode: DiffMode = (mode as DiffMode | undefined) ?? "standard";
@@ -1030,45 +1040,47 @@ export function registerVersionTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_blame_node
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_blame_node",
-		"Find the version that introduced a specific change to a node — answers 'who/when added this'. Walks version history backward via binary search (~log2(N) API calls instead of N) to localize the introduction point. Returns the version's metadata (label/author/timestamp). Default includes autosaves for finer attribution; system 'Figma' user appears occasionally for scheduled snapshots and is flagged via attribution_certainty='system_attributed'. Specify EXACTLY ONE of target_component_property or target_child_node_id. node_id is optional — if omitted, falls back to the first node in the current Figma selection.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			node_id: z
-				.string()
-				.optional()
-				.describe("The parent node ID to inspect (typically a COMPONENT_SET). If omitted, falls back to the first node in the current Figma selection."),
-			target_component_property: z
-				.string()
-				.optional()
-				.describe("A componentPropertyDefinitions key (e.g. 'Disabled#1:2') — find when this property was first added to the node."),
-			target_child_node_id: z
-				.string()
-				.optional()
-				.describe("A descendant node ID — find when this child was first added under node_id."),
-			start_version: z
-				.string()
-				.optional()
-				.default("current")
-				.describe("Version to walk backward from. Default 'current' (HEAD)."),
-			max_versions_to_walk: z
-				.number()
-				.int()
-				.min(2)
-				.max(500)
-				.optional()
-				.default(200)
-				.describe("Lookback cap. Binary search probes ~log2(N) of these. Default 200, max 500."),
-			include_autosaves: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe("Include auto-saved versions in the search range. Default true (better attribution accuracy; most autosaves carry the real human user)."),
+			description: "Find the version that introduced a specific change to a node — answers 'who/when added this'. Walks version history backward via binary search (~log2(N) API calls instead of N) to localize the introduction point. Returns the version's metadata (label/author/timestamp). Default includes autosaves for finer attribution; system 'Figma' user appears occasionally for scheduled snapshots and is flagged via attribution_certainty='system_attributed'. Specify EXACTLY ONE of target_component_property or target_child_node_id. node_id is optional — if omitted, falls back to the first node in the current Figma selection.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				node_id: z
+					.string()
+					.optional()
+					.describe("The parent node ID to inspect (typically a COMPONENT_SET). If omitted, falls back to the first node in the current Figma selection."),
+				target_component_property: z
+					.string()
+					.optional()
+					.describe("A componentPropertyDefinitions key (e.g. 'Disabled#1:2') — find when this property was first added to the node."),
+				target_child_node_id: z
+					.string()
+					.optional()
+					.describe("A descendant node ID — find when this child was first added under node_id."),
+				start_version: z
+					.string()
+					.optional()
+					.default("current")
+					.describe("Version to walk backward from. Default 'current' (HEAD)."),
+				max_versions_to_walk: z
+					.number()
+					.int()
+					.min(2)
+					.max(500)
+					.optional()
+					.default(200)
+					.describe("Lookback cap. Binary search probes ~log2(N) of these. Default 200, max 500."),
+				include_autosaves: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe("Include auto-saved versions in the search range. Default true (better attribution accuracy; most autosaves carry the real human user)."),
+			}),
 		},
 		async ({
 			fileUrl,

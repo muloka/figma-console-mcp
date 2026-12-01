@@ -556,52 +556,54 @@ export function registerDesignSystemTools(
 	options?: { isRemoteMode?: boolean },
 	getDesktopConnector?: () => Promise<any>,
 ): void {
-	server.tool(
+	server.registerTool(
 		"figma_get_design_system_kit",
-		"PREFERRED TOOL for design system extraction — replaces separate figma_get_styles, figma_get_variables, and figma_get_component calls. " +
-		"Returns tokens, components, and styles in a single optimized response with adaptive compression for large systems. " +
-		"Includes component visual specs (exact colors, padding, typography, layout), rendered screenshots, " +
-		"token values per mode (light/dark), and resolved style values. " +
-		"Use this instead of calling individual tools to avoid context window overflow. " +
-		"Ideal for AI code generation — use visualSpec for pixel-accurate reproduction. " +
-		"Variant specs are delta-encoded: the base variant carries the full visualSpec, siblings carry visualSpecDelta with only the properties that differ. " +
-		"Tokens/variables are read through the connected Desktop Bridge and work on ANY Figma plan — no Enterprise required. " +
-		"If a tokens fetch ever reports the Variables REST API is plan-limited (403), the bridge is the plan-independent path: ensure it's connected and retry rather than abandoning variables.",
 		{
-			fileKey: z
-				.string()
-				.optional()
-				.describe(
-					"Figma file key. If omitted, extracted from the current browser URL."
-				),
-			include: z
-				.array(z.enum(["tokens", "components", "styles"]))
-				.optional()
-				.default(["tokens", "components", "styles"])
-				.describe("Which sections to include. Defaults to all."),
-			componentIds: z
-				.array(z.string())
-				.optional()
-				.describe(
-					"Optional list of specific component node IDs to include. If omitted, all published components are returned."
-				),
-			includeImages: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe(
-					"Include image URLs for components (adds latency). Default false."
-				),
-			format: z
-				.enum(["full", "summary", "compact"])
-				.optional()
-				.default("full")
-				.describe(
-					"'full' returns complete data with visual specs and resolved values. " +
-					"'summary' strips variant-level visual specs (medium payload). " +
-					"'compact' returns only names, types, and property definitions (smallest payload, best for large design systems). " +
-					"Auto-compresses if response exceeds safe size regardless of format setting."
-				),
+			description: "PREFERRED TOOL for design system extraction — replaces separate figma_get_styles, figma_get_variables, and figma_get_component calls. " +
+			"Returns tokens, components, and styles in a single optimized response with adaptive compression for large systems. " +
+			"Includes component visual specs (exact colors, padding, typography, layout), rendered screenshots, " +
+			"token values per mode (light/dark), and resolved style values. " +
+			"Use this instead of calling individual tools to avoid context window overflow. " +
+			"Ideal for AI code generation — use visualSpec for pixel-accurate reproduction. " +
+			"Variant specs are delta-encoded: the base variant carries the full visualSpec, siblings carry visualSpecDelta with only the properties that differ. " +
+			"Tokens/variables are read through the connected Desktop Bridge and work on ANY Figma plan — no Enterprise required. " +
+			"If a tokens fetch ever reports the Variables REST API is plan-limited (403), the bridge is the plan-independent path: ensure it's connected and retry rather than abandoning variables.",
+			inputSchema: z.object({
+				fileKey: z
+					.string()
+					.optional()
+					.describe(
+						"Figma file key. If omitted, extracted from the current browser URL."
+					),
+				include: z
+					.array(z.enum(["tokens", "components", "styles"]))
+					.optional()
+					.default(["tokens", "components", "styles"])
+					.describe("Which sections to include. Defaults to all."),
+				componentIds: z
+					.array(z.string())
+					.optional()
+					.describe(
+						"Optional list of specific component node IDs to include. If omitted, all published components are returned."
+					),
+				includeImages: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe(
+						"Include image URLs for components (adds latency). Default false."
+					),
+				format: z
+					.enum(["full", "summary", "compact"])
+					.optional()
+					.default("full")
+					.describe(
+						"'full' returns complete data with visual specs and resolved values. " +
+						"'summary' strips variant-level visual specs (medium payload). " +
+						"'compact' returns only names, types, and property definitions (smallest payload, best for large design systems). " +
+						"Auto-compresses if response exceeds safe size regardless of format setting."
+					),
+			}),
 		},
 		async ({ fileKey, include, componentIds, includeImages, format }) => {
 			try {

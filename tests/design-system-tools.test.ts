@@ -5,6 +5,7 @@
  * Tests the registerDesignSystemTools() function with a mock McpServer and FigmaAPI.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerDesignSystemTools } from "../src/core/design-system-tools";
 
 // ============================================================================
@@ -21,9 +22,9 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: Record<string, RegisteredTool> = {};
 	return {
-		tool: jest.fn((name: string, description: string, schema: any, handler: any) => {
+		registerTool: jest.fn(asRegisterTool((name: string, description: string, schema: any, handler: any) => {
 			tools[name] = { name, description, schema, handler };
-		}),
+		})),
 		_tools: tools,
 		_getTool(name: string): RegisteredTool {
 			return tools[name];
@@ -384,7 +385,7 @@ describe("Design System Kit Tool", () => {
 	});
 
 	it("registers the figma_get_design_system_kit tool", () => {
-		expect(server.tool).toHaveBeenCalledTimes(1);
+		expect(server.registerTool).toHaveBeenCalledTimes(1);
 		expect(server._getTool("figma_get_design_system_kit")).toBeDefined();
 	});
 

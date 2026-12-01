@@ -5,6 +5,7 @@
  * Tests the registerSlidesTools() function with a mock McpServer and connector.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerSlidesTools } from "../src/core/slides-tools";
 
 // ============================================================================
@@ -21,10 +22,10 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: Record<string, RegisteredTool> = {};
 	return {
-		tool: jest.fn(
-			(name: string, description: string, schema: any, handler: any) => {
+		registerTool: jest.fn(
+			asRegisterTool((name: string, description: string, schema: any, handler: any) => {
 				tools[name] = { name, description, schema, handler };
-			}
+			})
 		),
 		_tools: tools,
 		_getTool(name: string): RegisteredTool {
@@ -136,8 +137,8 @@ describe("Slides Tools", () => {
 	// ========================================================================
 
 	it("registers all 17 Slides tools", () => {
-		expect(server.tool).toHaveBeenCalledTimes(17);
-		const names = server.tool.mock.calls.map((c: any[]) => c[0]);
+		expect(server.registerTool).toHaveBeenCalledTimes(17);
+		const names = server.registerTool.mock.calls.map((c: any[]) => c[0]);
 		expect(names).toContain("figma_list_slides");
 		expect(names).toContain("figma_get_slide_content");
 		expect(names).toContain("figma_get_slide_grid");

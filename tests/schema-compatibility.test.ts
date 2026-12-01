@@ -1,3 +1,4 @@
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { z } from "zod";
 // Same conversion the MCP SDK applies to tool schemas (server/zod-json-schema-compat).
 const zodToJsonSchema = (schema: z.ZodType) =>
@@ -500,9 +501,9 @@ describe("Schema Compatibility Tests", () => {
 			const captured: CapturedTool[] = [];
 
 			const mockServer = {
-				tool: (name: string, _description: string, schema: any, _handler: any) => {
+				registerTool: asRegisterTool((name: string, _description: string, schema: any, _handler: any) => {
 					captured.push({ name, schema });
-				},
+				}),
 			} as any;
 
 			const stubFigmaApi = async () =>

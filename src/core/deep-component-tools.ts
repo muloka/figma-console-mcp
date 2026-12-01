@@ -20,17 +20,19 @@ export function registerDeepComponentTools(
 	server: McpServer,
 	getDesktopConnector: () => Promise<any>,
 ): void {
-	server.tool(
+	server.registerTool(
 		"figma_get_component_for_development_deep",
-		"Get a deeply nested component tree with full visual properties, resolved design token names, instance references, prototype interactions, and annotations at every level. Uses the Desktop Bridge Plugin API for unlimited depth traversal — essential for complex components like data tables, nested menus, date pickers, and compound form fields where the standard depth-4 REST API tool misses deeper structure. Returns boundVariables resolved to actual token names (not just IDs), mainComponent references for INSTANCE nodes, and reactions for interaction states. Requires Desktop Bridge plugin. For simpler components (depth ≤ 4), use figma_get_component_for_development instead.",
 		{
-			nodeId: z
-				.string()
-				.describe("Component node ID to extract (e.g., '695:313')"),
-			depth: z.preprocess(
-				(v) => (typeof v === "string" ? Number(v) : v),
-				z.number().optional().default(10),
-			).describe("Maximum tree depth to traverse (default: 10, max: 20). Use higher values for deeply nested components."),
+			description: "Get a deeply nested component tree with full visual properties, resolved design token names, instance references, prototype interactions, and annotations at every level. Uses the Desktop Bridge Plugin API for unlimited depth traversal — essential for complex components like data tables, nested menus, date pickers, and compound form fields where the standard depth-4 REST API tool misses deeper structure. Returns boundVariables resolved to actual token names (not just IDs), mainComponent references for INSTANCE nodes, and reactions for interaction states. Requires Desktop Bridge plugin. For simpler components (depth ≤ 4), use figma_get_component_for_development instead.",
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.describe("Component node ID to extract (e.g., '695:313')"),
+				depth: z.preprocess(
+					(v) => (typeof v === "string" ? Number(v) : v),
+					z.number().optional().default(10),
+				).describe("Maximum tree depth to traverse (default: 10, max: 20). Use higher values for deeply nested components."),
+			}),
 		},
 		async ({ nodeId, depth = 10 }) => {
 			try {
@@ -100,13 +102,15 @@ export function registerDeepComponentTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_analyze_component_set
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_analyze_component_set",
-		"Analyze a Figma COMPONENT_SET to extract variant state machine and cross-variant diffs for code generation. Returns: (1) variant axes (size, state) with all values, (2) CSS pseudo-class mappings for interaction states (hover→:hover, focus→:focus-visible, disabled→:disabled, error→[aria-invalid]), (3) visual diff from default state per variant (only changed properties — fill token, stroke token, stroke weight, text color, opacity, effects, visibility), (4) component property definitions mapped to code props (BOOLEAN→boolean, TEXT→string, INSTANCE_SWAP→slot/ReactNode), and (5) slots — Figma SLOT properties (name, preferredValues = the components a slot accepts, and limitViolations) to implement as named slots / children props (React {children} or named ReactNode; Web Components <slot name>). Use this on the parent COMPONENT_SET node, not individual variants. Requires Desktop Bridge plugin.",
 		{
-			nodeId: z
-				.string()
-				.describe("COMPONENT_SET node ID (the parent of all variants, e.g., '214:274')"),
+			description: "Analyze a Figma COMPONENT_SET to extract variant state machine and cross-variant diffs for code generation. Returns: (1) variant axes (size, state) with all values, (2) CSS pseudo-class mappings for interaction states (hover→:hover, focus→:focus-visible, disabled→:disabled, error→[aria-invalid]), (3) visual diff from default state per variant (only changed properties — fill token, stroke token, stroke weight, text color, opacity, effects, visibility), (4) component property definitions mapped to code props (BOOLEAN→boolean, TEXT→string, INSTANCE_SWAP→slot/ReactNode), and (5) slots — Figma SLOT properties (name, preferredValues = the components a slot accepts, and limitViolations) to implement as named slots / children props (React {children} or named ReactNode; Web Components <slot name>). Use this on the parent COMPONENT_SET node, not individual variants. Requires Desktop Bridge plugin.",
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.describe("COMPONENT_SET node ID (the parent of all variants, e.g., '214:274')"),
+			}),
 		},
 		async ({ nodeId }) => {
 			try {

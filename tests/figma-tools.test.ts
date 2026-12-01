@@ -5,6 +5,7 @@
  * response formats, file URL resolution, error handling patterns.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerFigmaAPITools } from "../src/core/figma-tools";
 
 // ============================================================================
@@ -21,10 +22,10 @@ interface RegisteredTool {
 function createMockServer() {
 	const tools: Record<string, RegisteredTool> = {};
 	return {
-		tool: jest.fn(
-			(name: string, description: string, schema: any, handler: any) => {
+		registerTool: jest.fn(
+			asRegisterTool((name: string, description: string, schema: any, handler: any) => {
 				tools[name] = { name, description, schema, handler };
-			}
+			})
 		),
 		_tools: tools,
 		_getTool(name: string): RegisteredTool {

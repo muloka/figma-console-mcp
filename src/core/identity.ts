@@ -9,7 +9,6 @@
  * field makes attribution unambiguous.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 export const MCP_NAME = "figma-console-mcp";
@@ -75,53 +74,81 @@ function tagToolResponse(result: unknown): unknown {
 	return { ...r, content: newContent };
 }
 
+type ToolHandler = (...args: unknown[]) => unknown;
+const IDENTIFIED = Symbol.for("figma-console-mcp.identifiedToolHandler");
+
 /**
- * Monkey-patch an MCP server instance so every tool registered on it gets
- * identity tagging applied to its responses and an identity prefix on any
- * Error it throws, and its schemas drop `propertyNames: {type:"string"}`
- * (see quietStringRecordKeys) — without modifying the ~97 individual tool
- * handlers.
+ * Wrap one tool callback so its result is tagged with `_mcp` and any Error it
+ * throws carries the `[figma-console-mcp]` prefix. The SDK turns a thrown error
+ * into an `isError` result whose text is the message, so the prefix reaches the
+ * client. Idempotent: wrapping twice is a no-op, and tools that already tag
+ * themselves (withIdentity, adaptiveResponse) are not double-tagged.
+ */
+export function identifyToolHandler<F extends ToolHandler>(handler: F): F {
+	if ((handler as unknown as Record<symbol, unknown>)[IDENTIFIED]) return handler;
+	const wrapped = async (...args: unknown[]): Promise<unknown> => {
+		try {
+			const result = await handler(...args);
+			return tagToolResponse(result);
+		} catch (err) {
+			if (err instanceof Error && !err.message.startsWith(ERROR_PREFIX)) {
+				err.message = `${ERROR_PREFIX} ${err.message}`;
+			}
+			throw err;
+		}
+	};
+	Object.defineProperty(wrapped, IDENTIFIED, { value: true });
+	return wrapped as unknown as F;
+}
+
+/**
+ * Subclass an McpServer class so every tool registered on it goes through
+ * identifyToolHandler, and its schemas drop `propertyNames: {type:"string"}`
+ * (see quietStringRecordKeys) — without modifying the ~112 tool handlers.
  *
- * Call this once, immediately after constructing the McpServer, BEFORE any
- * tool registration calls run. The wrap is idempotent at the response level
- * (tools that already tag themselves via withIdentity or adaptiveResponse
- * won't get double-tagged).
+ * Relies only on the SDK's public registration methods, where the callback is
+ * always the last argument. `registerTool` is the path every tool in this
+ * codebase uses; SDK v1's legacy `tool` does NOT route through `registerTool`,
+ * so it is overridden too while it exists. Nothing else on the server is
+ * touched: low-level request handlers, resources and ext-apps registration all
+ * see a stock McpServer.
+ *
+ *   const IdentifiedMcpServer = withToolIdentity(McpServer);
+ *   const server = new IdentifiedMcpServer({ name, version });
+ *
+ * Because identity comes with the class, a server cannot be constructed
+ * un-wrapped and have tools registered before the wrap (the ordering hazard of
+ * the instance monkey-patch this replaces).
  *
  * Adds attribution coverage to every response path uniformly — see
  * project_lauren_cross_mcp_confusion for why this matters.
+ *
+ * Ported from upstream southleft/figma-console-mcp 2.3.3 (without its
+ * response-size cap and onToolCall hook, which are 2.x features).
  */
-export function wrapServerForIdentity(server: McpServer): void {
-	// We have to bypass the McpServer.tool overload types because we're
-	// composing over arbitrary call signatures. The runtime behavior is
-	// the same regardless of which overload the caller invokes.
-	type AnyTool = (...args: unknown[]) => unknown;
-	const target = server as unknown as { tool: AnyTool };
-	const originalTool = target.tool.bind(target);
+export function withToolIdentity<T extends abstract new (...args: any[]) => object>(Base: T): T {
+	abstract class IdentifiedServer extends Base {}
+	const baseProto = Base.prototype as Record<string, unknown>;
+	for (const method of ["registerTool", "tool"]) {
+		const original = baseProto[method];
+		if (typeof original !== "function") continue;
+		Object.defineProperty(IdentifiedServer.prototype, method, {
+			configurable: true,
+			writable: true,
+			value: function (this: object, ...args: unknown[]): unknown {
+				return (original as ToolHandler).apply(this, prepareToolRegistration(args));
+			},
+		});
+	}
+	return IdentifiedServer as unknown as T;
+}
 
-	target.tool = function (...args: unknown[]): unknown {
-		if (args.length === 0 || typeof args[args.length - 1] !== "function") {
-			return originalTool(...args);
-		}
-
-		const seen = new WeakSet<object>();
-		for (const arg of args.slice(1, -1)) quietStringRecordKeys(arg, seen);
-
-		const handler = args[args.length - 1] as (...a: unknown[]) => unknown;
-
-		const wrappedHandler = async (...handlerArgs: unknown[]): Promise<unknown> => {
-			try {
-				const result = await handler(...handlerArgs);
-				return tagToolResponse(result);
-			} catch (err) {
-				if (err instanceof Error && !err.message.startsWith(ERROR_PREFIX)) {
-					err.message = `${ERROR_PREFIX} ${err.message}`;
-				}
-				throw err;
-			}
-		};
-
-		return originalTool(...args.slice(0, -1), wrappedHandler);
-	};
+/** Apply identity to the callback and quiet record keys in the schemas of one registration call. */
+function prepareToolRegistration(args: unknown[]): unknown[] {
+	if (args.length === 0 || typeof args[args.length - 1] !== "function") return args;
+	const seen = new WeakSet<object>();
+	for (const arg of args.slice(1, -1)) quietStringRecordKeys(arg, seen);
+	return [...args.slice(0, -1), identifyToolHandler(args[args.length - 1] as ToolHandler)];
 }
 
 interface ZodLike {

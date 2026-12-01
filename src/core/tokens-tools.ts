@@ -26,6 +26,7 @@
  * stay zero-arg in normal use.
  */
 
+import { z } from "zod";
 import {
   writeFileSync,
   mkdirSync,
@@ -117,10 +118,12 @@ export function registerExportTokensTool(
   getDesktopConnector: () => Promise<any>,
   opts: RegisterTokensToolsOptions = {},
 ): void {
-  server.tool(
+  server.registerTool(
     "figma_export_tokens",
-    EXPORT_TOOL_DESCRIPTION,
-    ExportTokensInputSchema.shape,
+    {
+      description: EXPORT_TOOL_DESCRIPTION,
+      inputSchema: z.object(ExportTokensInputSchema.shape),
+    },
     async (args) => {
       try {
         return await handleExport(args, getDesktopConnector, opts);
@@ -148,10 +151,12 @@ export function registerImportTokensTool(
   getDesktopConnector: () => Promise<any>,
   opts: RegisterTokensToolsOptions = {},
 ): void {
-  server.tool(
+  server.registerTool(
     "figma_import_tokens",
-    IMPORT_TOOL_DESCRIPTION,
-    ImportTokensInputSchema.shape,
+    {
+      description: IMPORT_TOOL_DESCRIPTION,
+      inputSchema: z.object(ImportTokensInputSchema.shape),
+    },
     async (args) => {
       try {
         return await handleImport(args, getDesktopConnector, opts);

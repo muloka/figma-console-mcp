@@ -25,25 +25,27 @@ export function registerCommentTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_get_comments
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_get_comments",
-		"Get comments on a Figma file. Returns comment threads with author, message, timestamps, and pinned node locations. Use include_resolved to also see resolved comments.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			as_md: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Return comment message bodies as markdown. Default: false"),
-			include_resolved: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Include resolved (completed) comment threads. Default: false (only active comments)"),
+			description: "Get comments on a Figma file. Returns comment threads with author, message, timestamps, and pinned node locations. Use include_resolved to also see resolved comments.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				as_md: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Return comment message bodies as markdown. Default: false"),
+				include_resolved: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Include resolved (completed) comment threads. Default: false (only active comments)"),
+			}),
 		},
 		async ({ fileUrl, as_md = false, include_resolved = false }) => {
 			try {
@@ -132,34 +134,36 @@ export function registerCommentTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_post_comment
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_post_comment",
-		"Post a comment on a Figma file, optionally pinned to a specific design node. Use after figma_check_design_parity to notify designers of drift when code is the canonical source. Supports replies to existing comment threads. Limitation: @mentions are a Figma UI-only feature — including '@name' in the message renders as plain text, not a clickable mention tag, and does not trigger Figma notifications.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			message: z
-				.string()
-				.describe("The comment message text. Supports basic formatting."),
-			node_id: z
-				.string()
-				.optional()
-				.describe("Node ID to pin the comment to (e.g., '695:313'). Comment appears on that element in Figma."),
-			x: z
-				.number()
-				.optional()
-				.describe("X coordinate for comment placement (absolute canvas position). Used with node_id."),
-			y: z
-				.number()
-				.optional()
-				.describe("Y coordinate for comment placement (absolute canvas position). Used with node_id."),
-			reply_to_comment_id: z
-				.string()
-				.optional()
-				.describe("ID of an existing comment to reply to. Creates a threaded reply instead of a new top-level comment."),
+			description: "Post a comment on a Figma file, optionally pinned to a specific design node. Use after figma_check_design_parity to notify designers of drift when code is the canonical source. Supports replies to existing comment threads. Limitation: @mentions are a Figma UI-only feature — including '@name' in the message renders as plain text, not a clickable mention tag, and does not trigger Figma notifications.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				message: z
+					.string()
+					.describe("The comment message text. Supports basic formatting."),
+				node_id: z
+					.string()
+					.optional()
+					.describe("Node ID to pin the comment to (e.g., '695:313'). Comment appears on that element in Figma."),
+				x: z
+					.number()
+					.optional()
+					.describe("X coordinate for comment placement (absolute canvas position). Used with node_id."),
+				y: z
+					.number()
+					.optional()
+					.describe("Y coordinate for comment placement (absolute canvas position). Used with node_id."),
+				reply_to_comment_id: z
+					.string()
+					.optional()
+					.describe("ID of an existing comment to reply to. Creates a threaded reply instead of a new top-level comment."),
+			}),
 		},
 		async ({ fileUrl, message, node_id, x, y, reply_to_comment_id }) => {
 			try {
@@ -258,18 +262,20 @@ export function registerCommentTools(
 	// -----------------------------------------------------------------------
 	// Tool: figma_delete_comment
 	// -----------------------------------------------------------------------
-	server.tool(
+	server.registerTool(
 		"figma_delete_comment",
-		"Delete a comment from a Figma file by its comment ID. Use figma_get_comments to find comment IDs first.",
 		{
-			fileUrl: z
-				.string()
-				.url()
-				.optional()
-				.describe("Figma file URL. Uses current URL if omitted."),
-			comment_id: z
-				.string()
-				.describe("The ID of the comment to delete. Get IDs from figma_get_comments."),
+			description: "Delete a comment from a Figma file by its comment ID. Use figma_get_comments to find comment IDs first.",
+			inputSchema: z.object({
+				fileUrl: z
+					.string()
+					.url()
+					.optional()
+					.describe("Figma file URL. Uses current URL if omitted."),
+				comment_id: z
+					.string()
+					.describe("The ID of the comment to delete. Get IDs from figma_get_comments."),
+			}),
 		},
 		async ({ fileUrl, comment_id }) => {
 			try {

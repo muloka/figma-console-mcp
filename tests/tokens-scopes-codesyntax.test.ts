@@ -14,6 +14,7 @@
  *     ({ set, remove }) writes; newly-created variables carry them too.
  */
 
+import { asRegisterTool } from "./helpers/as-register-tool";
 import {
   convertFigmaVariablesToDocument,
   type TokenDocument,
@@ -163,9 +164,9 @@ function makeMockConnector(state: ReturnType<typeof figmaState>) {
 function captureImportHandler(connector: any) {
   const handlers: Record<string, any> = {};
   const fakeServer = {
-    tool: (name: string, _desc: string, _schema: any, cb: any) => {
+    registerTool: asRegisterTool((name: string, _desc: string, _schema: any, cb: any) => {
       handlers[name] = cb;
-    },
+    }),
   } as any;
   registerImportTokensTool(fakeServer, async () => connector, {
     isRemoteMode: true,

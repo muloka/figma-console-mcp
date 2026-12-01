@@ -44,7 +44,7 @@ import { registerAccessibilityTools } from "./core/accessibility-tools.js";
 import { registerDiagnoseTool } from "./core/diagnose-tool.js";
 import { registerWriteTools } from "./core/write-tools.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
-import { wrapServerForIdentity } from "./core/identity.js";
+import { withToolIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
 import type { IFigmaConnector } from "./core/figma-connector.js";
 import {
@@ -75,6 +75,11 @@ import { registerSlidesTools } from "./core/slides-tools.js";
 import { registerSlotTools } from "./core/slot-tools.js";
 
 const logger = createChildLogger({ component: "local-server" });
+
+// Every McpServer this process builds (stdio and per-request HTTP) stamps tool
+// responses and thrown errors with our MCP identity, so LLMs can attribute
+// output unambiguously when several Figma-related MCPs are connected.
+const IdentifiedMcpServer = withToolIdentity(McpServer);
 
 /**
  * Copy plugin files to a stable directory (~/.figma-console-mcp/plugin/).
@@ -245,7 +250,7 @@ class LocalFigmaConsoleMCP {
 	}
 
 	constructor() {
-		this.server = new McpServer(
+		this.server = new IdentifiedMcpServer(
 			{
 				name: "Figma Console MCP (Local)",
 				version: SERVER_VERSION,
@@ -254,11 +259,6 @@ class LocalFigmaConsoleMCP {
 				instructions: MCP_SERVER_INSTRUCTIONS,
 			},
 		);
-
-		// Stamp every tool response (and every thrown error) with our MCP identity
-		// so LLMs can attribute output unambiguously when multiple Figma-related
-		// MCPs are connected. Idempotent for already-tagged responses.
-		wrapServerForIdentity(this.server);
 	}
 
 	/**
@@ -465,24 +465,26 @@ class LocalFigmaConsoleMCP {
 	private registerTools(target?: McpServer): void {
 		const server = target ?? this.server;
 		// Tool 1: Get Console Logs
-		server.tool(
+		server.registerTool(
 			"figma_get_console_logs",
-			"Retrieve console logs from Figma Desktop. FOR PLUGIN DEVELOPERS: This works immediately - no navigation needed! Just check logs, run your plugin in Figma Desktop, check logs again. All plugin logs ([Main], [Swapper], etc.) appear instantly.",
 			{
-				count: z
-					.number()
-					.optional()
-					.default(100)
-					.describe("Number of recent logs to retrieve"),
-				level: z
-					.enum(["log", "info", "warn", "error", "debug", "all"])
-					.optional()
-					.default("all")
-					.describe("Filter by log level"),
-				since: z
-					.number()
-					.optional()
-					.describe("Only logs after this timestamp (Unix ms)"),
+				description: "Retrieve console logs from Figma Desktop. FOR PLUGIN DEVELOPERS: This works immediately - no navigation needed! Just check logs, run your plugin in Figma Desktop, check logs again. All plugin logs ([Main], [Swapper], etc.) appear instantly.",
+				inputSchema: z.object({
+					count: z
+						.number()
+						.optional()
+						.default(100)
+						.describe("Number of recent logs to retrieve"),
+					level: z
+						.enum(["log", "info", "warn", "error", "debug", "all"])
+						.optional()
+						.default("all")
+						.describe("Filter by log level"),
+					since: z
+						.number()
+						.optional()
+						.describe("Only logs after this timestamp (Unix ms)"),
+				}),
 			},
 			async ({ count, level, since }) => {
 				try {
@@ -571,28 +573,30 @@ class LocalFigmaConsoleMCP {
 		// Bridge-first: the plugin's exportAsync works on any Figma plan with no REST
 		// token, and reflects the current runtime state (no cloud-sync lag).
 		// Note: For screenshots of specific components, use figma_get_component_image instead
-		server.tool(
+		server.registerTool(
 			"figma_take_screenshot",
-			`Export an image of the current Figma page or specific node. Uses the Desktop Bridge plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
 			{
-				nodeId: z
-					.string()
-					.optional()
-					.describe(
-						"Optional node ID to screenshot (e.g., '123:456'). If omitted, uses the node-id from the Desktop Bridge plugin's reported file URL when present. To screenshot what the user is currently looking at on the canvas, prefer figma_capture_screenshot (uses the plugin's exportAsync and reflects the current state).",
-					),
-				scale: z
-					.number()
-					.min(0.01)
-					.max(4)
-					.optional()
-					.default(2)
-					.describe("Image scale factor (0.01-4, default: 2 for high quality)"),
-				format: z
-					.enum(["png", "jpg", "svg", "pdf"])
-					.optional()
-					.default("png")
-					.describe("Image format (default: png)"),
+				description: `Export an image of the current Figma page or specific node. Uses the Desktop Bridge plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
+				inputSchema: z.object({
+					nodeId: z
+						.string()
+						.optional()
+						.describe(
+							"Optional node ID to screenshot (e.g., '123:456'). If omitted, uses the node-id from the Desktop Bridge plugin's reported file URL when present. To screenshot what the user is currently looking at on the canvas, prefer figma_capture_screenshot (uses the plugin's exportAsync and reflects the current state).",
+						),
+					scale: z
+						.number()
+						.min(0.01)
+						.max(4)
+						.optional()
+						.default(2)
+						.describe("Image scale factor (0.01-4, default: 2 for high quality)"),
+					format: z
+						.enum(["png", "jpg", "svg", "pdf"])
+						.optional()
+						.default("png")
+						.describe("Image format (default: png)"),
+				}),
 			},
 			async ({ nodeId, scale, format }) => {
 				// Callers routinely paste URL-format ids (123-456); both the Plugin
@@ -812,20 +816,22 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool 3: Watch Console (Real-time streaming)
-		server.tool(
+		server.registerTool(
 			"figma_watch_console",
-			"Stream console logs in real-time for a specified duration (max 5 minutes). Use for monitoring plugin execution while user tests manually. Returns all logs captured during watch period with summary statistics. NOT for retrieving past logs (use figma_get_console_logs). Best for: watching plugin output during manual testing, debugging race conditions, monitoring async operations.",
 			{
-				duration: z
-					.number()
-					.optional()
-					.default(30)
-					.describe("How long to watch in seconds"),
-				level: z
-					.enum(["log", "info", "warn", "error", "debug", "all"])
-					.optional()
-					.default("all")
-					.describe("Filter by log level"),
+				description: "Stream console logs in real-time for a specified duration (max 5 minutes). Use for monitoring plugin execution while user tests manually. Returns all logs captured during watch period with summary statistics. NOT for retrieving past logs (use figma_get_console_logs). Best for: watching plugin output during manual testing, debugging race conditions, monitoring async operations.",
+				inputSchema: z.object({
+					duration: z
+						.number()
+						.optional()
+						.default(30)
+						.describe("How long to watch in seconds"),
+					level: z
+						.enum(["log", "info", "warn", "error", "debug", "all"])
+						.optional()
+						.default("all")
+						.describe("Filter by log level"),
+				}),
 			},
 			async ({ duration, level }) => {
 				if (!this.wsServer?.isClientConnected()) {
@@ -877,15 +883,17 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool 4: Reload Plugin
-		server.tool(
+		server.registerTool(
 			"figma_reload_plugin",
-			"Reload the current Figma page/plugin to test code changes. Optionally clears console logs before reload. Use when user says: 'reload plugin', 'refresh page', 'restart plugin', 'test my changes'. Returns reload confirmation and current URL. Best for rapid iteration during plugin development.",
 			{
-				clearConsole: z
-					.boolean()
-					.optional()
-					.default(true)
-					.describe("Clear console logs before reload"),
+				description: "Reload the current Figma page/plugin to test code changes. Optionally clears console logs before reload. Use when user says: 'reload plugin', 'refresh page', 'restart plugin', 'test my changes'. Returns reload confirmation and current URL. Best for rapid iteration during plugin development.",
+				inputSchema: z.object({
+					clearConsole: z
+						.boolean()
+						.optional()
+						.default(true)
+						.describe("Clear console logs before reload"),
+				}),
 			},
 			async ({ clearConsole: clearConsoleBefore }) => {
 				try {
@@ -958,10 +966,12 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool 5: Clear Console
-		server.tool(
+		server.registerTool(
 			"figma_clear_console",
-			"Clear the console log buffer. Safely clears the buffer without disrupting the connection. Returns number of logs cleared.",
-			{},
+			{
+				description: "Clear the console log buffer. Safely clears the buffer without disrupting the connection. Returns number of logs cleared.",
+				inputSchema: z.object({}),
+			},
 			async () => {
 				try {
 					let clearedCount = 0;
@@ -1021,22 +1031,24 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool 6: Navigate / switch active file
-		server.tool(
+		server.registerTool(
 			"figma_navigate",
-			"Switch the active Figma file target among files that already have the Desktop Bridge plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns an error with guidance for the user to open the Desktop Bridge plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. If the pinned file disconnects, the pin is held (untargeted commands are refused rather than routed elsewhere) until it reconnects, you switch files, or you unlock with lock: false.",
 			{
-				url: z
-					.string()
-					.url()
-					.describe(
-						"Figma URL to navigate to (e.g., https://www.figma.com/design/abc123)",
-					),
-				lock: z
-					.boolean()
-					.optional()
-					.describe(
-						"Pin this file as the active target so connections, reconnects, and user interaction in other files won't move it. Defaults to false.",
-					),
+				description: "Switch the active Figma file target among files that already have the Desktop Bridge plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns an error with guidance for the user to open the Desktop Bridge plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. If the pinned file disconnects, the pin is held (untargeted commands are refused rather than routed elsewhere) until it reconnects, you switch files, or you unlock with lock: false.",
+				inputSchema: z.object({
+					url: z
+						.string()
+						.url()
+						.describe(
+							"Figma URL to navigate to (e.g., https://www.figma.com/design/abc123)",
+						),
+					lock: z
+						.boolean()
+						.optional()
+						.describe(
+							"Pin this file as the active target so connections, reconnects, and user interaction in other files won't move it. Defaults to false.",
+						),
+				}),
 			},
 			async ({ url, lock }) => {
 				try {
@@ -1202,11 +1214,13 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool 7: Get Status (with setup validation)
-		server.tool(
+		server.registerTool(
 			"figma_get_status",
-			"Check connection status to Figma Desktop. Reports transport status and connection health via the Desktop Bridge plugin (WebSocket transport). Use probe:true for an active roundtrip verification that the plugin is actually responding.",
 			{
-				probe: z.boolean().optional().describe("When true, sends a live roundtrip command to the plugin to verify the connection is actually responsive (not just TCP-open). Returns probeResult with success/latency. Recommended for health checks."),
+				description: "Check connection status to Figma Desktop. Reports transport status and connection health via the Desktop Bridge plugin (WebSocket transport). Use probe:true for an active roundtrip verification that the plugin is actually responding.",
+				inputSchema: z.object({
+					probe: z.boolean().optional().describe("When true, sends a live roundtrip command to the plugin to verify the connection is actually responsive (not just TCP-open). Returns probeResult with success/latency. Recommended for health checks."),
+				}),
 			},
 			async ({ probe }) => {
 				try {
@@ -1447,10 +1461,12 @@ class LocalFigmaConsoleMCP {
 		// ============================================================================
 
 		// Tool: Force reconnect to Figma Desktop
-		server.tool(
+		server.registerTool(
 			"figma_reconnect",
-			"Force a complete reconnection to Figma Desktop. Use when connection seems stale or after switching files.",
-			{},
+			{
+				description: "Force a complete reconnection to Figma Desktop. Use when connection seems stale or after switching files.",
+				inputSchema: z.object({}),
+			},
 			async () => {
 				try {
 					// figma_reconnect is informational in WebSocket-only mode — the
@@ -1559,15 +1575,17 @@ class LocalFigmaConsoleMCP {
 		// ============================================================================
 
 		// Tool: Get current user selection in Figma
-		server.tool(
+		server.registerTool(
 			"figma_get_selection",
-			"Get the currently selected nodes in Figma. Returns node IDs, names, types, and dimensions. WebSocket-only — requires Desktop Bridge plugin. Use this to understand what the user is pointing at instead of asking them to describe it.",
 			{
-				verbose: z
-					.boolean()
-					.optional()
-					.default(false)
-					.describe("If true, fetches additional details (fills, strokes, styles) for each selected node via figma_execute"),
+				description: "Get the currently selected nodes in Figma. Returns node IDs, names, types, and dimensions. WebSocket-only — requires Desktop Bridge plugin. Use this to understand what the user is pointing at instead of asking them to describe it.",
+				inputSchema: z.object({
+					verbose: z
+						.boolean()
+						.optional()
+						.default(false)
+						.describe("If true, fetches additional details (fills, strokes, styles) for each selected node via figma_execute"),
+				}),
 			},
 			async ({ verbose }) => {
 				try {
@@ -1664,23 +1682,25 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool: Get recent design changes
-		server.tool(
+		server.registerTool(
 			"figma_get_design_changes",
-			"Get recent document changes detected in Figma. Returns buffered change events including which nodes changed, whether styles were modified, and change counts. WebSocket-only — events are captured via Desktop Bridge plugin. Use this to understand what changed since you last checked.",
 			{
-				since: z
-					.number()
-					.optional()
-					.describe("Only return changes after this Unix timestamp (ms). Useful for incremental polling."),
-				count: z
-					.number()
-					.optional()
-					.describe("Maximum number of change events to return (chronological order, oldest to newest; returns the last N events)"),
-				clear: z
-					.boolean()
-					.optional()
-					.default(false)
-					.describe("Clear the change buffer after reading. Set to true for polling workflows."),
+				description: "Get recent document changes detected in Figma. Returns buffered change events including which nodes changed, whether styles were modified, and change counts. WebSocket-only — events are captured via Desktop Bridge plugin. Use this to understand what changed since you last checked.",
+				inputSchema: z.object({
+					since: z
+						.number()
+						.optional()
+						.describe("Only return changes after this Unix timestamp (ms). Useful for incremental polling."),
+					count: z
+						.number()
+						.optional()
+						.describe("Maximum number of change events to return (chronological order, oldest to newest; returns the last N events)"),
+					clear: z
+						.boolean()
+						.optional()
+						.default(false)
+						.describe("Clear the change buffer after reading. Set to true for polling workflows."),
+				}),
 			},
 			async ({ since, count, clear }) => {
 				try {
@@ -1748,10 +1768,12 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool: List all open files connected via WebSocket
-		server.tool(
+		server.registerTool(
 			"figma_list_open_files",
-			"List all Figma files currently connected via the Desktop Bridge plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the Desktop Bridge plugin maintains its own connection.",
-			{},
+			{
+				description: "List all Figma files currently connected via the Desktop Bridge plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the Desktop Bridge plugin maintains its own connection.",
+				inputSchema: z.object({}),
+			},
 			async () => {
 				try {
 					if (!this.wsServer?.isClientConnected()) {
@@ -2002,17 +2024,19 @@ class LocalFigmaConsoleMCP {
 		// Phase-2 write-tools dedupe excised them along with the surrounding writes.)
 		// ============================================================================
 
-		server.tool(
+		server.registerTool(
 			"figma_get_design_system_summary",
-			"Get a compact overview of the design system. Returns categories, component counts, and token collection names WITHOUT full details. Use this first to understand what's available, then use figma_search_components to find specific components. This tool is optimized for minimal token usage.",
 			{
-				forceRefresh: z
-					.boolean()
-					.optional()
-					.default(false)
-					.describe(
-						"Force refresh the cached data (use sparingly - extraction can take minutes for large files)",
-					),
+				description: "Get a compact overview of the design system. Returns categories, component counts, and token collection names WITHOUT full details. Use this first to understand what's available, then use figma_search_components to find specific components. This tool is optimized for minimal token usage.",
+				inputSchema: z.object({
+					forceRefresh: z
+						.boolean()
+						.optional()
+						.default(false)
+						.describe(
+							"Force refresh the cached data (use sparingly - extraction can take minutes for large files)",
+						),
+				}),
 			},
 			async ({ forceRefresh }) => {
 				try {
@@ -2240,45 +2264,47 @@ class LocalFigmaConsoleMCP {
 		);
 
 		// Tool 2: Search Components (~3000 tokens response max, paginated)
-		server.tool(
+		server.registerTool(
 			"figma_search_components",
-			`Search for components by name, category, or description. Returns paginated results with component keys for instantiation. Automatically loads the design system cache if needed.
+			{
+				description: `Search for components by name, category, or description. Returns paginated results with component keys for instantiation. Automatically loads the design system cache if needed.
 
 **NEW: Cross-file library search!** Pass a libraryFileKey or libraryFileUrl to search for components in a published shared library (different file). This uses the REST API and requires FIGMA_ACCESS_TOKEN.
 
 Without libraryFileKey/libraryFileUrl, searches the currently open file (local components via Plugin API).`,
-			{
-				query: z
-					.string()
-					.optional()
-					.default("")
-					.describe("Search query to match component names or descriptions"),
-				category: z
-					.string()
-					.optional()
-					.describe("Filter by category (e.g., 'Button', 'Input', 'Card')"),
-				libraryFileKey: z
-					.string()
-					.optional()
-					.describe(
-						"File key of a published library to search in (for cross-file library access). Overrides local search.",
-					),
-				libraryFileUrl: z
-					.string()
-					.optional()
-					.describe(
-						"URL of a published library file to search in (e.g., https://www.figma.com/design/abc123/...). Alternative to libraryFileKey.",
-					),
-				limit: z
-					.number()
-					.optional()
-					.default(10)
-					.describe("Maximum results to return (default: 10, max: 25)"),
-				offset: z
-					.number()
-					.optional()
-					.default(0)
-					.describe("Offset for pagination"),
+				inputSchema: z.object({
+					query: z
+						.string()
+						.optional()
+						.default("")
+						.describe("Search query to match component names or descriptions"),
+					category: z
+						.string()
+						.optional()
+						.describe("Filter by category (e.g., 'Button', 'Input', 'Card')"),
+					libraryFileKey: z
+						.string()
+						.optional()
+						.describe(
+							"File key of a published library to search in (for cross-file library access). Overrides local search.",
+						),
+					libraryFileUrl: z
+						.string()
+						.optional()
+						.describe(
+							"URL of a published library file to search in (e.g., https://www.figma.com/design/abc123/...). Alternative to libraryFileKey.",
+						),
+					limit: z
+						.number()
+						.optional()
+						.default(10)
+						.describe("Maximum results to return (default: 10, max: 25)"),
+					offset: z
+						.number()
+						.optional()
+						.default(0)
+						.describe("Offset for pagination"),
+				}),
 			},
 			async ({ query, category, libraryFileKey, libraryFileUrl, limit, offset }) => {
 				try {
@@ -2514,18 +2540,20 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		);
 
 		// Tool 3: Get Component Details (~500 tokens per component)
-		server.tool(
+		server.registerTool(
 			"figma_get_component_details",
-			"Get full details for a specific component including all variants, properties, and keys needed for instantiation. Use the component key or name from figma_search_components.",
 			{
-				componentKey: z
-					.string()
-					.optional()
-					.describe("The component key (preferred for exact match)"),
-				componentName: z
-					.string()
-					.optional()
-					.describe("The component name (used if key not provided)"),
+				description: "Get full details for a specific component including all variants, properties, and keys needed for instantiation. Use the component key or name from figma_search_components.",
+				inputSchema: z.object({
+					componentKey: z
+						.string()
+						.optional()
+						.describe("The component key (preferred for exact match)"),
+					componentName: z
+						.string()
+						.optional()
+						.describe("The component name (used if key not provided)"),
+				}),
 			},
 			async ({ componentKey, componentName }) => {
 				try {
@@ -2655,26 +2683,28 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		);
 
 		// Tool 4: Get Token Values (~2000 tokens response max)
-		server.tool(
+		server.registerTool(
 			"figma_get_token_values",
-			"Get actual values for design tokens (colors, spacing, etc). Use after figma_get_design_system_summary to get specific token values for implementation.",
 			{
-				type: z
-					.enum(["colors", "spacing", "all"])
-					.optional()
-					.default("all")
-					.describe("Type of tokens to retrieve"),
-				filter: z
-					.string()
-					.optional()
-					.describe(
-						"Filter token names (e.g., 'primary' to get all primary colors)",
-					),
-				limit: z
-					.number()
-					.optional()
-					.default(50)
-					.describe("Maximum tokens to return (default: 50)"),
+				description: "Get actual values for design tokens (colors, spacing, etc). Use after figma_get_design_system_summary to get specific token values for implementation.",
+				inputSchema: z.object({
+					type: z
+						.enum(["colors", "spacing", "all"])
+						.optional()
+						.default("all")
+						.describe("Type of tokens to retrieve"),
+					filter: z
+						.string()
+						.optional()
+						.describe(
+							"Filter token names (e.g., 'primary' to get all primary colors)",
+						),
+					limit: z
+						.number()
+						.optional()
+						.default(50)
+						.describe("Maximum tokens to return (default: 50)"),
+				}),
 			},
 			async ({ type, filter, limit }) => {
 				try {
@@ -2772,9 +2802,10 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		);
 
 		// Tool 5: Instantiate Component
-		server.tool(
+		server.registerTool(
 			"figma_get_library_components",
-			`Discover published components from a shared/team library file.
+			{
+				description: `Discover published components from a shared/team library file.
 
 **USE THIS when you need to use components from a published design system library** (a different file than the one currently open). This bridges the gap between library discovery and instantiation.
 
@@ -2788,42 +2819,43 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 **MULTI-FILE TIP:** If you need to find a specific component and REST API search returns too many results, you can switch to the library file via figma_navigate, use figma_execute to find the exact component and its variant key, then switch back.
 
 **NOTE:** Requires FIGMA_ACCESS_TOKEN to be set (uses the Figma REST API to read the library file).`,
-			{
-				libraryFileUrl: z
-					.string()
-					.optional()
-					.describe(
-						"The URL of the library file (e.g., https://www.figma.com/design/abc123/My-Design-System). Either this or libraryFileKey is required.",
-					),
-				libraryFileKey: z
-					.string()
-					.optional()
-					.describe(
-						"The file key of the library file (e.g., 'abc123'). Either this or libraryFileUrl is required.",
-					),
-				query: z
-					.string()
-					.optional()
-					.describe(
-						"Search query to filter components by name (e.g., 'Button', 'Card'). Leave empty to get all components.",
-					),
-				limit: z
-					.number()
-					.optional()
-					.default(25)
-					.describe("Maximum results to return (default: 25, max: 100)"),
-				offset: z
-					.number()
-					.optional()
-					.default(0)
-					.describe("Offset for pagination"),
-				includeVariants: z
-					.boolean()
-					.optional()
-					.default(false)
-					.describe(
-						"Include individual variant components (default: false, only returns component sets)",
-					),
+				inputSchema: z.object({
+					libraryFileUrl: z
+						.string()
+						.optional()
+						.describe(
+							"The URL of the library file (e.g., https://www.figma.com/design/abc123/My-Design-System). Either this or libraryFileKey is required.",
+						),
+					libraryFileKey: z
+						.string()
+						.optional()
+						.describe(
+							"The file key of the library file (e.g., 'abc123'). Either this or libraryFileUrl is required.",
+						),
+					query: z
+						.string()
+						.optional()
+						.describe(
+							"Search query to filter components by name (e.g., 'Button', 'Card'). Leave empty to get all components.",
+						),
+					limit: z
+						.number()
+						.optional()
+						.default(25)
+						.describe("Maximum results to return (default: 25, max: 100)"),
+					offset: z
+						.number()
+						.optional()
+						.default(0)
+						.describe("Offset for pagination"),
+					includeVariants: z
+						.boolean()
+						.optional()
+						.default(false)
+						.describe(
+							"Include individual variant components (default: false, only returns component sets)",
+						),
+				}),
 			},
 			async ({
 				libraryFileUrl,
@@ -3626,18 +3658,16 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				try {
 					// The MCP SDK enforces one-request-per-transport in stateless mode
 					// ("Stateless transport cannot be reused across requests"), so we
-					// create a fresh transport + server per request — same pattern as
-					// the Cloudflare entry point (src/index.ts).
+					// create a fresh transport + server per request.
 					const transport = new StreamableHTTPServerTransport({
 						sessionIdGenerator: undefined,
 					});
-					const reqServer = new McpServer(
+					// IdentifiedMcpServer: every registered handler gets `_mcp` tagging
+					// and `[figma-console-mcp]` error prefixing.
+					const reqServer = new IdentifiedMcpServer(
 						{ name: "Figma Console MCP (Local)", version: SERVER_VERSION },
 						{ instructions: MCP_SERVER_INSTRUCTIONS },
 					);
-					// Must wrap BEFORE registerTools() so every registered handler gets
-					// `_mcp` tagging and `[figma-console-mcp]` error prefixing.
-					wrapServerForIdentity(reqServer);
 					this.registerTools(reqServer);
 					await reqServer.connect(transport);
 					res.once("close", () => {

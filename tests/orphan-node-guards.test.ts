@@ -1,4 +1,5 @@
 // tests/orphan-node-guards.test.ts
+import { asRegisterTool } from "./helpers/as-register-tool";
 import * as fs from "fs";
 import * as path from "path";
 import { registerWriteTools } from "../src/core/write-tools";
@@ -35,7 +36,7 @@ describe("figma_create_child", () => {
 	it("schema accepts every node type the plugin implements", () => {
 		const tools: Record<string, any> = {};
 		registerWriteTools(
-			{ tool: (n: string, _d: string, s: any, h: any) => (tools[n] = { s, h }) } as any,
+			{ registerTool: asRegisterTool((n: string, _d: string, s: any, h: any) => (tools[n] = { s, h })) } as any,
 			async () => ({}),
 		);
 		const nodeType = tools["figma_create_child"].s.nodeType;
