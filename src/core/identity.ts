@@ -10,6 +10,7 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
 
 export const MCP_NAME = "figma-console-mcp";
 
@@ -77,7 +78,9 @@ function tagToolResponse(result: unknown): unknown {
 /**
  * Monkey-patch an MCP server instance so every tool registered on it gets
  * identity tagging applied to its responses and an identity prefix on any
- * Error it throws — without modifying the ~97 individual tool handlers.
+ * Error it throws, and its schemas drop `propertyNames: {type:"string"}`
+ * (see quietStringRecordKeys) — without modifying the ~97 individual tool
+ * handlers.
  *
  * Call this once, immediately after constructing the McpServer, BEFORE any
  * tool registration calls run. The wrap is idempotent at the response level
@@ -100,6 +103,9 @@ export function wrapServerForIdentity(server: McpServer): void {
 			return originalTool(...args);
 		}
 
+		const seen = new WeakSet<object>();
+		for (const arg of args.slice(1, -1)) quietStringRecordKeys(arg, seen);
+
 		const handler = args[args.length - 1] as (...a: unknown[]) => unknown;
 
 		const wrappedHandler = async (...handlerArgs: unknown[]): Promise<unknown> => {
@@ -116,4 +122,78 @@ export function wrapServerForIdentity(server: McpServer): void {
 
 		return originalTool(...args.slice(0, -1), wrappedHandler);
 	};
+}
+
+interface ZodLike {
+	_zod: { def: Record<string, unknown> };
+}
+
+function isZodSchema(value: unknown): value is ZodLike {
+	return (
+		value !== null &&
+		typeof value === "object" &&
+		typeof (value as { _zod?: { def?: unknown } })._zod?.def === "object"
+	);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (value === null || typeof value !== "object") return false;
+	const proto = Object.getPrototypeOf(value);
+	return proto === Object.prototype || proto === null;
+}
+
+/** A bare z.string() key: converts to exactly `propertyNames: {type:"string"}`. */
+function isBareStringKey(key: unknown): boolean {
+	if (!isZodSchema(key)) return false;
+	const def = key._zod.def;
+	return (
+		def.type === "string" &&
+		def.format === undefined &&
+		!(Array.isArray(def.checks) && def.checks.length > 0) &&
+		!z.globalRegistry.has(key as unknown as z.ZodType)
+	);
+}
+
+/**
+ * zod 4 converts every z.record(z.string(), …) to JSON Schema with
+ * `propertyNames: {type:"string"}`. It says nothing (JSON object keys are
+ * always strings), and Gemini rejects the keyword with a 400, so tools/list
+ * must not carry it.
+ *
+ * The SDK builds tools/list JSON Schema with zod's own converter, and zod
+ * merges registry metadata into each schema's output — so registering
+ * `propertyNames: undefined` for a string-keyed record drops the keyword.
+ * Records whose keys actually constrain (patterns, enums, formats) keep their
+ * propertyNames.
+ *
+ * Walks zod schemas and plain objects (raw shapes, registration configs);
+ * anything else is ignored.
+ *
+ * Ported from upstream southleft/figma-console-mcp 2.3.3 src/core/identity.ts.
+ */
+export function quietStringRecordKeys(
+	value: unknown,
+	seen: WeakSet<object> = new WeakSet(),
+): void {
+	if (value === null || typeof value !== "object" || seen.has(value)) return;
+	seen.add(value);
+	if (Array.isArray(value)) {
+		for (const item of value) quietStringRecordKeys(item, seen);
+		return;
+	}
+	if (isZodSchema(value)) {
+		const def = value._zod.def;
+		if (def.type === "record" && isBareStringKey(def.keyType)) {
+			const schema = value as unknown as z.ZodType;
+			z.globalRegistry.add(schema, {
+				...(z.globalRegistry.get(schema) ?? {}),
+				propertyNames: undefined,
+			});
+		}
+		for (const child of Object.values(def)) quietStringRecordKeys(child, seen);
+		return;
+	}
+	if (isPlainObject(value)) {
+		for (const child of Object.values(value)) quietStringRecordKeys(child, seen);
+	}
 }
