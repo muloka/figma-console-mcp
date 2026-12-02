@@ -2558,8 +2558,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 // COMPONENT SET ARRANGEMENT WITH PROPER LABELS AND CONTAINER
 // Creates: White container frame -> Row labels (left) -> Column headers (top) -> Component set (center)
 // Uses auto-layout for proper alignment of labels with grid cells
-// NON-DESTRUCTIVE: variants are repositioned in place on the existing set, so
-// the set's node ID is preserved and placed instances are unaffected.
+// IN PLACE: variants are rearranged on the existing set, so the set keeps its
+// node ID and placed instances stay linked.
+// RE-RUN: replaces the container a previous run built around this set. If that
+// container also holds other components or instances, it is kept and the new
+// one goes beside it. Other component sets and their containers aren't touched.
 // ============================================================================
 
 // Configuration
@@ -2576,6 +2579,7 @@ const TITLE_COLOR = { r: 0.1, g: 0.1, b: 0.1 };  // Dark text
 const CONTAINER_PADDING = 40;
 const LABEL_GAP = 16;  // Gap between labels and component set
 const COLUMN_HEADER_HEIGHT = 32;
+const KEPT_CONTAINER_GAP = 80;  // Gap between a kept old container and the new one
 
 // Find the component set
 let componentSet = null;
@@ -2596,7 +2600,19 @@ if (!componentSet || componentSet.type !== "COMPONENT_SET") {
 	return { error: "Component set not found. Provide componentSetId, componentSetName, or select a component set." };
 }
 
-const page = figma.currentPage;
+// The set's own page: by id the set can be on any page. The plugin runs with
+// documentAccess "dynamic-page", so the page is loaded before anything on it
+// changes.
+let page = componentSet.parent;
+while (page && page.type !== "PAGE") {
+	page = page.parent;
+}
+if (!page) {
+	return { error: "Component set is not on a page." };
+}
+await page.loadAsync();
+const onCurrentPage = page.id === figma.currentPage.id;
+
 // Absolute page coordinates — the set may be nested inside a previous
 // arrangement container, so relative x/y would be wrong for placement
 const csAbsX = componentSet.absoluteTransform[0][2];
@@ -2684,27 +2700,62 @@ const csWidth = (totalCols * cellWidth) + ((totalCols - 1) * gap) + (edgePadding
 const csHeight = (totalRows * cellHeight) + ((totalRows - 1) * gap) + (edgePadding * 2);
 
 // ============================================================================
-// STEP 1: Remove old labels and container frames from previous arrangements
+// STEP 1: Find this set's container from a previous run (nothing changes here)
+// Only the nearest "Component Container" frame around this set is a candidate;
+// nothing else on the page is looked at. It is replaced only if nothing in it,
+// outside this set, is a component, component set or instance. Otherwise it is
+// kept and the new container goes beside it.
 // ============================================================================
-const isOldArrangementElement = (n) =>
-	(n.type === "TEXT" && (n.name.startsWith("Row: ") || n.name.startsWith("Col: "))) ||
-	(n.type === "FRAME" && (n.name === "Component Container" || n.name === "Row Labels" || n.name === "Column Headers"));
-
-// If the set lives inside a previous arrangement container (re-run case),
-// pull it out to the page first so cleanup can't delete it
-let ancestor = componentSet.parent;
-while (ancestor && ancestor.type !== "PAGE") {
-	if (isOldArrangementElement(ancestor)) {
-		page.appendChild(componentSet);
+let oldContainer = null;
+for (let n = componentSet.parent; n && n.type !== "PAGE"; n = n.parent) {
+	if (n.type === "FRAME" && n.name === "Component Container") {
+		oldContainer = n;
 		break;
 	}
-	ancestor = ancestor.parent;
 }
 
-const oldElements = page.children.filter(isOldArrangementElement);
-for (const el of oldElements) {
-	el.remove();
+// Walks the container's layers without entering this set: its own variants
+// are COMPONENTs and may hold instances (icons), which must not make the
+// container look shared
+const findOtherComponents = (node, found) => {
+	for (const child of node.children) {
+		if (child.id === componentSet.id) continue;
+		if (child.type === "COMPONENT" || child.type === "COMPONENT_SET" || child.type === "INSTANCE") {
+			found.push(child);
+		} else if ("children" in child) {
+			findOtherComponents(child, found);
+		}
+	}
+	return found;
+};
+
+// Recorded before anything changes: a kept container hugs its contents and
+// shrinks once the set moves out of it
+let oldParent = null;
+let oldIndex = -1;
+let oldX = 0;
+let oldY = 0;
+let oldWidth = 0;
+let keptReason = null;
+if (oldContainer) {
+	oldParent = oldContainer.parent;
+	oldIndex = oldParent.children.findIndex(n => n.id === oldContainer.id);
+	oldX = oldContainer.x;
+	oldY = oldContainer.y;
+	oldWidth = oldContainer.width;
+	const others = findOtherComponents(oldContainer, []);
+	if (others.length > 0) {
+		const named = others.slice(0, 3).map(n => '"' + n.name + '" (' + n.type + ")").join(", ");
+		keptReason = "It also holds other components or instances: " + named +
+			(others.length > 3 ? " and " + (others.length - 3) + " more" : "") +
+			". The set was moved out and the old container left in place.";
+	}
 }
+
+// Load fonts for labels before changing anything: if a font can't load, the
+// document is left as it was
+await figma.loadFontAsync({ family: "Inter", style: "Regular" });
+await figma.loadFontAsync({ family: "Inter", style: "Semi Bold" });
 
 // ============================================================================
 // STEP 2: Prepare the EXISTING component set for manual grid positioning.
@@ -2771,10 +2822,6 @@ componentSet.resize(csWidth, csHeight);
 // ============================================================================
 // STEP 4: Create white container frame with proper structure
 // ============================================================================
-
-// Load font for labels
-await figma.loadFontAsync({ family: "Inter", style: "Regular" });
-await figma.loadFontAsync({ family: "Inter", style: "Semi Bold" });
 
 // Create the main container frame (white background)
 const containerFrame = figma.createFrame();
@@ -2950,12 +2997,6 @@ componentSetWrapper.name = "Component Set Wrapper";
 componentSetWrapper.fills = [];
 componentSetWrapper.resize(csWidth, csHeight);
 
-// Move the existing component set inside wrapper (reparenting preserves the
-// node ID — placed instances are unaffected)
-componentSetWrapper.appendChild(componentSet);
-componentSet.x = 0;
-componentSet.y = 0;
-
 // Append to parent FIRST, then set layoutSizing
 gridColumn.appendChild(componentSetWrapper);
 componentSetWrapper.layoutSizingHorizontal = 'FIXED';
@@ -2963,18 +3004,54 @@ componentSetWrapper.layoutSizingVertical = 'FIXED';
 
 contentRow.appendChild(gridColumn);
 
-// Position container at original location
-containerFrame.x = csAbsX - CONTAINER_PADDING - 120;  // Account for row labels width
-containerFrame.y = csAbsY - CONTAINER_PADDING - TITLE_FONT_SIZE - 24 - COLUMN_HEADER_HEIGHT - gap;
+// ============================================================================
+// STEP 7: Place the container
+// On a re-run it goes in the old container's parent, directly above it in the
+// layer list (children[0] is the bottom layer): it takes the old one's index
+// and x/y once the old one is removed. Beside a kept container it sits to the
+// right of the width recorded before the set moved out.
+// On a first run it goes on the set's own page, at the set's original location.
+// ============================================================================
+if (oldContainer) {
+	oldParent.insertChild(oldIndex + 1, containerFrame);
+	containerFrame.x = keptReason ? oldX + oldWidth + KEPT_CONTAINER_GAP : oldX;
+	containerFrame.y = oldY;
+} else {
+	page.appendChild(containerFrame);
+	containerFrame.x = csAbsX - CONTAINER_PADDING - 120;  // Account for row labels width
+	containerFrame.y = csAbsY - CONTAINER_PADDING - TITLE_FONT_SIZE - 24 - COLUMN_HEADER_HEIGHT - gap;
+}
 
-// Select and zoom to show result
-figma.currentPage.selection = [containerFrame];
-figma.viewport.scrollAndZoomIntoView([containerFrame]);
+// ============================================================================
+// STEP 8: Move the set into its wrapper, then remove the old container
+// ============================================================================
+
+// Reparenting preserves the node ID — placed instances are unaffected
+componentSetWrapper.appendChild(componentSet);
+componentSet.x = 0;
+componentSet.y = 0;
+
+// Last, and only when it is being replaced: the set has already moved out
+let removedContainerId = null;
+if (oldContainer && !keptReason) {
+	removedContainerId = oldContainer.id;
+	oldContainer.remove();
+}
+
+// Select on the set's own page (each page keeps its own selection); zoom only
+// when that page is the one in view
+page.selection = [containerFrame];
+if (onCurrentPage) {
+	figma.viewport.scrollAndZoomIntoView([containerFrame]);
+}
 
 return {
 	success: true,
 	message: "Component set arranged in place with proper container, labels, and alignment. Set identity preserved — placed instances unaffected.",
 	containerId: containerFrame.id,
+	removedContainerId: removedContainerId,
+	keptContainer: keptReason ? { id: oldContainer.id, reason: keptReason } : null,
+	...(onCurrentPage ? {} : { setPage: { id: page.id, name: page.name } }),
 	componentSetId: componentSet.id,
 	componentSetName: componentSet.name,
 	grid: {
@@ -3006,7 +3083,7 @@ return {
 		{
 			description: `Organize a component set with Figma's native purple dashed visualization. Use after creating variants, adding states (hover/disabled/pressed), or when component sets need cleanup.
 
-Non-destructive: rearranges the existing variants in place (grid positions on the existing set's children), so the component set keeps its node ID and all placed instances remain intact. Arranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. Safe to run on component sets with placed instances, and safe to re-run.`,
+Arranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. The variants are rearranged in place on the existing set, so the component set keeps its node ID and placed instances stay linked. Re-running replaces the container a previous run built around this set; if that container also holds other components or instances, it is kept and the new container goes beside it. Other component sets and their containers aren't touched.`,
 			inputSchema: z.object({
 				componentSetId: z
 					.string()
