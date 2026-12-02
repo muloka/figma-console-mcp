@@ -34,6 +34,22 @@ describe("VariablesCache", () => {
 		expect(onInvalidate).toHaveBeenCalledWith("A");
 	});
 
+	it("invalidateFile(vars:A) invalidates file A, as invalidateFile(A) does", () => {
+		const onInvalidate = jest.fn();
+		const cache = new VariablesCache(onInvalidate);
+		cache.set("A", entry());
+		cache.set("vars:A", entry());
+		const before = cache.generation("A");
+
+		cache.invalidateFile("vars:A");
+
+		expect(cache.has("A")).toBe(false);
+		expect(cache.has("vars:A")).toBe(false);
+		expect(cache.generation("A")).toBe(before + 1);
+		expect(onInvalidate).toHaveBeenCalledTimes(1);
+		expect(onInvalidate).toHaveBeenCalledWith("A");
+	});
+
 	it("generation(vars:A) equals generation(A)", () => {
 		const cache = new VariablesCache();
 		expect(cache.generation("vars:A")).toBe(cache.generation("A"));

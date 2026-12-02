@@ -14,6 +14,11 @@ import type { IFigmaConnector } from "../src/core/figma-connector";
 import { FigmaWebSocketServer } from "../src/core/websocket-server";
 import { WebSocketConnector } from "../src/core/websocket-connector";
 
+jest.mock("../src/core/logger", () => {
+	const quiet = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
+	return { createChildLogger: () => quiet, logger: quiet };
+});
+
 interface Deferred<T> {
 	promise: Promise<T>;
 	resolve: (value: T) => void;

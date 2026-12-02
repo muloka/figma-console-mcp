@@ -4,8 +4,8 @@
  * assertions on the node tree it leaves behind.
  *
  * The script removes only the container a previous run built around this
- * set, and only when nothing else in it is a component or an instance. It
- * works on the set's own page and touches nothing else.
+ * set, and only when it holds nothing but that previous arrangement. It works
+ * on the set's own page and touches nothing else.
  */
 
 import { registerWriteTools } from "../src/core/write-tools";
@@ -24,10 +24,18 @@ import {
 
 const tools: Record<string, { description: string; handler: (args: any) => Promise<any> }> = {};
 let sentScript: string | null = null;
+/** While figma_create_component_set runs: the fake its script runs against, and the set the bridge "created". */
+let creating: { fake: FakeFigma; set: FakeNode } | null = null;
 const connector = {
 	executeCodeViaUI: async (code: string) => {
 		sentScript = code;
+		if (creating) return { success: true, result: await runScript(creating.fake, code) };
 		return { success: true, result: { success: true } };
+	},
+	createComponentSet: async () => {
+		if (!creating) throw new Error("createComponentSet called outside createArranged");
+		const { set } = creating;
+		return { success: true, data: { componentSet: { id: set.id, name: set.name }, variantCount: set.children.length } };
 	},
 };
 registerWriteTools(
@@ -46,10 +54,31 @@ async function arrangeScript(args: Record<string, unknown>): Promise<string> {
 	return sentScript;
 }
 
-/** Runs the tool's script against the fake, as the plugin would. */
-async function arrange(fake: FakeFigma, args: Record<string, unknown>): Promise<any> {
-	const script = await arrangeScript(args);
+/** Runs a generated script against the fake, as the plugin would. */
+function runScript(fake: FakeFigma, script: string): Promise<any> {
 	return new Function("figma", "return (async () => {\n" + script + "\n})();")(fake.figma);
+}
+
+/** Runs the tool's script against the fake. */
+async function arrange(fake: FakeFigma, args: Record<string, unknown>): Promise<any> {
+	return runScript(fake, await arrangeScript(args));
+}
+
+/**
+ * Runs figma_create_component_set with autoArrange as if the bridge had just
+ * combined `set`; its arrange script runs against the fake. Returns the reply.
+ */
+async function createArranged(fake: FakeFigma, set: FakeNode): Promise<any> {
+	creating = { fake, set };
+	try {
+		const reply = await tools.figma_create_component_set.handler({
+			componentIds: set.children.map((v) => v.id),
+			autoArrange: true,
+		});
+		return JSON.parse(reply.content[0].text);
+	} finally {
+		creating = null;
+	}
 }
 
 // ============================================================================
@@ -63,9 +92,15 @@ const VARIANTS = [
 	"Size=L, State=Hover",
 ];
 
-function componentSet(fake: FakeFigma, parent: FakeNode, name: string, at = { x: 0, y: 0 }): FakeNode {
+function componentSet(
+	fake: FakeFigma,
+	parent: FakeNode,
+	name: string,
+	at = { x: 0, y: 0 },
+	variants = VARIANTS,
+): FakeNode {
 	const set = fake.add(parent, "COMPONENT_SET", { name, ...at, width: 300, height: 200 });
-	VARIANTS.forEach((variant, i) => {
+	variants.forEach((variant, i) => {
 		fake.add(set, "COMPONENT", { name: variant, x: i * 10, y: i * 5, width: 80, height: 40 });
 	});
 	return set;
@@ -86,6 +121,17 @@ function containerOf(node: FakeNode): FakeNode {
 	const [container] = containersAround(node);
 	if (!container) throw new Error(`${node.name} is in no Component Container`);
 	return container;
+}
+
+/** The layer at `path` (child names) inside `node`. */
+function layerAt(node: FakeNode, path: string[]): FakeNode {
+	let found = node;
+	for (const name of path) {
+		const next = found.children.find((c) => c.name === name);
+		if (!next) throw new Error(`No "${name}" in "${found.name}"`);
+		found = next;
+	}
+	return found;
 }
 
 function pageOf(node: FakeNode): FakeNode | undefined {
@@ -197,8 +243,31 @@ describe("figma_arrange_component_set script", () => {
 		}
 	});
 
-	it.each(["COMPONENT", "INSTANCE"])(
-		"a container that also holds another component or an instance is kept (%s)",
+	it.each([
+		["one property", ["State=Default", "State=Hover"]],
+		["three properties", [
+			"Tone=Dark, Size=S, State=Default",
+			"Tone=Dark, Size=L, State=Hover",
+			"Tone=Light, Size=S, State=Default",
+			"Tone=Light, Size=L, State=Hover",
+		]],
+	])("a re-run over a set with %s replaces the container the first run built", async (_shape, variants) => {
+		const fake = createFakeFigma();
+		const page = fake.figma.currentPage;
+		const a = componentSet(fake, page, "A", { x: 0, y: 0 }, variants);
+
+		await arrange(fake, { componentSetId: a.id });
+		const old = containerOf(a);
+		const result = await arrange(fake, { componentSetId: a.id });
+
+		expect(result.keptContainer).toBeNull();
+		expect(result.removedContainerId).toBe(old.id);
+		expect(old.removed).toBe(true);
+		expect(containersAround(a)).toHaveLength(1);
+	});
+
+	it.each(["COMPONENT", "INSTANCE", "COMPONENT_SET"])(
+		"a container that also holds another component, component set or instance is kept (%s)",
 		async (type) => {
 			const fake = createFakeFigma();
 			const page = fake.figma.currentPage;
@@ -230,6 +299,58 @@ describe("figma_arrange_component_set script", () => {
 			expect(result.removedContainerId).toBeNull();
 		},
 	);
+
+	it.each([
+		["a text note in the container", [], "TEXT", "Note"],
+		["a rectangle beside the set in its wrapper", ["Content Row", "Grid Column", "Component Set Wrapper"], "RECTANGLE", "Swatch"],
+		["an instance inside Content Row", ["Content Row"], "INSTANCE", "Badge"],
+		["an extra frame in Grid Column", ["Content Row", "Grid Column"], "FRAME", "Notes"],
+		["a frame inside a row label", ["Content Row", "Row Labels", "Row: S"], "FRAME", "Marker"],
+		["a layer inside a spacer", ["Content Row", "Row Labels", "Spacer"], "ELLIPSE", "Dot"],
+	])("a container that also holds %s is kept, and the reason names it", async (_where, path, type, name) => {
+		const fake = createFakeFigma();
+		const page = fake.figma.currentPage;
+		const a = componentSet(fake, page, "A");
+
+		await arrange(fake, { componentSetId: a.id });
+		const old = containerOf(a);
+		const holder = layerAt(old, path as string[]);
+		const stray = fake.add(holder, type as string, { name: name as string });
+
+		const result = await arrange(fake, { componentSetId: a.id });
+
+		expect(old.removed).toBe(false);
+		expect(old.parent).toBe(page);
+		expect(stray.parent).toBe(holder);
+		expect(isDescendant(stray, old)).toBe(true);
+		const container = containerOf(a);
+		expect(container).not.toBe(old);
+		expect(containersAround(a)).toHaveLength(1);
+		expect(result.removedContainerId).toBeNull();
+		expect(result.keptContainer).toEqual({
+			id: old.id,
+			reason: expect.stringContaining(`It also holds layers the arranger didn't make: "${name}" (${type})`),
+		});
+	});
+
+	it("the kept reason names three foreign layers and counts the rest", async () => {
+		const fake = createFakeFigma();
+		const page = fake.figma.currentPage;
+		const a = componentSet(fake, page, "A");
+		await arrange(fake, { componentSetId: a.id });
+		const old = containerOf(a);
+		fake.add(old, "TEXT", { name: "Note 1" });
+		fake.add(old, "RECTANGLE", { name: "Box" });
+		fake.add(old, "INSTANCE", { name: "Badge" });
+		fake.add(old, "TEXT", { name: "Note 2" });
+		fake.add(old, "FRAME", { name: "Group" });
+
+		const result = await arrange(fake, { componentSetId: a.id });
+
+		expect(result.keptContainer.reason).toContain(
+			'"Note 1" (TEXT), "Box" (RECTANGLE), "Badge" (INSTANCE) and 2 more',
+		);
+	});
 
 	it("A's own variants don't make its container look shared", async () => {
 		const fake = createFakeFigma();
@@ -406,5 +527,45 @@ describe("figma_arrange_component_set script", () => {
 		expect(description).not.toMatch(/non-destructive/i);
 		expect(description).not.toMatch(/safe to re-run/i);
 		expect(description).toMatch(/other component sets/i);
+	});
+});
+
+describe("figma_create_component_set with autoArrange", () => {
+	it("never takes the frame a new set was created in for its container", async () => {
+		const fake = createFakeFigma();
+		const page = fake.figma.currentPage;
+		const frame = fake.add(page, "FRAME", { name: "Component Container", x: 50, y: 60 });
+		const a = componentSet(fake, frame, "A");
+
+		const reply = await createArranged(fake, a);
+
+		expect(frame.removed).toBe(false);
+		expect(frame.parent).toBe(page);
+		const container = containerOf(a);
+		expect(container).not.toBe(frame);
+		expect(containersAround(a)).toEqual([container]);
+		expect(reply.arrange).toMatchObject({
+			arranged: true,
+			containerId: container.id,
+			removedContainerId: null,
+			keptContainer: null,
+		});
+		expect(reply.arrange).not.toHaveProperty("setPage");
+	});
+
+	it("relays the arrange result's container fields and the set's page", async () => {
+		const { fake, other, a } = setOnAnotherPage();
+
+		const reply = await createArranged(fake, a);
+
+		expect(reply.success).toBe(true);
+		expect(reply.arrange).toEqual({
+			arranged: true,
+			containerId: containerOf(a).id,
+			grid: expect.objectContaining({ rows: 2, columns: 2 }),
+			removedContainerId: null,
+			keptContainer: null,
+			setPage: { id: other.id, name: "Other" },
+		});
 	});
 });

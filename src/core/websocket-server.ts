@@ -1004,9 +1004,10 @@ export class FigmaWebSocketServer extends EventEmitter {
 
   /**
    * Later reads start fresh instead of joining one in flight. Reads already in
-   * flight still settle for the callers that joined them. Called whenever the
-   * variables cache is invalidated, so a read that starts after a write or an
-   * edit never receives what a read from before it returns.
+   * flight still settle for the callers that joined them. Called whenever
+   * either cache (variables or design-system manifest) is invalidated, so a
+   * read that starts after a write or an edit never receives what a read from
+   * before it returns.
    *
    * With a `fileKey`, only that file's reads end: keys are `<COMMAND>:<fileKey>`
    * and the whole file key must match, so "A" never ends a read of "AB". A key

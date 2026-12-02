@@ -200,22 +200,31 @@ describe("shared variable reads", () => {
 	it("invalidating a cache wired to forgetSharedReads stops a later read joining an earlier one", async () => {
 		const { server, connector, sendCommand, sends } = setup();
 		// The wiring the server uses for its own variables cache.
-		const cache = new VariablesCache(() => server.forgetSharedReads());
+		const cache = new VariablesCache((k) => server.forgetSharedReads(k));
 
 		const beforeWrite = connector.readVariables("A");
 		cache.clear(); // a variable write
 		const afterWrite = connector.readVariables("A");
 		expect(sendCommand).toHaveBeenCalledTimes(2);
 
-		cache.delete("A"); // a document edit in A
-		const afterEdit = connector.readVariables("A");
+		const readOfB = connector.readVariables("B");
 		expect(sendCommand).toHaveBeenCalledTimes(3);
 
-		const data = sends.map((_, i) => snapshot("A", `read-${i}`));
+		cache.delete("A"); // a document edit in A
+		const afterEdit = connector.readVariables("A");
+		expect(sendCommand).toHaveBeenCalledTimes(4);
+
+		// An edit in A doesn't end B's shared read: a later read of B joins it.
+		const joinsB = connector.readVariables("B");
+		expect(sendCommand).toHaveBeenCalledTimes(4);
+
+		const data = sends.map((send, i) => snapshot(send.targetFileKey ?? "?", `read-${i}`));
 		sends.forEach((send, i) => send.reply.resolve({ success: true, data: data[i] }));
 		expect(await beforeWrite).toBe(data[0]);
 		expect(await afterWrite).toBe(data[1]);
-		expect(await afterEdit).toBe(data[2]);
+		expect(await readOfB).toBe(data[2]);
+		expect(await afterEdit).toBe(data[3]);
+		expect(await joinsB).toBe(data[2]);
 	});
 
 	it("shareRead removes a settled read, so a later read of the same key runs again", async () => {

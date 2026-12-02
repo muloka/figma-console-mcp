@@ -10,7 +10,7 @@ describe("local.ts cache wiring", () => {
 		const out = execFileSync(
 			process.execPath,
 			["--import", "tsx", "tests/helpers/cache-hooks.ts", testRunMarker()],
-			{ cwd: REPO_ROOT, env: childEnv(), encoding: "utf8" },
+			{ cwd: REPO_ROOT, env: childEnv(), encoding: "utf8", timeout: 30_000 },
 		);
 		expect(JSON.parse(out)).toEqual({ first: ["A", "B", null, null], second: [] });
 	});

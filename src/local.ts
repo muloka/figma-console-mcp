@@ -277,10 +277,12 @@ class LocalFigmaConsoleMCP {
 	// In-memory cache for variables data to avoid MCP token limits
 	// Maps fileKey -> {data, timestamp}
 	//
-	// Every invalidation (a write's clear(), the documentChange and
-	// fileDisconnected deletes) also ends in-flight read sharing: a read that
-	// starts after the invalidation must not join a read that started before
-	// it, or it would store pre-change data under the new generation.
+	// Every invalidation also ends in-flight read sharing, for the files it
+	// invalidates: a read that starts after the invalidation must not join a
+	// read that started before it, or it would store pre-change data under the
+	// new generation. A write's clear() ends every file's shared reads. Document
+	// changes and disconnects invalidate per file, through attachCacheInvalidation
+	// (src/core/cache-invalidation.ts), and end only that file's shared reads.
 	private variablesCache = new VariablesCache((fileKey) => this.wsServer?.forgetSharedReads(fileKey));
 	// Design-system manifests, one per file; its invalidations end shared reads the same way.
 	private manifestCache = new DesignSystemManifestCache((fileKey) => this.wsServer?.forgetSharedReads(fileKey));

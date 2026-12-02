@@ -61,8 +61,8 @@ const KIND_HINTS: Record<ToolKind, Omit<ToolHints, "openWorldHint">> = {
 export const HINT_OVERRIDES: Record<string, Partial<Omit<ToolHints, "openWorldHint">>> = {
 	// mode "append" adds the same annotations again on every call.
 	figma_set_annotations: { idempotentHint: false },
-	// Each run removes and rebuilds the container and labels as new nodes, and
-	// re-anchors the layout on the set's current position, so repeats drift.
+	// Each run builds the container, title and labels as new nodes with new IDs,
+	// even when it replaces the previous run's container, so a repeat changes the document again.
 	figma_arrange_component_set: { idempotentHint: false },
 	// A repeated id in nodeIds moves the anchor node, so the next run anchors elsewhere.
 	figjam_auto_arrange: { idempotentHint: false },

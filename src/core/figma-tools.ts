@@ -639,8 +639,10 @@ function evictOldestCacheEntry(
 		}
 
 		if (oldestKey) {
-			// Evict, not delete: making room isn't an invalidation, and a delete
-			// would stop the read about to store here from storing.
+			// Evict, not delete: making room isn't an invalidation. A delete would
+			// invalidate the evicted key's file: its reads still in flight could
+			// no longer store, and its shared reads would end. The store that
+			// called this has already passed its own check, so it stores either way.
 			evictCacheEntry(cache, oldestKey);
 			logger.info({ evictedKey: oldestKey }, 'Evicted oldest cache entry (LRU)');
 		}
@@ -2064,7 +2066,7 @@ export function registerFigmaAPITools(
 							// Store in cache with LRU eviction, unless a write or edit
 							// invalidated the cache while this read ran.
 							if (variablesCache) {
-									const stored = setCacheIfCurrent(variablesCache, fileKey, {
+								const stored = setCacheIfCurrent(variablesCache, fileKey, {
 									data: dataForCache,
 									timestamp: Date.now(),
 								}, startedAt, () => evictOldestCacheEntry(variablesCache));
@@ -2330,7 +2332,7 @@ export function registerFigmaAPITools(
 							// (same poisoning fix as the primary REST path above), unless
 							// the cache was invalidated while this read ran.
 							if (variablesCache) {
-									setCacheIfCurrent(variablesCache, fileKey, {
+								setCacheIfCurrent(variablesCache, fileKey, {
 									data: {
 										fileKey,
 										source: "rest_api",

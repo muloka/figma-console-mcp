@@ -43,8 +43,12 @@ export class VariablesCache extends Map<string, VariablesCacheEntry> {
 		return this.#generations.get(fileKeyOfCacheKey(key));
 	}
 
-	/** Drops a file's entries (plain and `vars:`) and invalidates it once. */
-	invalidateFile(fileKey: string): void {
+	/**
+	 * Drops a file's entries (plain and `vars:`) and invalidates it once.
+	 * Takes a file key or either cache key: "vars:A" invalidates file "A".
+	 */
+	invalidateFile(key: string): void {
+		const fileKey = fileKeyOfCacheKey(key);
 		super.delete(fileKey);
 		super.delete(VARS_PREFIX + fileKey);
 		this.#invalidated(fileKey);

@@ -1850,7 +1850,7 @@
   },
   {
     "name": "figma_arrange_component_set",
-    "description": "Organize a component set with Figma's native purple dashed visualization. Use after creating variants, adding states (hover/disabled/pressed), or when component sets need cleanup.\n\nArranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. The variants are rearranged in place on the existing set, so the component set keeps its node ID and placed instances stay linked. Re-running replaces the container a previous run built around this set; if that container also holds other components or instances, it is kept and the new container goes beside it. Other component sets and their containers aren't touched.",
+    "description": "Organize a component set with Figma's native purple dashed visualization. Use after creating variants, adding states (hover/disabled/pressed), or when component sets need cleanup.\n\nArranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. The variants are rearranged in place on the existing set, so the component set keeps its node ID and placed instances stay linked. Re-running replaces the container a previous run built around this set, only when it holds nothing but that previous arrangement; if it holds anything else (other components or instances, notes, images…), it is kept and the new container goes beside it. Other component sets and their containers aren't touched.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

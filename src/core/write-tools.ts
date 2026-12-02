@@ -2553,6 +2553,8 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		componentSetId: string | null,
 		componentSetName: string | null,
 		options?: { gap?: number; cellPadding?: number; columnProperty?: string },
+		// figma_create_component_set sets it: its new set has no container of its own
+		{ freshSet = false }: { freshSet?: boolean } = {},
 	): string => `
 // ============================================================================
 // COMPONENT SET ARRANGEMENT WITH PROPER LABELS AND CONTAINER
@@ -2560,9 +2562,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 // Uses auto-layout for proper alignment of labels with grid cells
 // IN PLACE: variants are rearranged on the existing set, so the set keeps its
 // node ID and placed instances stay linked.
-// RE-RUN: replaces the container a previous run built around this set. If that
-// container also holds other components or instances, it is kept and the new
-// one goes beside it. Other component sets and their containers aren't touched.
+// RE-RUN: replaces the container a previous run built around this set, only
+// when it holds nothing but that previous arrangement. If it holds anything
+// else (other components or instances, notes, images...), it is kept and the
+// new one goes beside it. Other component sets and their containers aren't
+// touched.
 // ============================================================================
 
 // Configuration
@@ -2702,28 +2706,53 @@ const csHeight = (totalRows * cellHeight) + ((totalRows - 1) * gap) + (edgePaddi
 // ============================================================================
 // STEP 1: Find this set's container from a previous run (nothing changes here)
 // Only the nearest "Component Container" frame around this set is a candidate;
-// nothing else on the page is looked at. It is replaced only if nothing in it,
-// outside this set, is a component, component set or instance. Otherwise it is
-// kept and the new container goes beside it.
+// nothing else on the page is looked at. It is replaced only if it holds
+// nothing but what STEPS 4-6 build around this set. Anything else in it is
+// someone else's: the container is kept and the new one goes beside it.
+// A set figma_create_component_set has just combined has no container of its
+// own, so for it there is no candidate (freshSet), whatever frame it is in.
 // ============================================================================
+const freshSet = ${JSON.stringify(freshSet)};
 let oldContainer = null;
-for (let n = componentSet.parent; n && n.type !== "PAGE"; n = n.parent) {
+for (let n = componentSet.parent; n && !freshSet && n.type !== "PAGE"; n = n.parent) {
 	if (n.type === "FRAME" && n.name === "Component Container") {
 		oldContainer = n;
 		break;
 	}
 }
 
-// Walks the container's layers without entering this set: its own variants
-// are COMPONENTs and may hold instances (icons), which must not make the
-// container look shared
-const findOtherComponents = (node, found) => {
+// What STEPS 4-6 build, by part: [type, name, part] for each child a part may
+// hold. A name ending in "*" matches by prefix; "*" alone matches any name.
+// Absent parts are fine: this lists what may be there, not what must be.
+const ARRANGER_PARTS = {
+	container: [["TEXT", "Title", "leaf"], ["FRAME", "Content Row", "contentRow"]],
+	contentRow: [["FRAME", "Row Labels", "rowLabels"], ["FRAME", "Grid Column", "gridColumn"]],
+	rowLabels: [["FRAME", "Spacer", "leaf"], ["FRAME", "Row Gap", "leaf"], ["FRAME", "Row: *", "labelCell"]],
+	gridColumn: [["FRAME", "Column Headers", "columnHeaders"], ["FRAME", "Component Set Wrapper", "leaf"]],
+	columnHeaders: [["FRAME", "Col: *", "labelCell"]],
+	labelCell: [["TEXT", "*", "leaf"]],
+	leaf: [],
+};
+const partOf = (parentPart, node) => {
+	for (const [type, name, part] of ARRANGER_PARTS[parentPart]) {
+		const nameMatches = name.endsWith("*") ? node.name.startsWith(name.slice(0, -1)) : node.name === name;
+		if (node.type === type && nameMatches) return part;
+	}
+	return null;
+};
+
+// Walks the container's layers, skipping this set wherever it is: its own
+// variants are COMPONENTs and may hold instances (icons), which must not make
+// the container look shared. The wrapper is a leaf because the set is its only
+// layer. A foreign layer is reported once, not walked into.
+const findForeignLayers = (node, part, found) => {
 	for (const child of node.children) {
 		if (child.id === componentSet.id) continue;
-		if (child.type === "COMPONENT" || child.type === "COMPONENT_SET" || child.type === "INSTANCE") {
+		const childPart = partOf(part, child);
+		if (childPart === null) {
 			found.push(child);
 		} else if ("children" in child) {
-			findOtherComponents(child, found);
+			findForeignLayers(child, childPart, found);
 		}
 	}
 	return found;
@@ -2743,11 +2772,11 @@ if (oldContainer) {
 	oldX = oldContainer.x;
 	oldY = oldContainer.y;
 	oldWidth = oldContainer.width;
-	const others = findOtherComponents(oldContainer, []);
-	if (others.length > 0) {
-		const named = others.slice(0, 3).map(n => '"' + n.name + '" (' + n.type + ")").join(", ");
-		keptReason = "It also holds other components or instances: " + named +
-			(others.length > 3 ? " and " + (others.length - 3) + " more" : "") +
+	const foreign = findForeignLayers(oldContainer, "container", []);
+	if (foreign.length > 0) {
+		const named = foreign.slice(0, 3).map(n => '"' + n.name + '" (' + n.type + ")").join(", ");
+		keptReason = "It also holds layers the arranger didn't make: " + named +
+			(foreign.length > 3 ? " and " + (foreign.length - 3) + " more" : "") +
 			". The set was moved out and the old container left in place.";
 	}
 }
@@ -3083,7 +3112,7 @@ return {
 		{
 			description: `Organize a component set with Figma's native purple dashed visualization. Use after creating variants, adding states (hover/disabled/pressed), or when component sets need cleanup.
 
-Arranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. The variants are rearranged in place on the existing set, so the component set keeps its node ID and placed instances stay linked. Re-running replaces the container a previous run built around this set; if that container also holds other components or instances, it is kept and the new container goes beside it. Other component sets and their containers aren't touched.`,
+Arranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. The variants are rearranged in place on the existing set, so the component set keeps its node ID and placed instances stay linked. Re-running replaces the container a previous run built around this set, only when it holds nothing but that previous arrangement; if it holds anything else (other components or instances, notes, images…), it is kept and the new container goes beside it. Other component sets and their containers aren't touched.`,
 			inputSchema: z.object({
 				componentSetId: z
 					.string()
@@ -3314,6 +3343,9 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 				// Optional in-place grid arrangement — reuses the same script as
 				// figma_arrange_component_set. Creation already succeeded, so an
 				// arrange failure is reported as a warning, not an error.
+				// The set was just combined, so it has no container of its own:
+				// freshSet stops the script taking the frame it was created in
+				// (parentId) for one, so nothing is removed.
 				let arrange: any;
 				if (autoArrange && data.componentSet?.id) {
 					try {
@@ -3322,6 +3354,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 								data.componentSet.id,
 								null,
 								arrangeOptions,
+								{ freshSet: true },
 							),
 							25000,
 						);
@@ -3330,10 +3363,14 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 							arrangeResult.result &&
 							!arrangeResult.result.error
 						) {
+							const arranged = arrangeResult.result;
 							arrange = {
 								arranged: true,
-								containerId: arrangeResult.result.containerId,
-								grid: arrangeResult.result.grid,
+								containerId: arranged.containerId,
+								grid: arranged.grid,
+								removedContainerId: arranged.removedContainerId ?? null,
+								keptContainer: arranged.keptContainer ?? null,
+								...(arranged.setPage ? { setPage: arranged.setPage } : {}),
 							};
 						} else {
 							arrange = {

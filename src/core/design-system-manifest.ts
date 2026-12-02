@@ -233,7 +233,7 @@ export interface ManifestCacheEntry {
  * the hook reaches that server's bridge.
  */
 export class DesignSystemManifestCache {
-	private cache: Map<string, ManifestCacheEntry> = new Map();
+	readonly #cache = new Map<string, ManifestCacheEntry>();
 	private readonly TTL_MS = 5 * 60 * 1000; // 5 minutes
 	readonly #generations = new FileGenerations();
 	readonly #onInvalidate?: (fileKey?: string) => void;
@@ -248,10 +248,10 @@ export class DesignSystemManifestCache {
 
 	/** A TTL expiry drops the entry but isn't an invalidation: the generation stays. */
 	get(fileKey: string): ManifestCacheEntry | null {
-		const entry = this.cache.get(fileKey);
+		const entry = this.#cache.get(fileKey);
 		if (!entry) return null;
 		if (!this.isValid(entry)) {
-			this.cache.delete(fileKey);
+			this.#cache.delete(fileKey);
 			return null;
 		}
 		return entry;
@@ -270,7 +270,7 @@ export class DesignSystemManifestCache {
 		startedAt: number,
 	): boolean {
 		if (this.generation(fileKey) !== startedAt) return false;
-		this.cache.set(fileKey, {
+		this.#cache.set(fileKey, {
 			manifest,
 			timestamp: Date.now(),
 			fileKey,
@@ -284,14 +284,14 @@ export class DesignSystemManifestCache {
 	 * entry: a build of that file may be in flight, and it must not store.
 	 */
 	invalidate(fileKey: string): void {
-		this.cache.delete(fileKey);
+		this.#cache.delete(fileKey);
 		this.#generations.bump(fileKey);
 		this.#onInvalidate?.(fileKey);
 	}
 
 	/** Drops every manifest and invalidates every file. */
 	invalidateAll(): void {
-		this.cache.clear();
+		this.#cache.clear();
 		this.#generations.bumpAll();
 		this.#onInvalidate?.();
 	}
@@ -302,7 +302,7 @@ export class DesignSystemManifestCache {
 
 	getStats(): { fileKey: string; age: number; componentCount: number; tokenCount: number }[] {
 		const stats: { fileKey: string; age: number; componentCount: number; tokenCount: number }[] = [];
-		for (const [fileKey, entry] of this.cache) {
+		for (const [fileKey, entry] of this.#cache) {
 			stats.push({
 				fileKey,
 				age: Math.round((Date.now() - entry.timestamp) / 1000),
