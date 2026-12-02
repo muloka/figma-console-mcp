@@ -180,6 +180,8 @@ As of 2026-07-20, synced onto upstream **v1.36.0**:
 | `lmwoswpp` | fix(bridge): never send a pinned file's commands to another file | Cherry-picked held-pin hunks from upstream `2484d1c7` (v2.3.3), with `src/local.ts` hand-ported to SDK v1. Holds a disconnected or not-yet-open pin in `_heldPin` so untargeted commands are refused rather than routed to another file (preserving stored `fileName` when re-held for the same key); explicit `fileKey` calls still reach other connected files; `figma_navigate` returns `isError` (`FILE_NOT_CONNECTED`) and `figma_list_open_files` reports `pinnedFileNotConnected` |
 | `vvyxvmmm` | fix(write-tools): escape batch/setup variable JSON with sandboxSafeJson | Fork-applied. Reuses upstream's `sandboxSafeJson` helper (`src/core/assets/plugin-scripts.ts`) on all six `JSON.stringify` interpolations in `figma_batch_create_variables`, `figma_batch_update_variables`, and `figma_setup_design_tokens` (upstream never applied it to those scripts). Prevents Figma's import-expression scanner and raw U+2028/U+2029 from failing batches on caller strings |
 | `mnkqsmpz` | fix(bridge): fall back to 127.0.0.1 when the IPv6 loopback can't be reached | Cherry-picked from upstream `33b18b4d` (v2.5.1), dropping the `docs/troubleshooting.md` hunk (references upstream v2.5.1). Probes `::1` once after default `localhost` bind and re-binds on `127.0.0.1` if unreachable; surfaces `loopbackFallback` in `figma_get_status`. Not live-tested on `::1` locally (WSL resolves `localhost` to IPv4) |
+| `szzlynuk` | fix(identity): cap stdio tool results at 8 MB; HTTP stays uncapped | Fork-applied partial port of upstream `capToolResponse` and `MAX_TOOL_RESPONSE_BYTES` (`src/core/identity.ts`, v2.5.1). Upstream caps every transport. Here the cap is a `withToolIdentity` option used only by `StdioMcpServer`, including the server built for a `server/discover` → `initialize` fallback, so `MCP_HTTP_PORT` results stay uncapped. `stampToolResult` and `onToolCall` not taken |
+| `nmoupvyv` | feat: declare MCP tool annotations on every tool | Port of upstream `src/core/tool-annotations.ts` (`d1b831d0`, unchanged through v2.5.1), pruned from 161 entries to this fork's 116 with every kept classification unchanged. `registerTools(target)` applies it to every server. A new tool needs an entry or `tests/tool-annotations.test.ts` fails, so a cherry-picked upstream tool brings its entry along |
 
 Changes whose only content is maintaining *this file* are not listed above —
 they would add a row saying they added a row. `zlkukozk` is listed because it
@@ -210,7 +212,7 @@ Considered and not taken:
 | `1c1ffbc2` (v2.1.0) | `src/core/bridge-result.ts`: in the shared response path (`websocket-server.ts:520`), any `{success:false}` plugin reply rejects, except EXECUTE_CODE | Every used tool is already covered. `rename_node` was guarded upstream before v1.36; `rename_variable`/`delete_variable` by `olmpyolytzzy`; `get_status`/`get_variables` check their own payloads. `execute`, both batch tools and `setup_design_tokens` ride EXECUTE_CODE, which it exempts. If ever wanted, it's a small conflict: the response hunk's context includes `this.clearStall(...)` from `088228df`, which was not taken. Side effect: it makes `figma_update_variable`'s "value had already applied" note unreachable |
 | `2484d1c7` (v2.3.3) | Held pin. A pinned file that disconnects keeps the pin, untargeted commands are refused, and `figma_navigate` to an unconnected file returns `isError` `FILE_NOT_CONNECTED` | **Taken (`lmwoswpp`, 2026-12-01).** Originally deferred because the consumer sends `fileKey` on writes and never uses `lock`; taken once agents also shared the daemon directly and used `figma_navigate({ lock: true })`. `websocket-server.ts` and `tests/websocket-bridge.test.ts` merged clean; `local.ts` hand-ported (~25 lines) |
 | `1ad206a5` (v2.1.2, #155) | Explains "all bridge ports are taken" | Reads `PortFileData.lastToolCall` from upstream's LRU work, which the fork lacks. The consumer could never see it: with no WS port bound, `mcpHttpPort` is never advertised (fork `local.ts:3882`) |
-| `79e604be` (v2.1.2) | hono 4.13.23, @hono/node-server 2.1.11, and an `overrides` entry so `agents` shares SDK 1.32 | Fork `npm audit --omit=dev`: 25 packages (1 critical, 17 high), none reachable from the local daemon. They are Cloud-only (the SDK 1.26 nested under `agents`, the `@cloudflare/puppeteer` tree) or SDK transitives (express, body-parser, qs, proxy-addr) that `node:http` serving never runs. Lockfile-only bumps within SDK 1.32.2's ranges plus the one `overrides` line would clear most of the count, `mplnqyxt`-style. That is hygiene only. The one reachable advisory, zod GHSA-mrhx-c7xc-m3w5 (oversized-collection validation; needs a hostile local client), is fixed only in zod ≥ 4.6.6 |
+| `79e604be` (v2.1.2) | hono 4.13.23, @hono/node-server 2.1.11, and an `overrides` entry so `agents` shares SDK 1.32 | Fork `npm audit --omit=dev`: 25 packages (1 critical, 17 high), none reachable from the local daemon. They are Cloud-only (the SDK 1.26 nested under `agents`, the `@cloudflare/puppeteer` tree) or SDK transitives (express, body-parser, qs, proxy-addr) that `node:http` serving never runs. Lockfile-only bumps within SDK 1.32.2's ranges plus the one `overrides` line would clear most of the count, `mplnqyxt`-style. That is hygiene only. The one reachable advisory, zod GHSA-mrhx-c7xc-m3w5 (oversized-collection validation; needs a hostile local client), is fixed only in zod ≥ 4.6.6. **Closed:** the fork has been on zod 4.6.7 since 0.6.0 |
 
 **Untouched on the used surface.**
 - No 2.x commit touches `ui.html`, `websocket-connector.ts`, `figma-connector.ts`
@@ -305,6 +307,29 @@ contract changes (`FIGMA_MCP_HTTP_PORT`, port-file `mcpHttpUrl`, sessions for
   `figma_find_usages` (`src/core/usage-tools.ts`) is Plugin-API-only and walks
   the alias closure, so a `figma_execute` script can replicate it.
 
+### 0.6.2 intake (2026-12-01) — two upstream ports
+
+A second pass over upstream, still at v2.5.1, for anything skipped only
+because porting it to SDK v1 / Zod 3 was expensive. Policy unchanged: frozen
+v1.36.0 base, cherry-picks only.
+
+- **Taken:** `szzlynuk` (the stdio response-size cap) and `nmoupvyv` (tool
+  annotations). See the delta table.
+- **Not taken, even on SDK v2:**
+  - Toolsets (`d1b831d0`). They hide the variable write tools unless
+    `FIGMA_TOOLSETS` is set, so the fork would have to default to all tools,
+    and MCP clients already load tools on demand.
+  - Elicitation confirmations (`confirm.ts`). They cover only
+    `figma_delete_variable_collection` and `figma_import_tokens`'s replace
+    mode, and stateless HTTP can't ask.
+  - MCP Tasks and Skills over MCP. They serve only the design-system tools.
+  - The `onToolCall` hook. It exists for LRU eviction, and the fork runs one
+    server.
+  - MCP Apps `e777225b`. It ports more directly now that the fork is on
+    ext-apps 2.0.4, but nothing that uses this fork renders MCP Apps.
+- `088228df`, `1c1ffbc2` and `1ad206a5` stay as decided above; their reasons
+  have nothing to do with the SDK.
+
 ### 0.6.0 — MCP SDK v2 + Zod 4 (2026-12-01)
 
 muloka/figma-console-mcp#13 moved Local Mode to MCP SDK v2 and Zod 4 without
@@ -322,7 +347,8 @@ moving the v1.36.0 base. What that means for cherry-picks from upstream 1.x
   Node HTTP transport from `@modelcontextprotocol/node`.
 - **Identity:** `wrapServerForIdentity` (instance patch) became
   `withToolIdentity` (class wrapper, ported from upstream 2.3.3 without its
-  response-size cap and onToolCall hook).
+  response-size cap and onToolCall hook). The cap followed in 0.6.2, on stdio
+  only (see 0.6.2 intake); `onToolCall` is still not taken.
 - **HTTP:** `MCP_HTTP_PORT` serves both protocol eras but keeps the fork's
   stateless 2025-era contract; upstream 2.x's `src/core/http-transport.ts`
   (`FIGMA_MCP_HTTP_PORT`, sessionful) is a different design — only its
