@@ -69,7 +69,10 @@ Run the plugin in each file you want the agent to work in. It scans ports 9223â€
 Figma caches plugin files (`code.js`, `ui.html`) and keeps using its cached copy until you re-import the manifest, even though the server refreshes the files on disk.
 
 - **Re-import when a release says `figma-desktop-bridge/` changed.** Otherwise the new server stays compatible with the plugin you have.
-- **Figma's "update available" banner never fires for this fork's plugin changes.** The plugin's `PLUGIN_VERSION` tracks the upstream lineage it was vendored from (currently 1.35.0), not this fork's `0.x`, so re-imports never announce themselves. Watch the release notes instead.
+- **The server tells you when a re-import is needed (from 0.6.1).**
+  - The plugin's `PLUGIN_VERSION` tracks the upstream lineage it was vendored from (currently 1.35.0), so it never changes for this fork's own plugin edits.
+  - The plugin therefore also reports a fork revision. When yours is older than the one the server ships, `figma_get_status` and `figma_diagnose` report `pluginUpdateAvailable`, and the plugin shows its update banner.
+  - Plugins imported before 0.6.1 don't report a revision, so they're flagged once; re-importing clears it.
 - To re-import: **Plugins â†’ Manage plugins**, then import the same `manifest.json` again.
 
 ---

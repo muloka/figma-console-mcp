@@ -11,6 +11,13 @@
 // package.json — that's intentional, not drift.
 var PLUGIN_VERSION = '1.35.0'; // Last release in which plugin files changed.
 
+// Fork plugin revision — also sent in FILE_INFO. PLUGIN_VERSION tracks the
+// upstream plugin lineage and never changes for this fork's own plugin edits,
+// so the server compares this too (only when the versions are equal) to spot
+// a stale imported plugin. Bump it on every fork change to figma-desktop-bridge/;
+// tests/plugin-revision-guard.test.ts fails until you do.
+var FORK_PLUGIN_REVISION = 1;
+
 console.log('🌉 [Desktop Bridge] Plugin loaded (v' + PLUGIN_VERSION + ')');
 
 // Show minimal UI - compact status indicator
@@ -3983,6 +3990,7 @@ figma.ui.onmessage = async (msg) => {
           currentPageId: figma.currentPage.id,
           selectionCount: selection ? selection.length : 0,
           pluginVersion: PLUGIN_VERSION,
+          forkPluginRevision: FORK_PLUGIN_REVISION,
           editorType: __editorType
         }
       });

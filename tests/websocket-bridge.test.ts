@@ -176,7 +176,10 @@ describe('FigmaWebSocketServer', () => {
     const settle = () => new Promise((r) => setTimeout(r, 150));
 
     test('plugin matching the bundled plugin version is NOT flagged stale (server-only release)', async () => {
-      server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
+      // Pin the fork revision too (#19): this test is about the version
+      // comparison, and must not depend on the revision the shipped code.js
+      // happens to carry. The revision cases are the #19 tests below.
+      server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED, bundledForkPluginRevision: 0 });
       await server.start();
 
       const ws = new WebSocket(`ws://localhost:${TEST_PORT}`);
