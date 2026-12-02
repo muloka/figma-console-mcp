@@ -481,12 +481,22 @@ describe("Figma API Tools", () => {
 describe("figma_get_variables live reads (#14)", () => {
 	const baseArgs = { includePublished: false, verbosity: "standard", enrich: false };
 
-	function setup(readVariables: jest.Mock) {
+	let savedToken: string | undefined;
+	beforeEach(() => {
+		savedToken = process.env.FIGMA_ACCESS_TOKEN;
+		delete process.env.FIGMA_ACCESS_TOKEN;
+	});
+	afterEach(() => {
+		if (savedToken === undefined) delete process.env.FIGMA_ACCESS_TOKEN;
+		else process.env.FIGMA_ACCESS_TOKEN = savedToken;
+	});
+
+	function setup(readVariables: jest.Mock, api = createMockFigmaAPI()) {
 		const connector = { ...createMockDesktopConnector(), readVariables };
 		const s = createMockServer();
 		registerFigmaAPITools(
 			s as any,
-			async () => createMockFigmaAPI() as any,
+			async () => api as any,
 			() => MOCK_FILE_URL,
 			new Map(),
 			undefined,
@@ -553,6 +563,48 @@ describe("figma_get_variables live reads (#14)", () => {
 
 	it("figma_get_variables does not throw when the live read fails", async () => {
 		const tool = setup(jest.fn().mockRejectedValue(new Error("plugin refresh failed")));
-		await expect(tool.handler({ ...baseArgs, format: "summary" })).resolves.toBeDefined();
+		const result = await tool.handler({ ...baseArgs, format: "summary" });
+		expect(result.isError).toBe(true);
+		expect(parseResult(result).error).toContain("Desktop Bridge: plugin refresh failed");
+	});
+
+	it("figma_get_variables returns a bridge refusal that mentions 403 instead of falling back to styles", async () => {
+		const api = createMockFigmaAPI();
+		const tool = setup(
+			jest
+				.fn()
+				.mockRejectedValue(
+					new Error(
+						'File abc123 is not connected to the Desktop Bridge, so nothing was sent. Connected files: "Q4 403 tokens" (xyz789). Open the Desktop Bridge plugin in that file, or pass the fileKey of a connected file.',
+					),
+				),
+			api,
+		);
+		const result = await tool.handler({ ...baseArgs, format: "summary" });
+		expect(result.isError).toBe(true);
+		const parsed = parseResult(result);
+		expect(parsed.error).toContain("Q4 403 tokens");
+		expect(parsed.causes.desktopBridge).toContain("is not connected");
+		expect(api.getStyles).not.toHaveBeenCalled();
+	});
+
+	it("figma_get_variables with a token reports both causes on a REST 403 and never calls the Styles API", async () => {
+		process.env.FIGMA_ACCESS_TOKEN = "test-token";
+		const api = createMockFigmaAPI();
+		api.getAllVariables.mockResolvedValue({
+			local: null,
+			published: null,
+			localError: "Request failed with status 403: Forbidden",
+		});
+		const tool = setup(jest.fn().mockRejectedValue(new Error("plugin refresh failed")), api);
+		const result = await tool.handler({ ...baseArgs, format: "summary" });
+		expect(result.isError).toBe(true);
+		const parsed = parseResult(result);
+		expect(parsed.causes).toEqual({
+			desktopBridge: "plugin refresh failed",
+			restApi: "Request failed with status 403: Forbidden",
+		});
+		expect(parsed.error).toContain("REST API: Request failed with status 403");
+		expect(api.getStyles).not.toHaveBeenCalled();
 	});
 });

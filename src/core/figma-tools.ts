@@ -645,6 +645,22 @@ function evictOldestCacheEntry(
 }
 
 /**
+ * Thrown when every variables read method failed. Carries each method's own
+ * failure text so the handler's catch can answer it before the text-based
+ * routing (a "403" inside a file name or REST error must not trigger the
+ * Styles fallback).
+ */
+class VariablesReadFailedError extends Error {
+	constructor(
+		message: string,
+		readonly causes: { desktopBridge: string; restApi?: string },
+	) {
+		super(message);
+		this.name = "VariablesReadFailedError";
+	}
+}
+
+/**
  * Resolve variable aliases to their final values for all modes
  * @param variables Array of variables to resolve
  * @param allVariablesMap Map of all variables by ID for lookup
@@ -1633,6 +1649,8 @@ export function registerFigmaAPITools(
 				// Check if REST API token is available
 				const hasToken = !!process.env.FIGMA_ACCESS_TOKEN;
 				let restApiSucceeded = false;
+				let desktopBridgeFailure: string | undefined;
+				let restFailure: string | undefined;
 				const hasDesktopConnection = !!getDesktopConnector;
 
 				// PRIORITY LOGIC:
@@ -1984,6 +2002,7 @@ export function registerFigmaAPITools(
 						});
 					} catch (restError) {
 						const errorMessage = restError instanceof Error ? restError.message : String(restError);
+						restFailure = errorMessage;
 
 						// Detect specific error types for better logging and handling
 						const isTimeout = errorMessage.includes('timed out');
@@ -2265,8 +2284,10 @@ export function registerFigmaAPITools(
 								],
 							};
 						}
+						desktopBridgeFailure = "Desktop Bridge returned no variables data";
 					} catch (desktopError) {
 						const errorMessage = desktopError instanceof Error ? desktopError.message : String(desktopError);
+						desktopBridgeFailure = errorMessage;
 						const errorStack = desktopError instanceof Error ? desktopError.stack : undefined;
 
 						logger.error({
@@ -2384,10 +2405,12 @@ export function registerFigmaAPITools(
 								],
 							});
 						} else {
+							restFailure = localError || "REST API returned no variables data";
 							logger.warn({ error: localError, fileKey }, "REST API fallback also failed (likely non-Enterprise plan)");
 						}
 					} catch (restFallbackError) {
 						const msg = restFallbackError instanceof Error ? restFallbackError.message : String(restFallbackError);
+						restFailure = msg;
 						logger.warn({ error: msg, fileKey }, "REST API fallback failed");
 					}
 				}
@@ -2409,19 +2432,46 @@ export function registerFigmaAPITools(
 				}
 
 				// No more fallback options available
-				throw new Error(
+				const causes = {
+					desktopBridge: desktopBridgeFailure ?? "not available",
+					...(restFailure && { restApi: restFailure }),
+				};
+				throw new VariablesReadFailedError(
 					`Cannot retrieve variables. All methods failed.\n\n` +
 					`Tried methods:\n` +
-					`${hasToken ? '✗ REST API (failed)\n' : ''}` +
-					`✗ Desktop Bridge (failed or not available)\n` +
+					`${restFailure ? `✗ REST API: ${restFailure}\n` : ''}` +
+					`✗ Desktop Bridge: ${causes.desktopBridge}\n` +
 					`\nTo fix:\n` +
 					`1. If you have FIGMA_ACCESS_TOKEN: Check your token permissions\n` +
-					`2. Install and run the Figma Desktop Bridge plugin and re-run this tool`
+					`2. Install and run the Figma Desktop Bridge plugin and re-run this tool`,
+					causes,
 				);
 			} catch (error) {
 				logger.error({ error }, "Failed to get variables");
 				const errorMessage =
 					error instanceof Error ? error.message : String(error);
+
+				// All read methods failed: answer with each method's own error before
+				// the text-based routing below, which would read a "403" quoted inside
+				// that text as a plan gate and return styles that look like success.
+				if (error instanceof VariablesReadFailedError) {
+					return {
+						content: [
+							{
+								type: "text",
+								text: JSON.stringify({
+									error: error.message,
+									message: "Failed to retrieve Figma variables",
+									causes: error.causes,
+									hint: error.causes.restApi
+										? "Both reads failed; see causes for each. Fix the REST token or plan access, or open the Desktop Bridge plugin in the file (variables work on any plan without a REST token)."
+										: "Open the Desktop Bridge plugin in the file (variables work on any plan without a REST token), or set FIGMA_ACCESS_TOKEN to use the REST API.",
+								}),
+							},
+						],
+						isError: true,
+					};
+				}
 
 				// A 403 here has two very different causes: an expired/invalid token
 				// (isAuthError, set centrally by FigmaAPI.request) or the Variables
