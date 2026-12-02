@@ -13,7 +13,7 @@ import {
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { rawStdioSession } from "./helpers/raw-stdio";
+import { rawStdioSession, testRunMarker } from "./helpers/raw-stdio";
 
 const REPO_ROOT = join(__dirname, "..");
 const TSX = join(REPO_ROOT, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
@@ -41,7 +41,7 @@ async function stdioTransport(): Promise<StdioClientTransport> {
 	delete env.MCP_HTTP_PORT;
 	return new StdioClientTransport({
 		command: TSX,
-		args: [join(REPO_ROOT, "src", "local.ts")],
+		args: [join(REPO_ROOT, "src", "local.ts"), testRunMarker()],
 		cwd: REPO_ROOT,
 		env: { ...env, FIGMA_WS_PORT: String(wsPort), LOG_LEVEL: "silent" },
 		stderr: "ignore",

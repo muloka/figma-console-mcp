@@ -22,6 +22,7 @@ import {
 } from "@modelcontextprotocol/server";
 
 import { MAX_TOOL_RESPONSE_BYTES } from "../src/core/identity";
+import { testRunMarker } from "./helpers/raw-stdio";
 
 const REPO_ROOT = join(__dirname, "..");
 const TSX = join(REPO_ROOT, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
@@ -163,7 +164,7 @@ describe("MCP_HTTP_PORT endpoint", () => {
 
 	beforeAll(async () => {
 		const wanted = await freePort();
-		child = spawn(TSX, [join(REPO_ROOT, "tests", "helpers", "serve-http.ts")], {
+		child = spawn(TSX, [join(REPO_ROOT, "tests", "helpers", "serve-http.ts"), testRunMarker()], {
 			cwd: REPO_ROOT,
 			env: { ...process.env, MCP_HTTP_PORT: String(wanted), LOG_LEVEL: "silent" },
 			stdio: ["ignore", "pipe", "pipe"],
@@ -340,7 +341,7 @@ describe("stdin EOF with MCP_HTTP_PORT active", () => {
 		// plugin never sees this instance, and the startup reaper only scans this
 		// instance's own range (never a live sidecar's).
 		const wsPort = await freePort();
-		const child = spawn(TSX, [join(REPO_ROOT, "src", "local.ts")], {
+		const child = spawn(TSX, [join(REPO_ROOT, "src", "local.ts"), testRunMarker()], {
 			cwd: REPO_ROOT,
 			env: {
 				...process.env,

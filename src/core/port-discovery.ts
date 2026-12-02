@@ -1152,19 +1152,60 @@ export function evictOldestInstance(preferredPort: number = DEFAULT_WS_PORT): bo
   return false;
 }
 
+const portCleanups = new Map<number, () => void>();
+const CLEANUP_SIGNALS = ['SIGINT', 'SIGTERM'] as const;
+
+function runPortCleanups(): void {
+  for (const cleanup of portCleanups.values()) cleanup();
+}
+
+function onExitCleanup(): void {
+  runPortCleanups();
+}
+
+function onSignalCleanup(signal: NodeJS.Signals): void {
+  runPortCleanups();
+  // Registering a signal listener suppresses Node's default terminate. If ours
+  // is the only listener left (no main() handler will call process.exit), put
+  // the default back and re-raise so the signal still ends the process.
+  if (process.listenerCount(signal) === 1) {
+    detachPortCleanupHandlers();
+    process.kill(process.pid, signal);
+  }
+}
+
+const signalHandlers = {
+  SIGINT: () => onSignalCleanup('SIGINT'),
+  SIGTERM: () => onSignalCleanup('SIGTERM'),
+};
+
+function detachPortCleanupHandlers(): void {
+  process.removeListener('exit', onExitCleanup);
+  for (const sig of CLEANUP_SIGNALS) process.removeListener(sig, signalHandlers[sig]);
+}
+
 /**
- * Register process exit handlers to clean up port advertisement file.
- * Should be called once after the port is successfully bound.
+ * Register process exit/signal handlers that unadvertise this port's file.
+ * Call once after the port is successfully bound. All ports share one handler
+ * per signal; SIGINT/SIGTERM always end the process (see onSignalCleanup).
+ *
+ * @returns an idempotent unregister function; the shared handlers are removed
+ * when the last port unregisters.
  */
-export function registerPortCleanup(port: number): void {
+export function registerPortCleanup(port: number): () => void {
+  if (portCleanups.size === 0) {
+    process.on('exit', onExitCleanup);
+    // Prepend so cleanup runs first, before the existing SIGINT/SIGTERM
+    // handlers in local.ts main() call process.exit()
+    for (const sig of CLEANUP_SIGNALS) process.prependListener(sig, signalHandlers[sig]);
+  }
   const cleanup = () => unadvertisePort(port);
-
-  process.on('exit', cleanup);
-
-  // Prepend our cleanup — it runs first before the existing SIGINT/SIGTERM
-  // handlers in local.ts main() call process.exit()
-  process.prependListener('SIGINT', cleanup);
-  process.prependListener('SIGTERM', cleanup);
+  portCleanups.set(port, cleanup);
+  return () => {
+    if (portCleanups.get(port) !== cleanup) return;
+    portCleanups.delete(port);
+    if (portCleanups.size === 0) detachPortCleanupHandlers();
+  };
 }
 
 /**

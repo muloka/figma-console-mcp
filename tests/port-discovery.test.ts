@@ -38,6 +38,7 @@ import {
   PortFileData,
 } from '../src/core/port-discovery.js';
 import { FigmaWebSocketServer } from '../src/core/websocket-server.js';
+import { testRunMarker } from './helpers/raw-stdio';
 
 // Use high port numbers for tests to avoid conflicts with real instances
 const TEST_PORT_BASE = 29223;
@@ -676,7 +677,7 @@ describe('cleanupOrphanedProcesses — SIGKILL escalation (integration)', () => 
       `net.createServer().listen(${port}, '127.0.0.1');\n` +
       `setInterval(() => {}, 1000);\n`,
     );
-    const child = spawn(process.execPath, [file], { stdio: 'ignore' });
+    const child = spawn(process.execPath, [file, testRunMarker()], { stdio: 'ignore' });
     const exit: { code: number | null; signal: string | null } = { code: null, signal: null };
     child.on('exit', (code, signal) => { exit.code = code; exit.signal = signal; });
     const ok = await waitFor(() => portListening(port), 5000);
@@ -772,9 +773,9 @@ describe('cleanupStalePortFilesAsync — kill-safety gates (integration)', () =>
   };
 
   // A live MCP-shaped sibling child: real PID, not this test process, recognizable by isMcpServerCommand.
-  const spawnKeepalive = () => spawn(process.execPath, ['-e', '/* figma-console-mcp */ setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const spawnKeepalive = () => spawn(process.execPath, ['-e', '/* figma-console-mcp */ setInterval(() => {}, 1000)', '--', testRunMarker()], { stdio: 'ignore' });
   // A live non-MCP child (simulates OS PID reuse by an unrelated process).
-  const spawnUnrelated = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const spawnUnrelated = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', testRunMarker()], { stdio: 'ignore' });
 
   // lastSeen old enough to pass BOTH gates (stale + kill-eligibility margin)
   const killEligibleLastSeen = () =>

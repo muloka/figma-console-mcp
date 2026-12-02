@@ -16,10 +16,15 @@ export function childEnv(env: Record<string, string> = {}): Record<string, strin
 	return { ...out, ...env };
 }
 
+/** Ties a spawned child to this Jest run (see tests/setup/remove-tmpdir.cjs); scripts ignore it. After `node -e <code>` it must follow `--`. */
+export function testRunMarker(): string {
+	return `--fcm-test-run=${process.env.FCM_JEST_TMPDIR}`;
+}
+
 export type KillResult = { code: number | null; signal: NodeJS.Signals | null; forced: boolean };
 
 export function rawStdioSession(scriptPath: string, env: Record<string, string> = {}) {
-	const child = spawn(process.execPath, ["--import", "tsx", scriptPath], {
+	const child = spawn(process.execPath, ["--import", "tsx", scriptPath, testRunMarker()], {
 		cwd: REPO_ROOT,
 		env: childEnv(env),
 		stdio: ["pipe", "pipe", "ignore"],

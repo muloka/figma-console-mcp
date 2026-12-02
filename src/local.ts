@@ -255,6 +255,7 @@ class LocalFigmaConsoleMCP {
 	private wsStartupError: { code: string; port: number } | null = null;
 	/** The port the WebSocket server actually bound to (may differ from preferred if fallback occurred) */
 	private wsActualPort: number | null = null;
+	private unregisterPortCleanup: (() => void) | null = null;
 	/** The preferred port requested (from env var or default) */
 	private wsPreferredPort: number = DEFAULT_WS_PORT;
 	/** Stops the periodic background reaper (set once the WS port is bound) */
@@ -3823,7 +3824,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 					// Advertise the port so the Figma plugin and other tools can discover us
 					advertisePort(boundPort, wsHost);
-					registerPortCleanup(boundPort);
+					this.unregisterPortCleanup = registerPortCleanup(boundPort);
 
 					// Start heartbeat — periodically refresh the port file to prove this server is active.
 					// Other instances use this to detect zombie processes on startup.
@@ -3875,7 +3876,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 							"WebSocket bridge server started after evicting stale instance",
 						);
 						advertisePort(boundPort, wsHost);
-						registerPortCleanup(boundPort);
+						this.unregisterPortCleanup = registerPortCleanup(boundPort);
 						const heartbeatPort = boundPort;
 						this.wsHeartbeatTimer = setInterval(() => refreshPortAdvertisement(heartbeatPort), HEARTBEAT_INTERVAL_MS);
 						this.wsHeartbeatTimer.unref();
@@ -4051,6 +4052,8 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			// Clean up port advertisement before stopping the server
 			if (this.wsActualPort) {
 				unadvertisePort(this.wsActualPort);
+				this.unregisterPortCleanup?.();
+				this.unregisterPortCleanup = null;
 			}
 
 			if (this.modernHttpHandler) {
