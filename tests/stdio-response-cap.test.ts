@@ -12,7 +12,7 @@ import {
 	CLIENT_INFO_META_KEY,
 	PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
-import { rawStdioSession } from "./helpers/raw-stdio";
+import { childEnv, rawStdioSession } from "./helpers/raw-stdio";
 
 const SCRIPT = join(__dirname, "helpers", "serve-stdio.ts");
 
@@ -30,10 +30,7 @@ function freePort(): Promise<number> {
 }
 
 async function session() {
-	const env: Record<string, string> = {};
-	for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
-	delete env.MCP_HTTP_PORT;
-	return rawStdioSession(SCRIPT, { ...env, FIGMA_WS_PORT: String(await freePort()), LOG_LEVEL: "silent" });
+	return rawStdioSession(SCRIPT, { FIGMA_WS_PORT: String(await freePort()), LOG_LEVEL: "silent" });
 }
 
 const callHuge = (id: number) => ({
@@ -46,6 +43,7 @@ const callHuge = (id: number) => ({
 describe("stdio response cap", () => {
 	it("caps an oversized result on stdio and keeps the session", async () => {
 		const s = await session();
+		let killed: Awaited<ReturnType<typeof s.kill>> | undefined;
 		try {
 			s.send({
 				jsonrpc: "2.0",
@@ -64,8 +62,10 @@ describe("stdio response cap", () => {
 			s.send({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} });
 			expect((await s.reply(3)).error).toBeUndefined();
 		} finally {
-			s.kill();
+			// Regression guard: the server must exit on SIGTERM by itself.
+			killed = await s.kill();
 		}
+		expect(killed?.forced).toBe(false);
 	});
 
 	it("caps the server built for a server/discover -> initialize fallback", async () => {
@@ -97,7 +97,19 @@ describe("stdio response cap", () => {
 			const call = await s.reply(3);
 			expect(call.result.isError).toBe(true);
 		} finally {
-			s.kill();
+			await s.kill();
+		}
+	});
+
+	it("never passes MCP_HTTP_PORT to the child, even when the shell exports it", () => {
+		const prev = process.env.MCP_HTTP_PORT;
+		process.env.MCP_HTTP_PORT = "3333";
+		try {
+			expect(childEnv({ FOO: "1" }).MCP_HTTP_PORT).toBeUndefined();
+			expect(childEnv({ FOO: "1" }).FOO).toBe("1");
+		} finally {
+			if (prev === undefined) delete process.env.MCP_HTTP_PORT;
+			else process.env.MCP_HTTP_PORT = prev;
 		}
 	});
 });

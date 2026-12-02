@@ -1,7 +1,7 @@
 /**
  * Oversized tool results must never reach the client.
  *
- * Found while live-testing v1.40.3: a figma_execute call returning ~20 MB of node
+ * Found upstream while live-testing v1.40.3: a figma_execute call returning ~20 MB of node
  * JSON did not fail — it DISCONNECTED the server. Claude Code closes the transport
  * when one JSON-RPC message passes 16 MB, the user sees "Connection closed", and
  * every tool is gone for the rest of the session.

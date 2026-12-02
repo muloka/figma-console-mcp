@@ -17,6 +17,7 @@ const instance = new LocalFigmaConsoleMCP() as unknown as {
 	server: Registrar;
 	registerTools: (target?: Registrar) => void;
 	start: () => Promise<void>;
+	shutdown: () => Promise<void>;
 };
 
 const registerReal = instance.registerTools.bind(instance);
@@ -27,5 +28,13 @@ instance.registerTools = (target?: Registrar) => {
 		content: [{ type: "text", text: "x".repeat(MAX_TOOL_RESPONSE_BYTES + 1) }],
 	}));
 };
+
+// Mirror main() in src/local.ts: start() registers a SIGTERM listener that
+// suppresses Node's default terminate, so exit explicitly after shutdown.
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+	process.on(sig, () => {
+		void instance.shutdown().finally(() => process.exit(0));
+	});
+}
 
 await instance.start();

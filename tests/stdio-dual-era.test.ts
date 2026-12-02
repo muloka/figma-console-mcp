@@ -67,11 +67,7 @@ describe("stdio", () => {
 		// cold start such as `npx -y` downloading the package). serveStdio then
 		// discards the probe's server and asks the factory for another one.
 		const wsPort = await freePort();
-		const env: Record<string, string> = {};
-		for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
-		delete env.MCP_HTTP_PORT;
 		const { send, reply, kill } = rawStdioSession(join(REPO_ROOT, "src", "local.ts"), {
-			...env,
 			FIGMA_WS_PORT: String(wsPort),
 			LOG_LEVEL: "silent",
 		});
@@ -107,7 +103,7 @@ describe("stdio", () => {
 			expect(list.result.tools).toHaveLength(112);
 			expect(list.result.tools.filter((t: { annotations?: unknown }) => !t.annotations).map((t: { name: string }) => t.name)).toEqual([]);
 		} finally {
-			kill();
+			await kill();
 		}
 	});
 
