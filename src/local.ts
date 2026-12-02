@@ -55,7 +55,8 @@ import {
 	heldPinStatusWarning,
 } from "./core/websocket-server.js";
 import { WebSocketConnector } from "./core/websocket-connector.js";
-import { invalidateAfterVariableWrite } from "./core/design-system-manifest.js";
+import { DesignSystemManifestCache, invalidateAfterVariableWrite } from "./core/design-system-manifest.js";
+import { ensureManifest, type ManifestBuildResult } from "./core/manifest-build.js";
 import { VariablesCache, cacheGeneration, setCacheIfCurrent } from "./core/variables-cache.js";
 import {
 	DEFAULT_WS_PORT,
@@ -280,6 +281,8 @@ class LocalFigmaConsoleMCP {
 	// starts after the invalidation must not join a read that started before
 	// it, or it would store pre-change data under the new generation.
 	private variablesCache = new VariablesCache((fileKey) => this.wsServer?.forgetSharedReads(fileKey));
+	// Design-system manifests, one per file; its invalidations end shared reads the same way.
+	private manifestCache = new DesignSystemManifestCache((fileKey) => this.wsServer?.forgetSharedReads(fileKey));
 
 	/**
 	 * Invalidate the variables cache after a write operation.
@@ -291,7 +294,7 @@ class LocalFigmaConsoleMCP {
 		// touches no node fires no documentChange, so nothing else would, and the
 		// summary / token-value tools would serve pre-write tokens (#14).
 		const hadVariables = this.variablesCache.size > 0;
-		invalidateAfterVariableWrite(this.variablesCache);
+		invalidateAfterVariableWrite(this.variablesCache, this.manifestCache);
 		if (hadVariables) logger.info('Variables cache invalidated after write operation');
 	}
 
@@ -1896,145 +1899,30 @@ class LocalFigmaConsoleMCP {
 		// to minimize context window usage. Start with summary, then search,
 		// then get details for specific components.
 
-		// Helper function to ensure design system cache is loaded (auto-loads if needed)
-		const ensureDesignSystemCache = async (): Promise<{
-			cacheEntry: any;
-			fileKey: string;
-			wasLoaded: boolean;
-			warning?: string;
-		}> => {
-			const {
-				DesignSystemManifestCache,
-				createEmptyManifest,
-				loadManifestVariables,
-			} = await import("./core/design-system-manifest.js");
-
-			const cache = DesignSystemManifestCache.getInstance();
-			const currentUrl = this.getCurrentFileUrl();
-			// extractFileKey is branch-aware: on /design/KEY/branch/BRANCH_KEY/…
-			// URLs the branch key is the effective file key — an ad-hoc regex
-			// here returned the main key and cached the wrong manifest for
-			// branch files.
-			const fileKey =
-				(currentUrl ? extractFileKey(currentUrl) : null) ?? "unknown";
-
-			// Check cache first
-			let cacheEntry = cache.get(fileKey);
-			if (cacheEntry) {
-				return { cacheEntry, fileKey, wasLoaded: false };
-			}
-
-			// Need to extract fresh data - do this silently without returning an error
-			logger.info({ fileKey }, "Auto-loading design system cache");
-			const connector = await this.getDesktopConnector();
-			const manifest = createEmptyManifest(fileKey);
-			manifest.fileUrl = currentUrl || undefined;
-
-			// Get variables (tokens). A failed read is reported, and the manifest
-			// is not cached, so a transient plugin error can't serve "0 tokens"
-			// for the full TTL.
-			const variablesFetchError = await loadManifestVariables(manifest, () =>
-				connector.readVariables(fileKey),
+		// Helper function to ensure design system cache is loaded (auto-loads if needed).
+		// The build itself, shared by the four manifest tools, is ensureManifest
+		// (core/manifest-build.ts); this joins its fetch errors into one warning.
+		const ensureDesignSystemCache = async (
+			opts?: { forceRefresh?: boolean },
+		): Promise<ManifestBuildResult & { warning?: string }> => {
+			const result = await ensureManifest(
+				{
+					manifestCache: this.manifestCache,
+					getConnector: (fileKey) => this.getDesktopConnector(fileKey),
+					getCurrentFileUrl: () => this.getCurrentFileUrl(),
+				},
+				opts,
 			);
-			if (variablesFetchError) {
-				logger.warn({ error: variablesFetchError }, "Could not fetch variables during auto-load");
-			}
-
-			// Get components
-			// Maps are keyed by component key (unique) rather than name — same-named
-			// components on different pages would silently overwrite each other.
-			let rawComponents:
-				| { components: any[]; componentSets: any[] }
-				| undefined;
-			let componentsFetchError: string | null = null;
-			try {
-				const componentsResult = await connector.getLocalComponents();
-				if (componentsResult.success && componentsResult.data) {
-					rawComponents = {
-						components: componentsResult.data.components || [],
-						componentSets: componentsResult.data.componentSets || [],
-					};
-					for (const comp of rawComponents.components) {
-						manifest.components[comp.key || comp.nodeId] = {
-							key: comp.key,
-							nodeId: comp.nodeId,
-							name: comp.name,
-							description: comp.description || undefined,
-							defaultSize: { width: comp.width, height: comp.height },
-						};
-					}
-					for (const compSet of rawComponents.componentSets) {
-						manifest.componentSets[compSet.key || compSet.nodeId] = {
-							key: compSet.key,
-							nodeId: compSet.nodeId,
-							name: compSet.name,
-							description: compSet.description || undefined,
-							variants:
-								compSet.variants?.map((v: any) => ({
-									key: v.key,
-									nodeId: v.nodeId,
-									name: v.name,
-								})) || [],
-							variantAxes:
-								compSet.variantAxes?.map((a: any) => ({
-									name: a.name,
-									values: a.values,
-								})) || [],
-						};
-					}
-				} else {
-					componentsFetchError =
-						componentsResult?.error || "getLocalComponents returned no data";
-				}
-			} catch (error) {
-				componentsFetchError =
-					error instanceof Error ? error.message : String(error);
-				logger.warn({ error }, "Could not fetch components during auto-load");
-			}
-
-			// Update summary
-			manifest.summary = {
-				totalTokens:
-					Object.keys(manifest.tokens.colors).length +
-					Object.keys(manifest.tokens.spacing).length,
-				totalComponents: Object.keys(manifest.components).length,
-				totalComponentSets: Object.keys(manifest.componentSets).length,
-				colorPalette: Object.keys(manifest.tokens.colors).slice(0, 10),
-				spacingScale: Object.values(manifest.tokens.spacing)
-					.map((s: any) => s.value)
-					.filter((v): v is number => typeof v === "number")
-					.sort((a: number, b: number) => a - b)
-					.slice(0, 10),
-				typographyScale: [],
-				componentCategories: [],
-			};
-
-			// Cache the result — but never cache a manifest built from a FAILED
-			// components fetch: serving an empty manifest as "cached" for the full
-			// TTL is exactly the "search returns 0 components" poisoning bug.
-			if (!componentsFetchError && !variablesFetchError) {
-				cache.set(fileKey, manifest, rawComponents);
-				cacheEntry = cache.get(fileKey);
-			} else {
-				cacheEntry = {
-					manifest,
-					timestamp: Date.now(),
-					fileKey,
-					rawComponents,
-				};
-			}
-
+			const { componentsError, variablesError } = result;
 			return {
-				cacheEntry,
-				fileKey,
-				wasLoaded: true,
+				...result,
 				warning:
 					[
-						componentsFetchError
-							? `Components fetch failed (${componentsFetchError}) — results may be incomplete and were NOT cached; retry after checking the Desktop Bridge plugin.`
+						componentsError
+							? `Components fetch failed (${componentsError}) — results may be incomplete and were NOT cached; retry after checking the Desktop Bridge plugin.`
 							: null,
-						variablesFetchError
-							? `Variables fetch failed (${variablesFetchError}) — tokens are missing and the result was NOT cached; retry after checking the Desktop Bridge plugin.`
+						variablesError
+							? `Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached; retry after checking the Desktop Bridge plugin.`
 							: null,
 					]
 						.filter(Boolean)
@@ -2063,26 +1951,16 @@ class LocalFigmaConsoleMCP {
 			},
 			async ({ forceRefresh }) => {
 				try {
-					const {
-						DesignSystemManifestCache,
-						createEmptyManifest,
-						loadManifestVariables,
-						getCategories,
-						getTokenSummary,
-					} = await import("./core/design-system-manifest.js");
-
-					const cache = DesignSystemManifestCache.getInstance();
-					const currentUrl = this.getCurrentFileUrl();
-					const fileKeyMatch = currentUrl?.match(
-						/\/(file|design|board|slides)\/([a-zA-Z0-9]+)/,
+					const { getCategories, getTokenSummary } = await import(
+						"./core/design-system-manifest.js"
 					);
-					const fileKey = fileKeyMatch ? fileKeyMatch[2] : "unknown";
 
-					// Check cache first
-					let cacheEntry = cache.get(fileKey);
-					if (cacheEntry && !forceRefresh) {
-						const categories = getCategories(cacheEntry.manifest);
-						const tokenSummary = getTokenSummary(cacheEntry.manifest);
+					const { cacheEntry, fileKey, wasLoaded, componentsError, variablesError } =
+						await ensureDesignSystemCache({ forceRefresh });
+					const categories = getCategories(cacheEntry.manifest);
+					const tokenSummary = getTokenSummary(cacheEntry.manifest);
+
+					if (!wasLoaded) {
 						return {
 							content: [
 								{
@@ -2111,94 +1989,7 @@ class LocalFigmaConsoleMCP {
 						};
 					}
 
-					// Need to extract fresh data
-					const connector = await this.getDesktopConnector();
-					const manifest = createEmptyManifest(fileKey);
-					manifest.fileUrl = currentUrl || undefined;
-
-					// Get variables (tokens); see ensureDesignSystemCache for the failure guard.
-					const variablesFetchError = await loadManifestVariables(manifest, () =>
-						connector.readVariables(fileKey),
-					);
-
-					// Get components (can be slow for large files)
-					// Keyed by component key (unique) — name keys drop same-named
-					// components on other pages.
-					let rawComponents:
-						| { components: any[]; componentSets: any[] }
-						| undefined;
-					let componentsFetchError: string | null = null;
-					try {
-						const componentsResult = await connector.getLocalComponents();
-						if (componentsResult.success && componentsResult.data) {
-							rawComponents = {
-								components: componentsResult.data.components || [],
-								componentSets: componentsResult.data.componentSets || [],
-							};
-							for (const comp of rawComponents.components) {
-								manifest.components[comp.key || comp.nodeId] = {
-									key: comp.key,
-									nodeId: comp.nodeId,
-									name: comp.name,
-									description: comp.description || undefined,
-									defaultSize: { width: comp.width, height: comp.height },
-								};
-							}
-							for (const compSet of rawComponents.componentSets) {
-								manifest.componentSets[compSet.key || compSet.nodeId] = {
-									key: compSet.key,
-									nodeId: compSet.nodeId,
-									name: compSet.name,
-									description: compSet.description || undefined,
-									variants:
-										compSet.variants?.map((v: any) => ({
-											key: v.key,
-											nodeId: v.nodeId,
-											name: v.name,
-										})) || [],
-									variantAxes:
-										compSet.variantAxes?.map((a: any) => ({
-											name: a.name,
-											values: a.values,
-										})) || [],
-								};
-							}
-						} else {
-							componentsFetchError =
-								componentsResult?.error || "getLocalComponents returned no data";
-						}
-					} catch (error) {
-						componentsFetchError =
-							error instanceof Error ? error.message : String(error);
-						logger.warn({ error }, "Could not fetch components");
-					}
-
-					// Update summary
-					manifest.summary = {
-						totalTokens:
-							Object.keys(manifest.tokens.colors).length +
-							Object.keys(manifest.tokens.spacing).length,
-						totalComponents: Object.keys(manifest.components).length,
-						totalComponentSets: Object.keys(manifest.componentSets).length,
-						colorPalette: Object.keys(manifest.tokens.colors).slice(0, 10),
-						spacingScale: Object.values(manifest.tokens.spacing)
-							.map((s) => s.value)
-							.filter((v): v is number => typeof v === "number")
-							.sort((a, b) => a - b)
-							.slice(0, 10),
-						typographyScale: [],
-						componentCategories: [],
-					};
-
-					// Cache the result — never cache a manifest built from a failed
-					// components fetch (would serve empty results for the full TTL).
-					if (!componentsFetchError && !variablesFetchError) {
-						cache.set(fileKey, manifest, rawComponents);
-					}
-
-					const categories = getCategories(manifest);
-					const tokenSummary = getTokenSummary(manifest);
-
+					const { manifest } = cacheEntry;
 					return {
 						content: [
 							{
@@ -2216,13 +2007,13 @@ class LocalFigmaConsoleMCP {
 											tokens: manifest.summary.totalTokens,
 										},
 										warnings:
-											componentsFetchError || variablesFetchError
+											componentsError || variablesError
 												? [
-													componentsFetchError
-														? `Components fetch failed (${componentsFetchError}) — component data is incomplete and was NOT cached. Check the Desktop Bridge plugin and retry.`
+													componentsError
+														? `Components fetch failed (${componentsError}) — component data is incomplete and was NOT cached. Check the Desktop Bridge plugin and retry.`
 														: null,
-													variablesFetchError
-														? `Variables fetch failed (${variablesFetchError}) — tokens are missing and the result was NOT cached. Check the Desktop Bridge plugin and retry.`
+													variablesError
+														? `Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached. Check the Desktop Bridge plugin and retry.`
 														: null,
 												].filter(Boolean)
 												: undefined,
@@ -3940,11 +3731,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						this.variablesCache.delete(data.fileKey);
 						// design-system-tools.ts stores token data under a prefixed key
 						this.variablesCache.delete(`vars:${data.fileKey}`);
-						void import("./core/design-system-manifest.js").then(
-							({ DesignSystemManifestCache }) => {
-								DesignSystemManifestCache.getInstance().invalidate(data.fileKey);
-							},
-						).catch(() => {});
+						this.manifestCache.invalidate(data.fileKey);
 					}
 				});
 
@@ -3961,11 +3748,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 							// and the design-system kit sees edited variables.
 							this.variablesCache.delete(data.fileKey);
 							this.variablesCache.delete(`vars:${data.fileKey}`);
-							void import("./core/design-system-manifest.js").then(
-								({ DesignSystemManifestCache }) => {
-									DesignSystemManifestCache.getInstance().invalidate(data.fileKey);
-								},
-							).catch(() => {});
+							this.manifestCache.invalidate(data.fileKey);
 							logger.debug(
 								{ fileKey: data.fileKey, changeCount: data.changeCount, hasStyleChanges: data.hasStyleChanges, hasNodeChanges: data.hasNodeChanges },
 								"Variable cache invalidated due to document changes"

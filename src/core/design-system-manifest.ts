@@ -4,6 +4,7 @@
  * A structured representation of a Figma design system that enables
  * high-fidelity AI-assisted design generation.
  */
+import { FileGenerations } from "./file-generations.js";
 
 // ============================================================================
 // TOKEN TYPES
@@ -219,23 +220,33 @@ export interface ManifestCacheEntry {
 }
 
 /**
- * Cache for design system manifests with TTL-based invalidation.
- * Singleton pattern to share cache across tool calls.
+ * The server's design-system manifests, one per file, with a generation per
+ * file that moves on every invalidation of that file.
+ *
+ * A manifest build reads variables and scans components live, so it can still
+ * be in flight when an edit, a disconnect or a variable write invalidates its
+ * file. Its result then describes the file as it was before that change. A
+ * build takes its file's generation before it starts (`generation`) and stores
+ * through `setIfCurrent`, which refuses once that file's generation has moved:
+ * the caller still returns what it built, but it never becomes the cached
+ * state. There is no other way to store. Each server has its own instance, so
+ * the hook reaches that server's bridge.
  */
 export class DesignSystemManifestCache {
-	private static instance: DesignSystemManifestCache;
 	private cache: Map<string, ManifestCacheEntry> = new Map();
 	private readonly TTL_MS = 5 * 60 * 1000; // 5 minutes
+	readonly #generations = new FileGenerations();
+	readonly #onInvalidate?: (fileKey?: string) => void;
 
-	private constructor() {}
-
-	static getInstance(): DesignSystemManifestCache {
-		if (!DesignSystemManifestCache.instance) {
-			DesignSystemManifestCache.instance = new DesignSystemManifestCache();
-		}
-		return DesignSystemManifestCache.instance;
+	/**
+	 * `onInvalidate` runs on every invalidation: with the file key for
+	 * invalidate(), with none for invalidateAll().
+	 */
+	constructor(onInvalidate?: (fileKey?: string) => void) {
+		this.#onInvalidate = onInvalidate;
 	}
 
+	/** A TTL expiry drops the entry but isn't an invalidation: the generation stays. */
 	get(fileKey: string): ManifestCacheEntry | null {
 		const entry = this.cache.get(fileKey);
 		if (!entry) return null;
@@ -246,21 +257,43 @@ export class DesignSystemManifestCache {
 		return entry;
 	}
 
-	set(fileKey: string, manifest: DesignSystemManifest, rawComponents?: { components: any[]; componentSets: any[] }): void {
+	/** The file's generation; moves on every invalidation of that file. */
+	generation(fileKey: string): number {
+		return this.#generations.get(fileKey);
+	}
+
+	/** Stores only if nothing invalidated the file since `startedAt` was taken. Returns whether it stored. */
+	setIfCurrent(
+		fileKey: string,
+		manifest: DesignSystemManifest,
+		rawComponents: { components: any[]; componentSets: any[] } | undefined,
+		startedAt: number,
+	): boolean {
+		if (this.generation(fileKey) !== startedAt) return false;
 		this.cache.set(fileKey, {
 			manifest,
 			timestamp: Date.now(),
 			fileKey,
 			rawComponents,
 		});
+		return true;
 	}
 
+	/**
+	 * Drops the file's manifest and invalidates the file even when it has no
+	 * entry: a build of that file may be in flight, and it must not store.
+	 */
 	invalidate(fileKey: string): void {
 		this.cache.delete(fileKey);
+		this.#generations.bump(fileKey);
+		this.#onInvalidate?.(fileKey);
 	}
 
+	/** Drops every manifest and invalidates every file. */
 	invalidateAll(): void {
 		this.cache.clear();
+		this.#generations.bumpAll();
+		this.#onInvalidate?.();
 	}
 
 	isValid(entry: ManifestCacheEntry): boolean {
@@ -636,7 +669,10 @@ export async function loadManifestVariables(
  * cached design-system manifest, so the next summary or token read is current.
  * A write that touches no node fires no documentChange, so nothing else would.
  */
-export function invalidateAfterVariableWrite(variablesCache: { clear(): void }): void {
+export function invalidateAfterVariableWrite(
+	variablesCache: { clear(): void },
+	manifestCache: { invalidateAll(): void },
+): void {
 	variablesCache.clear();
-	DesignSystemManifestCache.getInstance().invalidateAll();
+	manifestCache.invalidateAll();
 }

@@ -376,20 +376,29 @@ describe("Design System Manifest", () => {
 	describe("DesignSystemManifestCache", () => {
 		let cache: DesignSystemManifestCache;
 
+		/** Stores the way production does: through setIfCurrent, at the file's current generation. */
+		const store = (target: DesignSystemManifestCache, fileKey: string, manifest = makeManifest()) =>
+			target.setIfCurrent(fileKey, manifest, undefined, target.generation(fileKey));
+
 		beforeEach(() => {
-			cache = DesignSystemManifestCache.getInstance();
-			cache.invalidateAll();
+			cache = new DesignSystemManifestCache();
 		});
 
-		it("returns same instance (singleton)", () => {
-			const a = DesignSystemManifestCache.getInstance();
-			const b = DesignSystemManifestCache.getInstance();
-			expect(a).toBe(b);
+		afterEach(() => {
+			jest.restoreAllMocks();
+		});
+
+		it("two instances don't share entries", () => {
+			const other = new DesignSystemManifestCache();
+			expect(store(cache, "f1")).toBe(true);
+			expect(other.get("f1")).toBeNull();
+			other.invalidateAll();
+			expect(cache.get("f1")).not.toBeNull();
 		});
 
 		it("stores and retrieves a manifest", () => {
 			const manifest = makeManifest({ fileKey: "f1" });
-			cache.set("f1", manifest);
+			store(cache, "f1", manifest);
 
 			const entry = cache.get("f1");
 			expect(entry).not.toBeNull();
@@ -401,21 +410,82 @@ describe("Design System Manifest", () => {
 		});
 
 		it("invalidates a specific key", () => {
-			cache.set("f1", makeManifest());
+			store(cache, "f1");
 			cache.invalidate("f1");
 			expect(cache.get("f1")).toBeNull();
 		});
 
 		it("invalidates all keys", () => {
-			cache.set("f1", makeManifest());
-			cache.set("f2", makeManifest());
+			store(cache, "f1");
+			store(cache, "f2");
 			cache.invalidateAll();
 			expect(cache.get("f1")).toBeNull();
 			expect(cache.get("f2")).toBeNull();
 		});
 
+		it("invalidate bumps even with no entry and calls onInvalidate with the file key", () => {
+			const onInvalidate = jest.fn();
+			const hooked = new DesignSystemManifestCache(onInvalidate);
+			const before = hooked.generation("A");
+
+			hooked.invalidate("A");
+
+			expect(hooked.generation("A")).toBeGreaterThan(before);
+			expect(onInvalidate).toHaveBeenCalledTimes(1);
+			expect(onInvalidate).toHaveBeenCalledWith("A");
+		});
+
+		it("invalidateAll moves every file and calls onInvalidate with no key", () => {
+			const onInvalidate = jest.fn();
+			const hooked = new DesignSystemManifestCache(onInvalidate);
+			hooked.invalidate("A");
+			onInvalidate.mockClear();
+			const beforeA = hooked.generation("A");
+			const beforeB = hooked.generation("B");
+
+			hooked.invalidateAll();
+
+			expect(hooked.generation("A")).toBeGreaterThan(beforeA);
+			expect(hooked.generation("B")).toBeGreaterThan(beforeB);
+			expect(onInvalidate).toHaveBeenCalledTimes(1);
+			expect(onInvalidate).toHaveBeenCalledWith();
+		});
+
+		it("setIfCurrent refuses after invalidate(A) and invalidateAll, but not after invalidate(B)", () => {
+			let startedAt = cache.generation("A");
+			cache.invalidate("A");
+			expect(cache.setIfCurrent("A", makeManifest(), undefined, startedAt)).toBe(false);
+			expect(cache.get("A")).toBeNull();
+
+			startedAt = cache.generation("A");
+			cache.invalidateAll();
+			expect(cache.setIfCurrent("A", makeManifest(), undefined, startedAt)).toBe(false);
+			expect(cache.get("A")).toBeNull();
+
+			startedAt = cache.generation("A");
+			cache.invalidate("B");
+			const rawComponents = { components: [{ key: "c1" }], componentSets: [] };
+			expect(cache.setIfCurrent("A", makeManifest(), rawComponents, startedAt)).toBe(true);
+			expect(cache.get("A")).toMatchObject({ fileKey: "A", rawComponents });
+		});
+
+		it("a TTL expiry in get doesn't move the generation", () => {
+			const onInvalidate = jest.fn();
+			const hooked = new DesignSystemManifestCache(onInvalidate);
+			const now = Date.now();
+			const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+			store(hooked, "A");
+			const before = hooked.generation("A");
+
+			clock.mockReturnValue(now + 5 * 60 * 1000 + 1);
+
+			expect(hooked.get("A")).toBeNull();
+			expect(hooked.generation("A")).toBe(before);
+			expect(onInvalidate).not.toHaveBeenCalled();
+		});
+
 		it("reports stats for cached entries", () => {
-			cache.set("f1", makeManifest({
+			store(cache, "f1", makeManifest({
 				summary: { totalTokens: 10, totalComponents: 5, totalComponentSets: 2, colorPalette: [], spacingScale: [], typographyScale: [], componentCategories: [] },
 			}));
 
@@ -428,7 +498,7 @@ describe("Design System Manifest", () => {
 
 		it("expires entries after TTL", () => {
 			const manifest = makeManifest();
-			cache.set("f1", manifest);
+			store(cache, "f1", manifest);
 
 			// Get the entry and manually backdate it
 			const entry = cache.get("f1")!;
@@ -527,14 +597,17 @@ describe("manifest variables (0.6.1)", () => {
 		expect(m.collections).toEqual([]);
 	});
 
-	it("invalidateAfterVariableWrite clears the variables cache and every cached manifest", () => {
-		const cache = DesignSystemManifestCache.getInstance();
-		cache.set("F1", createEmptyManifest("F1"));
-		cache.set("F2", createEmptyManifest("F2"));
+	it("invalidateAfterVariableWrite clears both caches", () => {
+		const cache = new DesignSystemManifestCache();
+		cache.setIfCurrent("F1", createEmptyManifest("F1"), undefined, cache.generation("F1"));
+		cache.setIfCurrent("F2", createEmptyManifest("F2"), undefined, cache.generation("F2"));
+		const startedAt = cache.generation("F1");
 		const variablesCache = new Map<string, unknown>([["F1", {}]]);
-		invalidateAfterVariableWrite(variablesCache);
+		invalidateAfterVariableWrite(variablesCache, cache);
 		expect(variablesCache.size).toBe(0);
 		expect(cache.get("F1")).toBeNull();
 		expect(cache.get("F2")).toBeNull();
+		// It's an invalidation, so a manifest build already in flight can't store.
+		expect(cache.generation("F1")).not.toBe(startedAt);
 	});
 });
