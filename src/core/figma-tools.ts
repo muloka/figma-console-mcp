@@ -8,7 +8,7 @@ import { z } from "zod";
 import * as fs from "fs";
 import * as path from "path";
 import type { FigmaAPI, FigmaUrlInfo } from "./figma-api.js";
-import { extractFileKey, extractFigmaUrlInfo, formatVariables, formatComponentData, withTimeout } from "./figma-api.js";
+import { extractFileKey, extractFigmaUrlInfo, formatVariables, restVariablesCacheData, formatComponentData, withTimeout } from "./figma-api.js";
 import { createChildLogger } from "./logger.js";
 import { cacheGeneration, evictCacheEntry, setCacheIfCurrent } from "./variables-cache.js";
 import { identifiedError, withIdentity } from "./identity.js";
@@ -1699,17 +1699,7 @@ export function registerFigmaAPITools(
 						// write or edit invalidated the cache while this read ran.
 						if (variablesCache) {
 							const stored = setCacheIfCurrent(variablesCache, fileKey, {
-								data: {
-									fileKey,
-									source: "rest_api",
-									timestamp: Date.now(),
-									variables: (localFormatted.variables || []).map(
-										(v: any) => ({ ...v }),
-									),
-									variableCollections: (localFormatted.collections || []).map(
-										(c: any) => ({ ...c }),
-									),
-								},
+								data: restVariablesCacheData(fileKey, local),
 								timestamp: Date.now(),
 							}, startedAt, () => evictOldestCacheEntry(variablesCache));
 							logger.info(
@@ -2333,13 +2323,7 @@ export function registerFigmaAPITools(
 							// the cache was invalidated while this read ran.
 							if (variablesCache) {
 								setCacheIfCurrent(variablesCache, fileKey, {
-									data: {
-										fileKey,
-										source: "rest_api",
-										timestamp: Date.now(),
-										variables: (localFormatted.variables || []).map((v: any) => ({ ...v })),
-										variableCollections: (localFormatted.collections || []).map((c: any) => ({ ...c })),
-									},
+									data: restVariablesCacheData(fileKey, local),
 									timestamp: Date.now(),
 								}, startedAt, () => evictOldestCacheEntry(variablesCache));
 							}

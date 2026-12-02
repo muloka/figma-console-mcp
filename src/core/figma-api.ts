@@ -575,6 +575,31 @@ export class FigmaAPI {
 }
 
 /**
+ * The entry every REST-based store puts in the variables cache: the Desktop
+ * Bridge shape (arrays), so every reader of one cache key sees one shape.
+ * Entries are shallow-copied so later stripping can't reach into the cache.
+ */
+export function restVariablesCacheData(
+  fileKey: string,
+  local: any,
+): {
+  fileKey: string;
+  source: "rest_api";
+  timestamp: number;
+  variables: any[];
+  variableCollections: any[];
+} {
+  const formatted = formatVariables(local);
+  return {
+    fileKey,
+    source: "rest_api",
+    timestamp: Date.now(),
+    variables: (formatted.variables || []).map((v: any) => ({ ...v })),
+    variableCollections: (formatted.collections || []).map((c: any) => ({ ...c })),
+  };
+}
+
+/**
  * Helper function to format variables for display
  */
 export function formatVariables(variablesData: any): {

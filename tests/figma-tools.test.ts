@@ -7,7 +7,8 @@
 
 import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerFigmaAPITools } from "../src/core/figma-tools";
-import { VariablesCache } from "../src/core/variables-cache";
+import { VariablesCache, setCacheIfCurrent, cacheGeneration } from "../src/core/variables-cache";
+import { restVariablesCacheData } from "../src/core/figma-api";
 
 // ============================================================================
 // Mock infrastructure
@@ -681,6 +682,37 @@ describe("figma_get_variables live reads (#14)", () => {
 		expect(cache.has("X")).toBe(false);
 		expect(cache.size).toBe(10);
 		for (let i = 0; i < 10; i++) expect(cache.has(`F${i}`)).toBe(true);
+	});
+
+	const RAW_REST = {
+		variables: {
+			v1: { id: "v1", name: "brand", resolvedType: "COLOR", variableCollectionId: "c1", valuesByMode: {} },
+		},
+		variableCollections: { c1: { id: "c1", name: "Colors", modes: [] } },
+	};
+
+	it("restVariablesCacheData turns a raw REST response into arrays", () => {
+		const data = restVariablesCacheData("abc123", RAW_REST);
+		expect(data.source).toBe("rest_api");
+		expect(data.fileKey).toBe("abc123");
+		expect(Array.isArray(data.variables)).toBe(true);
+		expect(Array.isArray(data.variableCollections)).toBe(true);
+		expect(data.variables[0].name).toBe("brand");
+	});
+
+	it("figma_get_variables serves a REST-fallback entry from cache", async () => {
+		const cache = new VariablesCache();
+		const readVariables = jest.fn();
+		setCacheIfCurrent(
+			cache,
+			"abc123",
+			{ data: restVariablesCacheData("abc123", RAW_REST), timestamp: Date.now() },
+			cacheGeneration(cache, "abc123"),
+		);
+		const tool = setup(readVariables, createMockFigmaAPI(), cache);
+		const result = await tool.handler({ ...baseArgs, format: "full" });
+		expect(readVariables).not.toHaveBeenCalled();
+		expect(parseResult(result).data.variables[0].name).toBe("brand");
 	});
 
 	it("a live read is cached even when the cache is full", async () => {

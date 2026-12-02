@@ -21,4 +21,13 @@ describe("local.ts cache wiring", () => {
 		expect(src).not.toMatch(/variablesCache\.delete\(/);
 		expect(src).not.toMatch(/manifestCache\.invalidate\(/);
 	});
+
+	it("REST variables are cached only through restVariablesCacheData", () => {
+		const read = (...parts: string[]) => readFileSync(join(REPO_ROOT, ...parts), "utf8");
+		const count = (src: string, re: RegExp) => (src.match(re) || []).length;
+		const local = read("src", "local.ts");
+		expect(count(local, /restVariablesCacheData\(/g)).toBe(2);
+		expect(count(read("src", "core", "figma-tools.ts"), /restVariablesCacheData\(/g)).toBe(2);
+		expect(count(local, /formatVariables\(cached\)/g)).toBe(0);
+	});
 });

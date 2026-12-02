@@ -32,7 +32,7 @@ import {
 	FigmaAPI,
 	extractFileKey,
 	extractFigmaUrlInfo,
-	formatVariables,
+	restVariablesCacheData,
 } from "./core/figma-api.js";
 import { registerFigmaAPITools } from "./core/figma-tools.js";
 import { registerDesignCodeTools } from "./core/design-code-tools.js";
@@ -3127,18 +3127,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				const cacheEntry = this.variablesCache.get(fileKey);
 				if (cacheEntry && Date.now() - cacheEntry.timestamp < 5 * 60 * 1000) {
 					const cached = cacheEntry.data;
-					// Desktop Bridge caches arrays directly; REST API data needs formatVariables
-					if (Array.isArray(cached.variables)) {
-						return {
-							variables: cached.variables,
-							collections: cached.variableCollections || [],
-							fileInfo,
-						};
-					}
-					const formatted = formatVariables(cached);
 					return {
-						variables: formatted.variables,
-						collections: formatted.collections,
+						variables: cached.variables,
+						collections: cached.variableCollections || [],
 						fileInfo,
 					};
 				}
@@ -3190,16 +3181,16 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					);
 				}
 
-				// Cache raw REST API data, unless the cache was invalidated while it was read
+				// Cache in the shared array shape, unless the cache was invalidated while it was read
+				const restData = restVariablesCacheData(fileKey, local);
 				setCacheIfCurrent(this.variablesCache, fileKey, {
-					data: local,
+					data: restData,
 					timestamp: Date.now(),
 				}, restStartedAt);
 
-				const formatted = formatVariables(local);
 				return {
-					variables: formatted.variables,
-					collections: formatted.collections,
+					variables: restData.variables,
+					collections: restData.variableCollections,
 					fileInfo,
 				};
 			});
@@ -3238,14 +3229,8 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					const cacheEntry = this.variablesCache.get(fileKey);
 					if (cacheEntry && Date.now() - cacheEntry.timestamp < 5 * 60 * 1000) {
 						const cached = cacheEntry.data;
-						if (Array.isArray(cached.variables)) {
-							variables = cached.variables;
-							collections = cached.variableCollections || [];
-						} else {
-							const formatted = formatVariables(cached);
-							variables = formatted.variables;
-							collections = formatted.collections;
-						}
+						variables = cached.variables;
+						collections = cached.variableCollections || [];
 						variablesAvailable = variables.length > 0;
 					}
 
@@ -3294,13 +3279,13 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 							const api = await this.getFigmaAPI();
 							const { local, localError } = await api.getAllVariables(fileKey);
 							if (!localError && local) {
+								const restData = restVariablesCacheData(fileKey, local);
 								setCacheIfCurrent(this.variablesCache, fileKey, {
-									data: local,
+									data: restData,
 									timestamp: Date.now(),
 								}, startedAt);
-								const formatted = formatVariables(local);
-								variables = formatted.variables;
-								collections = formatted.collections;
+								variables = restData.variables;
+								collections = restData.variableCollections;
 								variablesAvailable = true;
 							} else {
 								restApiFailed = true;
