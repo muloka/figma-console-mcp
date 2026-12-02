@@ -658,6 +658,31 @@ describe("figma_get_variables live reads (#14)", () => {
 		expect(cache.get("abc123")?.data.variables[0].name).toBe("post-write");
 	});
 
+	it("a refused store evicts nothing", async () => {
+		let settleRead!: (value: any) => void;
+		const readVariables = jest.fn(
+			() => new Promise((resolve) => (settleRead = resolve)),
+		);
+		const cache = new VariablesCache();
+		for (let i = 0; i < 10; i++) cache.set(`F${i}`, { data: {}, timestamp: i });
+		const tool = setup(readVariables, createMockFigmaAPI(), cache);
+
+		const call = tool.handler({ ...baseArgs, fileUrl: "https://www.figma.com/design/X/File", format: "full" });
+		for (let i = 0; i < 50 && readVariables.mock.calls.length === 0; i++) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		expect(readVariables).toHaveBeenCalledTimes(1);
+
+		cache.invalidateFile("X");
+		settleRead(snapshot([], []));
+		const result = await call;
+
+		expect(result.isError).toBeFalsy();
+		expect(cache.has("X")).toBe(false);
+		expect(cache.size).toBe(10);
+		for (let i = 0; i < 10; i++) expect(cache.has(`F${i}`)).toBe(true);
+	});
+
 	it("a live read is cached even when the cache is full", async () => {
 		const cache = new VariablesCache();
 		for (let i = 0; i < 10; i++) cache.set(`other-${i}`, { data: {}, timestamp: i });

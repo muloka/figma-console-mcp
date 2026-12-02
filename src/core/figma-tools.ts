@@ -1666,7 +1666,7 @@ export function registerFigmaAPITools(
 				if (hasToken && !parseFromConsole && !hasDesktopConnection) {
 					try {
 						logger.info({ fileKey, includePublished, verbosity, enrich }, "Fetching variables via REST API (priority: token detected)");
-						const startedAt = cacheGeneration(variablesCache);
+						const startedAt = cacheGeneration(variablesCache, fileKey);
 						const api = await getFigmaAPI();
 
 						// Wrap API call with timeout to prevent indefinite hangs (30s timeout)
@@ -1696,7 +1696,6 @@ export function registerFigmaAPITools(
 						// stripping can't reach into the cached entries. Not stored if a
 						// write or edit invalidated the cache while this read ran.
 						if (variablesCache) {
-							evictOldestCacheEntry(variablesCache);
 							const stored = setCacheIfCurrent(variablesCache, fileKey, {
 								data: {
 									fileKey,
@@ -1710,7 +1709,7 @@ export function registerFigmaAPITools(
 									),
 								},
 								timestamp: Date.now(),
-							}, startedAt);
+							}, startedAt, () => evictOldestCacheEntry(variablesCache));
 							logger.info(
 								{ fileKey, variableCount: localFormatted.variables?.length },
 								stored
@@ -2035,7 +2034,7 @@ export function registerFigmaAPITools(
 					try {
 						logger.info({ fileKey }, "Attempting to get variables via Desktop connection");
 
-						const startedAt = cacheGeneration(variablesCache);
+						const startedAt = cacheGeneration(variablesCache, fileKey);
 						const connector = await getDesktopConnector();
 						logger.info({ transport: connector.getTransportType?.() || 'websocket' }, "Desktop connector ready");
 
@@ -2065,11 +2064,10 @@ export function registerFigmaAPITools(
 							// Store in cache with LRU eviction, unless a write or edit
 							// invalidated the cache while this read ran.
 							if (variablesCache) {
-								evictOldestCacheEntry(variablesCache);
-								const stored = setCacheIfCurrent(variablesCache, fileKey, {
+									const stored = setCacheIfCurrent(variablesCache, fileKey, {
 									data: dataForCache,
 									timestamp: Date.now(),
-								}, startedAt);
+								}, startedAt, () => evictOldestCacheEntry(variablesCache));
 								logger.info(
 									{ fileKey, cacheSize: variablesCache.size },
 									stored
@@ -2315,7 +2313,7 @@ export function registerFigmaAPITools(
 				if (hasToken && !parseFromConsole && !restApiSucceeded) {
 					try {
 						logger.info({ fileKey }, "Attempting REST API fallback for variables");
-						const startedAt = cacheGeneration(variablesCache);
+						const startedAt = cacheGeneration(variablesCache, fileKey);
 						const api = await getFigmaAPI();
 
 						const { local, published, localError } = await withTimeout(
@@ -2332,8 +2330,7 @@ export function registerFigmaAPITools(
 							// (same poisoning fix as the primary REST path above), unless
 							// the cache was invalidated while this read ran.
 							if (variablesCache) {
-								evictOldestCacheEntry(variablesCache);
-								setCacheIfCurrent(variablesCache, fileKey, {
+									setCacheIfCurrent(variablesCache, fileKey, {
 									data: {
 										fileKey,
 										source: "rest_api",
@@ -2342,7 +2339,7 @@ export function registerFigmaAPITools(
 										variableCollections: (localFormatted.collections || []).map((c: any) => ({ ...c })),
 									},
 									timestamp: Date.now(),
-								}, startedAt);
+								}, startedAt, () => evictOldestCacheEntry(variablesCache));
 							}
 
 							// Honor format='summary' on the REST fallback path too

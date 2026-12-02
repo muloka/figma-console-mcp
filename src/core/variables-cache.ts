@@ -1,47 +1,68 @@
 /**
- * The server's variables cache, with a generation that moves on every
- * invalidation.
+ * The server's variables cache, with a generation per file that moves on every
+ * invalidation of that file.
  *
  * Read-only tools can run concurrently with writes, so a live read can still be
  * in flight when a write or a document edit invalidates the cache. Its result
- * then describes the file as it was before that change. A read takes the
+ * then describes the file as it was before that change. A read takes its file's
  * generation before it starts (`cacheGeneration`) and stores through
- * `setCacheIfCurrent`, which refuses once the generation has moved: the caller
- * still returns what it read, but it never becomes the cached state.
+ * `setCacheIfCurrent`, which refuses once that file's generation has moved: the
+ * caller still returns what it read, but it never becomes the cached state.
+ * Generations are per file, so an edit in one file doesn't refuse a read of
+ * another. A `vars:<fileKey>` key counts as part of `<fileKey>`.
  */
+import { FileGenerations } from "./file-generations.js";
 
 export interface VariablesCacheEntry {
 	data: any;
 	timestamp: number;
 }
 
-export class VariablesCache extends Map<string, VariablesCacheEntry> {
-	#generation = 0;
-	readonly #onInvalidate?: () => void;
+const VARS_PREFIX = "vars:";
 
-	/** `onInvalidate` runs on every clear() and delete(). */
-	constructor(onInvalidate?: () => void) {
+/** The file a cache key belongs to: "vars:A" and "A" are both file "A". The only place the prefix is stripped. */
+export function fileKeyOfCacheKey(key: string): string {
+	return key.startsWith(VARS_PREFIX) ? key.slice(VARS_PREFIX.length) : key;
+}
+
+export class VariablesCache extends Map<string, VariablesCacheEntry> {
+	readonly #generations = new FileGenerations();
+	readonly #onInvalidate?: (fileKey?: string) => void;
+
+	/**
+	 * `onInvalidate` runs on every invalidation: with the file key for
+	 * invalidateFile() and delete(), with none for clear().
+	 */
+	constructor(onInvalidate?: (fileKey?: string) => void) {
 		super();
 		this.#onInvalidate = onInvalidate;
 	}
 
-	/** Moves on every clear() and delete(). */
-	get generation(): number {
-		return this.#generation;
+	/** The generation of `key`'s file; moves on every invalidation of that file. */
+	generation(key: string): number {
+		return this.#generations.get(fileKeyOfCacheKey(key));
+	}
+
+	/** Drops a file's entries (plain and `vars:`) and invalidates it once. */
+	invalidateFile(fileKey: string): void {
+		super.delete(fileKey);
+		super.delete(VARS_PREFIX + fileKey);
+		this.#invalidated(fileKey);
 	}
 
 	override clear(): void {
 		super.clear();
-		this.#invalidated();
+		this.#generations.bumpAll();
+		this.#onInvalidate?.();
 	}
 
 	/**
-	 * Invalidates even when `key` has no entry: a read of that file may be in
-	 * flight, and it must not store what it read.
+	 * Invalidates the key's file even when `key` has no entry: a read of that
+	 * file may be in flight, and it must not store what it read.
 	 */
 	override delete(key: string): boolean {
 		const had = super.delete(key);
-		this.#invalidated();
+		this.#invalidated(fileKeyOfCacheKey(key));
 		return had;
 	}
 
@@ -53,36 +74,44 @@ export class VariablesCache extends Map<string, VariablesCacheEntry> {
 		return super.delete(key);
 	}
 
-	/** Stores only if nothing was invalidated since `startedAt` was taken. */
-	setIfCurrent(key: string, entry: VariablesCacheEntry, startedAt: number): boolean {
-		if (this.#generation !== startedAt) return false;
+	/**
+	 * Stores only if nothing was invalidated in the key's file since `startedAt`
+	 * was taken. `makeRoom` runs just before an accepted store and never for a
+	 * refused one, so a refused store evicts nothing.
+	 */
+	setIfCurrent(key: string, entry: VariablesCacheEntry, startedAt: number, makeRoom?: () => void): boolean {
+		if (this.generation(key) !== startedAt) return false;
+		makeRoom?.();
 		this.set(key, entry);
 		return true;
 	}
 
-	#invalidated(): void {
-		this.#generation++;
-		this.#onInvalidate?.();
+	#invalidated(fileKey: string): void {
+		this.#generations.bump(fileKey);
+		this.#onInvalidate?.(fileKey);
 	}
 }
 
-/** The generation to take before a live read starts. A plain Map is always generation 0. */
-export function cacheGeneration(cache: Map<string, VariablesCacheEntry> | undefined): number {
-	return cache instanceof VariablesCache ? cache.generation : 0;
+/** The generation to take before a live read starts, for the key it will store under. A plain Map is always generation 0. */
+export function cacheGeneration(cache: Map<string, VariablesCacheEntry> | undefined, key: string): number {
+	return cache instanceof VariablesCache ? cache.generation(key) : 0;
 }
 
 /**
- * Stores a live read unless the cache was invalidated since `startedAt`.
- * A plain Map has no generation and always stores. Returns whether it stored.
+ * Stores a live read unless its file was invalidated since `startedAt`.
+ * A plain Map has no generation and always stores (after `makeRoom`).
+ * Returns whether it stored.
  */
 export function setCacheIfCurrent(
 	cache: Map<string, VariablesCacheEntry> | undefined,
 	key: string,
 	entry: VariablesCacheEntry,
 	startedAt: number,
+	makeRoom?: () => void,
 ): boolean {
 	if (!cache) return false;
-	if (cache instanceof VariablesCache) return cache.setIfCurrent(key, entry, startedAt);
+	if (cache instanceof VariablesCache) return cache.setIfCurrent(key, entry, startedAt, makeRoom);
+	makeRoom?.();
 	cache.set(key, entry);
 	return true;
 }

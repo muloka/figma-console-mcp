@@ -660,7 +660,7 @@ export function registerDesignSystemTools(
 							// ANY plan via the Plugin API. The Enterprise-only REST Variables API
 							// is the fallback, used only when no bridge is connected — so most
 							// users (non-Enterprise) no longer dead-end on a 403 here.
-							const startedAt = cacheGeneration(variablesCache);
+							const startedAt = cacheGeneration(variablesCache, cacheKey);
 							formatted = await resolveFormattedVariables({
 								getDesktopConnector,
 								getFigmaAPI,

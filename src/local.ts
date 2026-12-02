@@ -279,7 +279,7 @@ class LocalFigmaConsoleMCP {
 	// fileDisconnected deletes) also ends in-flight read sharing: a read that
 	// starts after the invalidation must not join a read that started before
 	// it, or it would store pre-change data under the new generation.
-	private variablesCache = new VariablesCache(() => this.wsServer?.forgetSharedReads());
+	private variablesCache = new VariablesCache((fileKey) => this.wsServer?.forgetSharedReads(fileKey));
 
 	/**
 	 * Invalidate the variables cache after a write operation.
@@ -3346,7 +3346,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 				// Priority 1: Try Desktop Bridge via transport-agnostic connector
 				try {
-					const startedAt = cacheGeneration(this.variablesCache);
+					const startedAt = cacheGeneration(this.variablesCache, fileKey);
 					const connector = await this.getDesktopConnector();
 					const desktopResult =
 						await connector.readVariables(fileKey);
@@ -3381,7 +3381,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				}
 
 				// Priority 2: Fall back to REST API (requires Enterprise plan)
-				const restStartedAt = cacheGeneration(this.variablesCache);
+				const restStartedAt = cacheGeneration(this.variablesCache, fileKey);
 				const api = await this.getFigmaAPI();
 				const { local, localError } = await api.getAllVariables(fileKey);
 
@@ -3454,7 +3454,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					if (variables.length === 0) {
 						desktopBridgeAttempted = true;
 						try {
-							const startedAt = cacheGeneration(this.variablesCache);
+							const startedAt = cacheGeneration(this.variablesCache, fileKey);
 							const connector = await this.getDesktopConnector();
 							const desktopResult =
 								await connector.readVariables(fileKey);
@@ -3491,7 +3491,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					if (variables.length === 0) {
 						restApiAttempted = true;
 						try {
-							const startedAt = cacheGeneration(this.variablesCache);
+							const startedAt = cacheGeneration(this.variablesCache, fileKey);
 							const api = await this.getFigmaAPI();
 							const { local, localError } = await api.getAllVariables(fileKey);
 							if (!localError && local) {
