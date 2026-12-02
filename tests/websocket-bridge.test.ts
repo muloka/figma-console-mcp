@@ -218,6 +218,51 @@ describe('FigmaWebSocketServer', () => {
       expect(updateMsgs[0].pluginVersion).toBe('9.9.8');
     });
 
+    test('#19: same version without a fork revision IS flagged when the bundled revision is 1', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED, bundledForkPluginRevision: 1 });
+      await server.start();
+
+      const ws = new WebSocket(`ws://localhost:${TEST_PORT}`);
+      const updateMsgs = collectMessages(ws, 'PLUGIN_UPDATE_AVAILABLE');
+      const connected = new Promise<void>((res) => server.once('connected', res));
+      await new Promise<void>((res) => ws.on('open', () => res()));
+      ws.send(JSON.stringify({
+        type: 'FILE_INFO',
+        data: { fileKey: 'vh-file', fileName: 'Version Test', pluginVersion: BUNDLED },
+      }));
+      await connected;
+      clients.push(ws);
+      await settle();
+
+      const info = server.getConnectedFiles()[0];
+      expect(info.pluginUpdateAvailable).toBe(true);
+      expect(info.forkPluginRevision).toBeNull();
+      expect(updateMsgs).toHaveLength(1);
+      expect(updateMsgs[0].bundledForkPluginRevision).toBe(1);
+    });
+
+    test('#19: same version and the bundled fork revision is NOT flagged', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED, bundledForkPluginRevision: 1 });
+      await server.start();
+
+      const ws = new WebSocket(`ws://localhost:${TEST_PORT}`);
+      const updateMsgs = collectMessages(ws, 'PLUGIN_UPDATE_AVAILABLE');
+      const connected = new Promise<void>((res) => server.once('connected', res));
+      await new Promise<void>((res) => ws.on('open', () => res()));
+      ws.send(JSON.stringify({
+        type: 'FILE_INFO',
+        data: { fileKey: 'vh-file', fileName: 'Version Test', pluginVersion: BUNDLED, forkPluginRevision: 1 },
+      }));
+      await connected;
+      clients.push(ws);
+      await settle();
+
+      const info = server.getConnectedFiles()[0];
+      expect(info.pluginUpdateAvailable).toBe(false);
+      expect(info.forkPluginRevision).toBe(1);
+      expect(updateMsgs).toHaveLength(0);
+    });
+
     test('plugin reporting no version is flagged stale', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
       await server.start();

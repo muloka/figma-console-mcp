@@ -64,6 +64,42 @@ export function getBundledPluginVersion(): string {
 }
 
 /**
+ * Extract FORK_PLUGIN_REVISION from figma-desktop-bridge/code.js source.
+ *
+ * PLUGIN_VERSION tracks the upstream plugin lineage and never changes for this
+ * fork's own plugin edits, so on its own it cannot tell a stale imported plugin
+ * from a current one (#19). The fork bumps FORK_PLUGIN_REVISION whenever it
+ * changes figma-desktop-bridge/. Returns 0 when the constant is absent.
+ */
+export function parseBundledForkPluginRevision(codeJsSource: string): number {
+  const match = codeJsSource.match(/var FORK_PLUGIN_REVISION\s*=\s*(\d+)\s*;/);
+  return match ? Number(match[1]) : 0;
+}
+
+let BUNDLED_FORK_PLUGIN_REVISION = 0;
+try {
+  BUNDLED_FORK_PLUGIN_REVISION = parseBundledForkPluginRevision(
+    readFileSync(join(PACKAGE_ROOT, 'figma-desktop-bridge', 'code.js'), 'utf-8')
+  );
+} catch {
+  // Non-critical — revision 0 flags nothing beyond the version check
+}
+
+/** Fork revision of the plugin files bundled with this server (what a re-import installs). */
+export function getBundledForkPluginRevision(): number {
+  return BUNDLED_FORK_PLUGIN_REVISION;
+}
+
+/**
+ * The fork revision a plugin reported, or null when it sent none (every
+ * pre-0.6.1 plugin) or sent something that isn't a non-negative integer.
+ * Null counts as revision 0, so such a plugin is flagged rather than trusted.
+ */
+export function normalizeForkPluginRevision(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/**
  * Compare two `major.minor.patch` strings. Returns <0 when a precedes b, 0 when
  * equal, >0 when a follows b, and null when either side isn't parseable.
  */
@@ -99,17 +135,28 @@ export function compareSemver(a: string, b: string): number | null {
  * v1.39.0 with four leftover v1.38.2 servers.
  *
  * An older server has nothing to offer a newer plugin, so it stays quiet.
+ *
+ * The fork revision (#19) is compared only when the versions are equal, in the
+ * same direction: a revision older than the bundled one is flagged, a newer or
+ * equal one is not. A newer plugin version is never flagged, whatever its
+ * revision, so an older server still stays quiet.
  */
 export function computePluginUpdateAvailable(
   pluginVersion: string | null,
-  bundledPluginVersion: string
+  bundledPluginVersion: string,
+  pluginRevision: number | null = null,
+  bundledRevision = 0
 ): boolean {
   if (!pluginVersion) return true;
   const cmp = compareSemver(pluginVersion, bundledPluginVersion);
-  // Unparseable on either side — fall back to the conservative inequality so a
-  // genuinely odd plugin build still prompts rather than passing silently.
-  if (cmp === null) return pluginVersion !== bundledPluginVersion;
-  return cmp < 0;
+  if (cmp === null) {
+    // Unparseable on either side — fall back to the conservative inequality so
+    // a genuinely odd plugin build still prompts rather than passing silently.
+    if (pluginVersion !== bundledPluginVersion) return true;
+  } else if (cmp !== 0) {
+    return cmp < 0;
+  }
+  return (pluginRevision ?? 0) < bundledRevision;
 }
 
 const logger = createChildLogger({ component: 'websocket-server' });
@@ -123,6 +170,11 @@ export interface WebSocketServerOptions {
    * the packaged figma-desktop-bridge/code.js. Overridable for tests.
    */
   bundledPluginVersion?: string;
+  /**
+   * FORK_PLUGIN_REVISION of the plugin files shipped with this server.
+   * Defaults to the value parsed from the packaged code.js. Overridable for tests.
+   */
+  bundledForkPluginRevision?: number;
 }
 
 interface PendingRequest {
@@ -143,7 +195,9 @@ export interface ConnectedFileInfo {
   connectedAt: number;
   /** Version reported by the imported plugin's code.js (FILE_INFO). Null when the plugin predates version reporting. */
   pluginVersion?: string | null;
-  /** True when the imported plugin's version differs from the plugin files bundled with this server — the user should re-import manifest.json. */
+  /** FORK_PLUGIN_REVISION reported by the imported plugin. Null when it predates revision reporting (pre-0.6.1) or sent a malformed value. */
+  forkPluginRevision?: number | null;
+  /** True when the imported plugin is older than the plugin files bundled with this server (version, then fork revision) — the user should re-import manifest.json. */
   pluginUpdateAvailable?: boolean;
 }
 
@@ -700,14 +754,26 @@ export class FigmaWebSocketServer extends EventEmitter {
     const bundledPluginVersion =
       this.options.bundledPluginVersion ?? BUNDLED_PLUGIN_VERSION;
     const pluginVersion: string | null = data.pluginVersion || null;
+    const bundledForkPluginRevision =
+      this.options.bundledForkPluginRevision ?? BUNDLED_FORK_PLUGIN_REVISION;
+    const forkPluginRevision = normalizeForkPluginRevision(data.forkPluginRevision);
     const pluginUpdateAvailable = computePluginUpdateAvailable(
       pluginVersion,
-      bundledPluginVersion
+      bundledPluginVersion,
+      forkPluginRevision,
+      bundledForkPluginRevision
     );
     if (pluginUpdateAvailable) {
       logger.warn(
-        { fileKey, pluginVersion, bundledPluginVersion, serverVersion: SERVER_VERSION },
-        'Imported plugin version differs from the plugin files bundled with this server — re-import manifest.json to update'
+        {
+          fileKey,
+          pluginVersion,
+          bundledPluginVersion,
+          forkPluginRevision,
+          bundledForkPluginRevision,
+          serverVersion: SERVER_VERSION,
+        },
+        'Imported plugin is older than the plugin files bundled with this server (version, then fork revision) — re-import manifest.json to update'
       );
       try {
         ws.send(
@@ -716,6 +782,8 @@ export class FigmaWebSocketServer extends EventEmitter {
             serverVersion: SERVER_VERSION,
             bundledPluginVersion,
             pluginVersion,
+            bundledForkPluginRevision,
+            forkPluginRevision,
           })
         );
       } catch {
@@ -734,6 +802,7 @@ export class FigmaWebSocketServer extends EventEmitter {
         editorType: data.editorType || 'figma',
         connectedAt: Date.now(),
         pluginVersion,
+        forkPluginRevision,
         pluginUpdateAvailable,
       },
       selection: existing?.selection || null,

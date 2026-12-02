@@ -39,7 +39,10 @@ import {
 	getBundledPluginVersion,
 	computePluginUpdateAvailable,
 	compareSemver,
+	parseBundledForkPluginRevision,
+	normalizeForkPluginRevision,
 } from "../src/core/websocket-server";
+import { registerDiagnoseTool } from "../src/core/diagnose-tool";
 
 const root = path.resolve(__dirname, "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -146,5 +149,79 @@ describe("compareSemver", () => {
 		expect(compareSemver("1.39", "1.39.0")).toBeNull();
 		expect(compareSemver("abc", "1.0.0")).toBeNull();
 		expect(compareSemver("1.-1.0", "1.0.0")).toBeNull();
+	});
+});
+
+describe("#19 fork plugin revision", () => {
+	it("parseBundledForkPluginRevision reads the constant, or 0 when absent", () => {
+		expect(parseBundledForkPluginRevision("var FORK_PLUGIN_REVISION = 3;")).toBe(3);
+		expect(parseBundledForkPluginRevision("var PLUGIN_VERSION = '1.35.0';")).toBe(0);
+	});
+
+	describe("version first, then revision (bundled 1.35.0, revision 1)", () => {
+		const flagged = (v: string, rev: number | null) =>
+			computePluginUpdateAvailable(v, "1.35.0", rev, 1);
+
+		it("same version, older revision is flagged", () => {
+			expect(flagged("1.35.0", 0)).toBe(true);
+		});
+		it("same version, no revision (pre-0.6.1 plugin) is flagged", () => {
+			expect(flagged("1.35.0", null)).toBe(true);
+		});
+		it("same version, same revision is not flagged", () => {
+			expect(flagged("1.35.0", 1)).toBe(false);
+		});
+		it("same version, newer revision is not flagged (older server stays quiet)", () => {
+			expect(flagged("1.35.0", 2)).toBe(false);
+		});
+		it("newer version is never flagged, whatever its revision", () => {
+			expect(flagged("1.36.0", null)).toBe(false);
+		});
+		it("older version is always flagged, whatever its revision", () => {
+			expect(flagged("1.34.0", 5)).toBe(true);
+		});
+	});
+
+	it("normalizeForkPluginRevision accepts only non-negative integers", () => {
+		expect(normalizeForkPluginRevision(1)).toBe(1);
+		expect(normalizeForkPluginRevision(0)).toBe(0);
+		for (const bad of ["1", -1, 1.5, undefined, null, "abc"]) {
+			expect(normalizeForkPluginRevision(bad)).toBeNull();
+		}
+		// A malformed revision counts as missing, so the plugin is flagged.
+		expect(
+			computePluginUpdateAvailable("1.35.0", "1.35.0", normalizeForkPluginRevision("abc"), 1),
+		).toBe(true);
+	});
+
+	describe("figma_diagnose names the revision when versions match", () => {
+		async function report(forkPluginRevision: number | null): Promise<string> {
+			let handler: ((args: { verbose: boolean }) => Promise<any>) | undefined;
+			const capture = (...args: any[]) => {
+				handler = args[args.length - 1];
+			};
+			registerDiagnoseTool({ tool: capture, registerTool: capture } as any, {
+				mode: "local",
+				getServerVersion: () => "0.0.0-test",
+				getBundledPluginVersion: () => "1.35.0",
+				getBundledForkPluginRevision: () => 1,
+				getPluginState: () => ({
+					connected: true,
+					pluginVersion: "1.35.0",
+					pluginUpdateAvailable: true,
+					forkPluginRevision,
+				}),
+			});
+			const result = await handler!({ verbose: false });
+			return JSON.parse(result.content[0].text).report;
+		}
+
+		it.each([0, null])("plugin revision %p", async (rev) => {
+			const text = await report(rev);
+			expect(text).toContain("v1.35.0, revision 0");
+			expect(text).toContain("v1.35.0, revision 1");
+			expect(text).not.toContain("differs from");
+			expect(text).not.toContain("revision null");
+		});
 	});
 });

@@ -21,6 +21,8 @@ export interface DiagnoseToolOptions {
 	 * Falls back to getServerVersion when absent.
 	 */
 	getBundledPluginVersion?: () => string;
+	/** FORK_PLUGIN_REVISION of the bundled plugin files (#19). Treated as 0 when absent. */
+	getBundledForkPluginRevision?: () => number;
 	/** Always "local": Local Mode is the only mode this fork ships. */
 	mode: "local";
 	/** Snapshot of plugin connection state (or null if no WS server) */
@@ -33,6 +35,8 @@ export interface DiagnoseToolOptions {
 		port?: number;
 		portFallbackFrom?: number;
 		pluginVersion?: string | null;
+		/** Null when the plugin predates revision reporting (pre-0.6.1). */
+		forkPluginRevision?: number | null;
 		pluginUpdateAvailable?: boolean;
 	} | null;
 	/** Snapshot of REST API auth state (best-effort) */
@@ -69,8 +73,13 @@ function buildReport(opts: DiagnoseToolOptions): string {
 		}
 		if (plugin.pluginUpdateAvailable) {
 			const bundledVersion = opts.getBundledPluginVersion?.() ?? opts.getServerVersion();
+			// With equal versions only the fork revision differs (#19), so name it
+			// rather than print "v1.35.0 … v1.35.0".
+			const sameVersion = !!plugin.pluginVersion && plugin.pluginVersion === bundledVersion;
+			const importedRevision = sameVersion ? `, revision ${plugin.forkPluginRevision ?? 0}` : "";
+			const bundledRevision = sameVersion ? `, revision ${opts.getBundledForkPluginRevision?.() ?? 0}` : "";
 			lines.push(
-				`- ⚠️ **Plugin update available**: the imported plugin${plugin.pluginVersion ? ` (v${plugin.pluginVersion})` : " (version unknown — very old)"} differs from the plugin files this server ships (v${bundledVersion}). Figma caches plugin files, so re-import it: Figma Desktop → Plugins → Development → Import plugin from manifest → select manifest.json. Until then, recently added or fixed plugin features may silently misbehave.`,
+				`- ⚠️ **Plugin update available**: the imported plugin${plugin.pluginVersion ? ` (v${plugin.pluginVersion}${importedRevision})` : " (version unknown — very old)"} is older than the plugin files this server ships (v${bundledVersion}${bundledRevision}). Figma caches plugin files, so re-import it: Figma Desktop → Plugins → Development → Import plugin from manifest → select manifest.json. Until then, recently added or fixed plugin features may silently misbehave.`,
 			);
 		}
 	} else {

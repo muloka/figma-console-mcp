@@ -50,6 +50,7 @@ import type { IFigmaConnector } from "./core/figma-connector.js";
 import {
 	FigmaWebSocketServer,
 	getBundledPluginVersion,
+	getBundledForkPluginRevision,
 	heldPinStatusWarning,
 } from "./core/websocket-server.js";
 import { WebSocketConnector } from "./core/websocket-connector.js";
@@ -1369,6 +1370,7 @@ class LocalFigmaConsoleMCP {
 												// connected files compares against THIS, not the server
 												// version (which can be newer on server-only releases).
 												bundledPluginVersion: getBundledPluginVersion(),
+												bundledForkPluginRevision: getBundledForkPluginRevision(),
 												port: this.wsActualPort ? String(this.wsActualPort) : null,
 												preferredPort: String(this.wsPreferredPort),
 												...(this.wsServer?.loopbackFallback
@@ -1400,6 +1402,7 @@ class LocalFigmaConsoleMCP {
 													currentPage: wsFileInfo.currentPage,
 													connectedAt: new Date(wsFileInfo.connectedAt).toISOString(),
 													pluginVersion: wsFileInfo.pluginVersion ?? undefined,
+													forkPluginRevision: wsFileInfo.forkPluginRevision ?? null,
 													pluginUpdateAvailable: wsFileInfo.pluginUpdateAvailable || undefined,
 												} : undefined,
 												connectedFiles: (() => {
@@ -1413,6 +1416,7 @@ class LocalFigmaConsoleMCP {
 														isActive: f.isActive,
 														connectedAt: new Date(f.connectedAt).toISOString(),
 														pluginVersion: f.pluginVersion ?? undefined,
+														forkPluginRevision: f.forkPluginRevision ?? null,
 														pluginUpdateAvailable: f.pluginUpdateAvailable || undefined,
 													}));
 												})(),
@@ -3264,6 +3268,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				}
 			},
 			getBundledPluginVersion,
+			getBundledForkPluginRevision,
 			getPluginState: () => {
 				if (!this.wsServer) return null;
 				const fileInfo = this.wsServer.getConnectedFileInfo();
@@ -3277,6 +3282,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					port: this.wsActualPort ?? undefined,
 					portFallbackFrom: this.wsPreferredPort,
 					pluginVersion: fileInfo?.pluginVersion,
+					forkPluginRevision: fileInfo?.forkPluginRevision ?? null,
 					pluginUpdateAvailable: fileInfo?.pluginUpdateAvailable,
 				};
 			},
