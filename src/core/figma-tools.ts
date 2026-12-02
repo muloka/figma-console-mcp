@@ -2464,8 +2464,8 @@ export function registerFigmaAPITools(
 									message: "Failed to retrieve Figma variables",
 									causes: error.causes,
 									hint: error.causes.restApi
-										? "Both reads failed; see causes for each. Fix the REST token or plan access, or open the Desktop Bridge plugin in the file (variables work on any plan without a REST token)."
-										: "Open the Desktop Bridge plugin in the file (variables work on any plan without a REST token), or set FIGMA_ACCESS_TOKEN to use the REST API.",
+										? "Both reads failed; see causes for each. Open the Desktop Bridge plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed."
+										: "Open the Desktop Bridge plugin in the file (variables work on any plan without a REST token). On an Enterprise plan, setting FIGMA_ACCESS_TOKEN also enables the REST API fallback.",
 								}),
 							},
 						],

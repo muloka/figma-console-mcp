@@ -142,7 +142,7 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
 	figma_set_description: "update",
 	figma_arrange_component_set: "update",
 	figma_delete_component_property: "destructive",
-	// Writes markdown to outputPath when given; otherwise returns it.
+	// Upstream writes markdown to outputPath; this fork only suggests the path. Kept as upstream classified it.
 	figma_generate_component_doc: "file",
 
 	// ── Nodes & layout ───────────────────────────────────────────────────────
