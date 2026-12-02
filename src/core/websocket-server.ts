@@ -287,6 +287,8 @@ export class FigmaWebSocketServer extends EventEmitter {
    */
   private _heldPin: { fileKey: string; fileName: string | null } | null = null;
   private pendingRequests: Map<string, PendingRequest> = new Map();
+  /** Reads in flight that later reads of the same key join (see shareRead). */
+  private sharedReads: Map<string, Promise<unknown>> = new Map();
   private requestIdCounter = 0;
   private options: WebSocketServerOptions;
   private _isStarted = false;
@@ -973,6 +975,41 @@ export class FigmaWebSocketServer extends EventEmitter {
 
       logger.debug({ id, method, fileKey }, 'Sent WebSocket command');
     });
+  }
+
+  /**
+   * Run `read`, or join the read of `key` already in flight. Every caller gets
+   * the same result or the same error. A read stops being shared once it
+   * settles, so the next call runs `read` again. Only for reads: a command
+   * with side effects must never be shared.
+   */
+  shareRead<T>(key: string, read: () => Promise<T>): Promise<T> {
+    const inFlight = this.sharedReads.get(key);
+    if (inFlight) return inFlight as Promise<T>;
+
+    let promise: Promise<T>;
+    try {
+      promise = read();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    this.sharedReads.set(key, promise);
+    // Remove only our own entry: after forgetSharedReads, a newer read may hold the key.
+    const settled = () => {
+      if (this.sharedReads.get(key) === promise) this.sharedReads.delete(key);
+    };
+    promise.then(settled, settled);
+    return promise;
+  }
+
+  /**
+   * Later reads start fresh instead of joining one in flight. Reads already in
+   * flight still settle for the callers that joined them. Called whenever the
+   * variables cache is invalidated, so a read that starts after a write or an
+   * edit never receives what a read from before it returns.
+   */
+  forgetSharedReads(): void {
+    this.sharedReads.clear();
   }
 
   /**

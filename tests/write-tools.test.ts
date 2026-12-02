@@ -371,6 +371,36 @@ describe("Write Tools", () => {
 		});
 	});
 
+	describe("forgetSharedReads after figma_execute", () => {
+		function setup() {
+			const forgetSharedReads = jest.fn();
+			const onVariableWrite = jest.fn();
+			const localServer = createMockServer();
+			const connector = createMockConnector();
+			registerWriteTools(localServer as any, async () => connector as any, {
+				onVariableWrite,
+				forgetSharedReads,
+			});
+			return { tool: localServer._getTool("figma_execute"), connector, forgetSharedReads, onVariableWrite };
+		}
+
+		it("calls forgetSharedReads after the script runs, without invalidating the variables cache", async () => {
+			const { tool, forgetSharedReads, onVariableWrite } = setup();
+			const result = await tool.handler({ code: "return 1", timeout: 5000 });
+			expect(result.isError).toBeUndefined();
+			expect(forgetSharedReads).toHaveBeenCalledTimes(1);
+			expect(onVariableWrite).not.toHaveBeenCalled();
+		});
+
+		it("calls forgetSharedReads when the script fails, since it may still have written", async () => {
+			const { tool, connector, forgetSharedReads } = setup();
+			connector.executeCodeViaUI.mockRejectedValue(new Error("WebSocket command EXECUTE_CODE timed out"));
+			const result = await tool.handler({ code: "slow()", timeout: 5000 });
+			expect(result.isError).toBe(true);
+			expect(forgetSharedReads).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	// ========================================================================
 	// fileKey targeting (TECH-32) — all 31 write tools
 	// ========================================================================

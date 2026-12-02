@@ -776,6 +776,33 @@ describe("Library Variable Tools (Plugin API)", () => {
 			expect(data.hint).toContain("Desktop Bridge");
 		});
 
+		describe("onVariableWrite", () => {
+			function setup() {
+				const onVariableWrite = jest.fn();
+				const localServer = createMockServer();
+				registerLibraryVariableTools(localServer as any, async () => mockConnector as any, {
+					onVariableWrite,
+				});
+				return { tool: localServer._getTool("figma_import_library_variable"), onVariableWrite };
+			}
+
+			it("is called after a successful import", async () => {
+				mockConnector.executeCodeViaUI.mockResolvedValueOnce(IMPORTED_VARIABLE);
+				const { tool, onVariableWrite } = setup();
+				await tool.handler({ variableKey: "var-key-primary" });
+				expect(onVariableWrite).toHaveBeenCalledTimes(1);
+			});
+
+			it("is not called when the import fails", async () => {
+				const { tool, onVariableWrite } = setup();
+				mockConnector.executeCodeViaUI.mockResolvedValueOnce({ __error: "not subscribed" });
+				await tool.handler({ variableKey: "var-key-x" });
+				mockConnector.executeCodeViaUI.mockRejectedValueOnce(new Error("Connection refused"));
+				await tool.handler({ variableKey: "var-key-x" });
+				expect(onVariableWrite).not.toHaveBeenCalled();
+			});
+		});
+
 		it("sends a Plugin API script that calls importVariableByKeyAsync", async () => {
 			mockConnector.executeCodeViaUI.mockResolvedValueOnce(IMPORTED_VARIABLE);
 

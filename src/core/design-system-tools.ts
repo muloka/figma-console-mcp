@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import { extractFileKey, formatComponentData } from "./figma-api.js";
 import { resolveFormattedVariables } from "./variable-resolver.js";
+import { cacheGeneration, setCacheIfCurrent } from "./variables-cache.js";
 import { createChildLogger } from "./logger.js";
 
 const logger = createChildLogger({ component: "design-system-tools" });
@@ -659,17 +660,18 @@ export function registerDesignSystemTools(
 							// ANY plan via the Plugin API. The Enterprise-only REST Variables API
 							// is the fallback, used only when no bridge is connected — so most
 							// users (non-Enterprise) no longer dead-end on a 403 here.
+							const startedAt = cacheGeneration(variablesCache);
 							formatted = await resolveFormattedVariables({
 								getDesktopConnector,
 								getFigmaAPI,
 								fileKey: resolvedFileKey,
 							});
-							if (variablesCache) {
-								variablesCache.set(cacheKey, {
-									data: formatted,
-									timestamp: Date.now(),
-								});
-							}
+							// Not stored if a write or edit invalidated the cache
+							// while the read ran.
+							setCacheIfCurrent(variablesCache, cacheKey, {
+								data: formatted,
+								timestamp: Date.now(),
+							}, startedAt);
 						}
 
 						const collections = groupVariablesByCollection(formatted);

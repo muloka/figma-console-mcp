@@ -435,9 +435,15 @@ function safeKey(value: string): string {
 	return JSON.stringify(value);
 }
 
+export interface LibraryVariableToolsOptions {
+	/** Called after figma_import_library_variable imports a variable, so caches can invalidate immediately. */
+	onVariableWrite?: () => void;
+}
+
 export function registerLibraryVariableTools(
 	server: McpServer,
 	getDesktopConnector: () => Promise<IFigmaConnector>,
+	options?: LibraryVariableToolsOptions,
 ): void {
 	// --------------------------------------------------------------------
 	// figma_get_library_variables — list available variables from
@@ -709,6 +715,8 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 						isError: true,
 					};
 				}
+
+				options?.onVariableWrite?.();
 
 				return {
 					content: [

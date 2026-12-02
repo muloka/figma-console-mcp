@@ -10,6 +10,7 @@ import * as path from "path";
 import type { FigmaAPI, FigmaUrlInfo } from "./figma-api.js";
 import { extractFileKey, extractFigmaUrlInfo, formatVariables, formatComponentData, withTimeout } from "./figma-api.js";
 import { createChildLogger } from "./logger.js";
+import { cacheGeneration, evictCacheEntry, setCacheIfCurrent } from "./variables-cache.js";
 import { identifiedError, withIdentity } from "./identity.js";
 import { EnrichmentService } from "./enrichment/index.js";
 import type { EnrichmentOptions } from "./types/enriched.js";
@@ -638,7 +639,9 @@ function evictOldestCacheEntry(
 		}
 
 		if (oldestKey) {
-			cache.delete(oldestKey);
+			// Evict, not delete: making room isn't an invalidation, and a delete
+			// would stop the read about to store here from storing.
+			evictCacheEntry(cache, oldestKey);
 			logger.info({ evictedKey: oldestKey }, 'Evicted oldest cache entry (LRU)');
 		}
 	}
@@ -1663,6 +1666,7 @@ export function registerFigmaAPITools(
 				if (hasToken && !parseFromConsole && !hasDesktopConnection) {
 					try {
 						logger.info({ fileKey, includePublished, verbosity, enrich }, "Fetching variables via REST API (priority: token detected)");
+						const startedAt = cacheGeneration(variablesCache);
 						const api = await getFigmaAPI();
 
 						// Wrap API call with timeout to prevent indefinite hangs (30s timeout)
@@ -1689,10 +1693,11 @@ export function registerFigmaAPITools(
 						// stripped, paginated page (the old behavior) poisoned every
 						// follow-up filtered/summary call for the whole TTL window.
 						// Variable objects are shallow-copied so downstream verbosity
-						// stripping can't reach into the cached entries.
+						// stripping can't reach into the cached entries. Not stored if a
+						// write or edit invalidated the cache while this read ran.
 						if (variablesCache) {
 							evictOldestCacheEntry(variablesCache);
-							variablesCache.set(fileKey, {
+							const stored = setCacheIfCurrent(variablesCache, fileKey, {
 								data: {
 									fileKey,
 									source: "rest_api",
@@ -1705,10 +1710,12 @@ export function registerFigmaAPITools(
 									),
 								},
 								timestamp: Date.now(),
-							});
+							}, startedAt);
 							logger.info(
 								{ fileKey, variableCount: localFormatted.variables?.length },
-								"Cached full REST API variables dataset",
+								stored
+									? "Cached full REST API variables dataset"
+									: "Not caching REST API variables: the cache was invalidated during the read",
 							);
 						}
 
@@ -2028,6 +2035,7 @@ export function registerFigmaAPITools(
 					try {
 						logger.info({ fileKey }, "Attempting to get variables via Desktop connection");
 
+						const startedAt = cacheGeneration(variablesCache);
 						const connector = await getDesktopConnector();
 						logger.info({ transport: connector.getTransportType?.() || 'websocket' }, "Desktop connector ready");
 
@@ -2054,16 +2062,19 @@ export function registerFigmaAPITools(
 								variableCollections: variableData.variableCollections,
 							};
 
-							// Store in cache with LRU eviction
+							// Store in cache with LRU eviction, unless a write or edit
+							// invalidated the cache while this read ran.
 							if (variablesCache) {
 								evictOldestCacheEntry(variablesCache);
-								variablesCache.set(fileKey, {
+								const stored = setCacheIfCurrent(variablesCache, fileKey, {
 									data: dataForCache,
 									timestamp: Date.now(),
-								});
+								}, startedAt);
 								logger.info(
 									{ fileKey, cacheSize: variablesCache.size },
-									'Stored variables in cache'
+									stored
+										? 'Stored variables in cache'
+										: 'Not caching variables: the cache was invalidated during the read'
 								);
 							}
 
@@ -2304,6 +2315,7 @@ export function registerFigmaAPITools(
 				if (hasToken && !parseFromConsole && !restApiSucceeded) {
 					try {
 						logger.info({ fileKey }, "Attempting REST API fallback for variables");
+						const startedAt = cacheGeneration(variablesCache);
 						const api = await getFigmaAPI();
 
 						const { local, published, localError } = await withTimeout(
@@ -2317,10 +2329,11 @@ export function registerFigmaAPITools(
 							let publishedFormatted = includePublished ? formatVariables(published) : null;
 
 							// Cache the FULL dataset pre-mutation in the Desktop shape
-							// (same poisoning fix as the primary REST path above).
+							// (same poisoning fix as the primary REST path above), unless
+							// the cache was invalidated while this read ran.
 							if (variablesCache) {
 								evictOldestCacheEntry(variablesCache);
-								variablesCache.set(fileKey, {
+								setCacheIfCurrent(variablesCache, fileKey, {
 									data: {
 										fileKey,
 										source: "rest_api",
@@ -2329,7 +2342,7 @@ export function registerFigmaAPITools(
 										variableCollections: (localFormatted.collections || []).map((c: any) => ({ ...c })),
 									},
 									timestamp: Date.now(),
-								});
+								}, startedAt);
 							}
 
 							// Honor format='summary' on the REST fallback path too

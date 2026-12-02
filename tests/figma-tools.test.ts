@@ -7,6 +7,7 @@
 
 import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerFigmaAPITools } from "../src/core/figma-tools";
+import { VariablesCache } from "../src/core/variables-cache";
 
 // ============================================================================
 // Mock infrastructure
@@ -491,14 +492,18 @@ describe("figma_get_variables live reads (#14)", () => {
 		else process.env.FIGMA_ACCESS_TOKEN = savedToken;
 	});
 
-	function setup(readVariables: jest.Mock, api = createMockFigmaAPI()) {
+	function setup(
+		readVariables: jest.Mock,
+		api = createMockFigmaAPI(),
+		cache: Map<string, { data: any; timestamp: number }> = new Map(),
+	) {
 		const connector = { ...createMockDesktopConnector(), readVariables };
 		const s = createMockServer();
 		registerFigmaAPITools(
 			s as any,
 			async () => api as any,
 			() => MOCK_FILE_URL,
-			new Map(),
+			cache,
 			undefined,
 			async () => connector as any,
 		);
@@ -612,5 +617,56 @@ describe("figma_get_variables live reads (#14)", () => {
 			"Both reads failed; see causes for each. Open the Desktop Bridge plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed.",
 		);
 		expect(api.getStyles).not.toHaveBeenCalled();
+	});
+
+	it("a read overtaken by a write is returned but not cached", async () => {
+		let settleRead!: (value: any) => void;
+		const readVariables = jest.fn(
+			() => new Promise((resolve) => (settleRead = resolve)),
+		);
+		const cache = new VariablesCache();
+		const tool = setup(readVariables, createMockFigmaAPI(), cache);
+
+		const call = tool.handler({ ...baseArgs, format: "full" });
+		for (let i = 0; i < 50 && readVariables.mock.calls.length === 0; i++) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		expect(readVariables).toHaveBeenCalledTimes(1);
+
+		cache.clear(); // a variable write lands while the read is in flight
+		settleRead(
+			snapshot(
+				[{ id: "v1", name: "pre-write", resolvedType: "COLOR", variableCollectionId: "c1" }],
+				[{ id: "c1", name: "Colors" }],
+			),
+		);
+		const result = await call;
+		expect(result.isError).toBeFalsy();
+		expect(parseResult(result).data.variables[0].name).toBe("pre-write");
+		expect(cache.has("abc123")).toBe(false);
+
+		// The next read fetches fresh, and that one is cached.
+		readVariables.mockResolvedValueOnce(
+			snapshot(
+				[{ id: "v1", name: "post-write", resolvedType: "COLOR", variableCollectionId: "c1" }],
+				[{ id: "c1", name: "Colors" }],
+			),
+		);
+		const next = await tool.handler({ ...baseArgs, format: "full" });
+		expect(readVariables).toHaveBeenCalledTimes(2);
+		expect(parseResult(next).data.variables[0].name).toBe("post-write");
+		expect(cache.get("abc123")?.data.variables[0].name).toBe("post-write");
+	});
+
+	it("a live read is cached even when the cache is full", async () => {
+		const cache = new VariablesCache();
+		for (let i = 0; i < 10; i++) cache.set(`other-${i}`, { data: {}, timestamp: i });
+		const tool = setup(withCodeSyntax(), createMockFigmaAPI(), cache);
+
+		await tool.handler({ ...baseArgs, format: "summary" });
+
+		expect(cache.has("abc123")).toBe(true);
+		expect(cache.has("other-0")).toBe(false); // the oldest made room
+		expect(cache.size).toBe(10);
 	});
 });

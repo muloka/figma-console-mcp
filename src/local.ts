@@ -56,6 +56,7 @@ import {
 } from "./core/websocket-server.js";
 import { WebSocketConnector } from "./core/websocket-connector.js";
 import { invalidateAfterVariableWrite } from "./core/design-system-manifest.js";
+import { VariablesCache, cacheGeneration, setCacheIfCurrent } from "./core/variables-cache.js";
 import {
 	DEFAULT_WS_PORT,
 	getPortRange,
@@ -273,13 +274,12 @@ class LocalFigmaConsoleMCP {
 
 	// In-memory cache for variables data to avoid MCP token limits
 	// Maps fileKey -> {data, timestamp}
-	private variablesCache: Map<
-		string,
-		{
-			data: any;
-			timestamp: number;
-		}
-	> = new Map();
+	//
+	// Every invalidation (a write's clear(), the documentChange and
+	// fileDisconnected deletes) also ends in-flight read sharing: a read that
+	// starts after the invalidation must not join a read that started before
+	// it, or it would store pre-change data under the new generation.
+	private variablesCache = new VariablesCache(() => this.wsServer?.forgetSharedReads());
 
 	/**
 	 * Invalidate the variables cache after a write operation.
@@ -3128,6 +3128,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		// design-token setup, accessibility audits, etc.), sourced from src/core/write-tools.ts.
 		registerWriteTools(server, (fileKey) => this.getDesktopConnector(fileKey), {
 			onVariableWrite: () => this.invalidateVariablesCache(),
+			// figma_execute may change variables: later variable reads must not
+			// join one sent before it. It doesn't invalidate the cache.
+			forgetSharedReads: () => this.wsServer?.forgetSharedReads(),
 		});
 
 		// Register token sync tools — figma_export_tokens and figma_import_tokens.
@@ -3135,7 +3138,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		// popular styling methods (DTCG canonical — legacy + 2025.10 dialects —
 		// plus CSS/Tailwind/SCSS/TS/JSON/Style Dictionary/Tokens Studio, all
 		// derived from a single internal token model).
-		registerTokensTools(server, () => this.getDesktopConnector());
+		registerTokensTools(server, () => this.getDesktopConnector(), {
+			onVariableWrite: () => this.invalidateVariablesCache(),
+		});
 
 		// Register Figma API tools (Tools 8-11)
 		registerFigmaAPITools(
@@ -3199,7 +3204,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 		// Register Library Variable Tools (Plugin-API based — list + import variables
 		// from subscribed team libraries; works on every Figma plan, no Enterprise needed)
-		registerLibraryVariableTools(server, () => this.getDesktopConnector());
+		registerLibraryVariableTools(server, () => this.getDesktopConnector(), {
+			onVariableWrite: () => this.invalidateVariablesCache(),
+		});
 
 		// Register code-side accessibility scanning (axe-core + JSDOM)
 		registerAccessibilityTools(server);
@@ -3342,19 +3349,21 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 				// Priority 1: Try Desktop Bridge via transport-agnostic connector
 				try {
+					const startedAt = cacheGeneration(this.variablesCache);
 					const connector = await this.getDesktopConnector();
 					const desktopResult =
 						await connector.readVariables(fileKey);
 
 					if (desktopResult.success && desktopResult.variables) {
-						// Cache the desktop result
-						this.variablesCache.set(fileKey, {
+						// Cache the desktop result, unless the cache was invalidated
+						// while it was read
+						setCacheIfCurrent(this.variablesCache, fileKey, {
 							data: {
 								variables: desktopResult.variables,
 								variableCollections: desktopResult.variableCollections,
 							},
 							timestamp: Date.now(),
-						});
+						}, startedAt);
 
 						return {
 							variables: desktopResult.variables,
@@ -3375,6 +3384,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				}
 
 				// Priority 2: Fall back to REST API (requires Enterprise plan)
+				const restStartedAt = cacheGeneration(this.variablesCache);
 				const api = await this.getFigmaAPI();
 				const { local, localError } = await api.getAllVariables(fileKey);
 
@@ -3384,11 +3394,11 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					);
 				}
 
-				// Cache raw REST API data
-				this.variablesCache.set(fileKey, {
+				// Cache raw REST API data, unless the cache was invalidated while it was read
+				setCacheIfCurrent(this.variablesCache, fileKey, {
 					data: local,
 					timestamp: Date.now(),
-				});
+				}, restStartedAt);
 
 				const formatted = formatVariables(local);
 				return {
@@ -3447,18 +3457,19 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					if (variables.length === 0) {
 						desktopBridgeAttempted = true;
 						try {
+							const startedAt = cacheGeneration(this.variablesCache);
 							const connector = await this.getDesktopConnector();
 							const desktopResult =
 								await connector.readVariables(fileKey);
 
 							if (desktopResult.success && desktopResult.variables) {
-								this.variablesCache.set(fileKey, {
+								setCacheIfCurrent(this.variablesCache, fileKey, {
 									data: {
 										variables: desktopResult.variables,
 										variableCollections: desktopResult.variableCollections,
 									},
 									timestamp: Date.now(),
-								});
+								}, startedAt);
 								variables = desktopResult.variables;
 								collections = desktopResult.variableCollections || [];
 								variablesAvailable = true;
@@ -3483,13 +3494,14 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					if (variables.length === 0) {
 						restApiAttempted = true;
 						try {
+							const startedAt = cacheGeneration(this.variablesCache);
 							const api = await this.getFigmaAPI();
 							const { local, localError } = await api.getAllVariables(fileKey);
 							if (!localError && local) {
-								this.variablesCache.set(fileKey, {
+								setCacheIfCurrent(this.variablesCache, fileKey, {
 									data: local,
 									timestamp: Date.now(),
-								});
+								}, startedAt);
 								const formatted = formatVariables(local);
 								variables = formatted.variables;
 								collections = formatted.collections;

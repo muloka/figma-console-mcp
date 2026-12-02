@@ -59,7 +59,10 @@ export function componentSetTimeoutMs(params: {
  * connector starts using another server member, this fails to compile until
  * fileBoundServer() decides how that member behaves for a bound file.
  */
-type BridgeServer = Pick<FigmaWebSocketServer, 'sendCommand' | 'isClientConnected' | 'getFileEditorType'>;
+type BridgeServer = Pick<
+  FigmaWebSocketServer,
+  'sendCommand' | 'isClientConnected' | 'getFileEditorType' | 'shareRead' | 'getActiveFileKey'
+>;
 
 /**
  * The server as seen from one file (TECH-32): every command goes to that file's
@@ -75,6 +78,10 @@ function fileBoundServer(server: FigmaWebSocketServer, fileKey: string): BridgeS
       server.sendCommand(method, params, timeoutMs, targetFileKey ?? fileKey),
     isClientConnected: () => server.isClientConnected(),
     getFileEditorType: (targetFileKey) => server.getFileEditorType(targetFileKey ?? fileKey),
+    // Reads are shared per file on the one server, so a bound connector's reads
+    // join everyone else's reads of that file.
+    shareRead: (key, read) => server.shareRead(key, read),
+    getActiveFileKey: () => fileKey,
   };
 }
 
@@ -154,7 +161,16 @@ export class WebSocketConnector implements IFigmaConnector {
     if (editorType === 'figjam' || editorType === 'slides') {
       return { success: true, timestamp: Date.now(), fileKey: fileKey ?? null, variables: [], variableCollections: [] };
     }
-    const reply: any = await this.wsServer.sendCommand('REFRESH_VARIABLES', {}, 300000, fileKey);
+    // Concurrent reads of one file share a single REFRESH_VARIABLES: tools that
+    // run in parallel would otherwise each make the plugin read every variable.
+    // An untargeted read is keyed on the file it goes to, the active file; with
+    // none, it is sent unshared and sendCommand refuses it as before. Each
+    // caller checks the shared reply itself below.
+    const send = () => this.wsServer.sendCommand('REFRESH_VARIABLES', {}, 300000, fileKey);
+    const shareKey = fileKey ?? this.wsServer.getActiveFileKey();
+    const reply: any = await (shareKey
+      ? this.wsServer.shareRead(`REFRESH_VARIABLES:${shareKey}`, send)
+      : send());
     if (reply?.success === false) {
       throw new Error(`[figma-console-mcp] ${reply.error || 'Failed to refresh variables'}`);
     }

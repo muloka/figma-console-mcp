@@ -665,6 +665,71 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
   });
 });
 
+describe("figma_import_tokens onVariableWrite", () => {
+  function handlerWith(connector: any, onVariableWrite: () => void) {
+    const handlers: Record<string, any> = {};
+    const fakeServer = {
+      registerTool: asRegisterTool((name: string, _desc: string, _schema: any, cb: any) => {
+        handlers[name] = cb;
+      }),
+    } as any;
+    registerImportTokensTool(fakeServer, async () => connector, {
+      isRemoteMode: true,
+      onVariableWrite,
+    });
+    return handlers["figma_import_tokens"];
+  }
+
+  const changes = JSON.stringify({
+    Theme: { color: { primary: { $type: "color", $value: "#0000FF" } } },
+  });
+
+  it("is called once after an apply that changed the file", async () => {
+    const onVariableWrite = jest.fn();
+    const res = await runImport(handlerWith(makeMockConnector(figmaState()), onVariableWrite), {
+      payload: changes,
+      dryRun: false,
+    });
+    expect(res.mode).toBe("applied");
+    expect(onVariableWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not called on a dry run or when nothing needs changing", async () => {
+    const onVariableWrite = jest.fn();
+    const dry = await runImport(handlerWith(makeMockConnector(figmaState()), onVariableWrite), {
+      payload: changes,
+      dryRun: true,
+    });
+    expect(dry.mode).toBe("dry-run");
+
+    const unchanged = JSON.stringify({
+      Theme: {
+        color: {
+          primary: { $type: "color", $value: "#FF0000" },
+          accent: { $type: "color", $value: "#00FF00" },
+        },
+      },
+    });
+    const same = await runImport(handlerWith(makeMockConnector(figmaState()), onVariableWrite), {
+      payload: unchanged,
+      dryRun: false,
+    });
+    expect(same.mode).toBe("no-changes");
+    expect(onVariableWrite).not.toHaveBeenCalled();
+  });
+
+  it("is called when an apply phase throws, since earlier writes may have landed", async () => {
+    const onVariableWrite = jest.fn();
+    const connector = makeMockConnector(figmaState());
+    connector.executeCodeViaUI = async () => {
+      throw new Error("WebSocket command EXECUTE_CODE timed out after 32000ms");
+    };
+    const res = await handlerWith(connector, onVariableWrite)({ payload: changes, dryRun: false });
+    expect(res.isError).toBe(true);
+    expect(onVariableWrite).toHaveBeenCalledTimes(1);
+  });
+});
+
 // ============================================================================
 // FINDING 1 — ID-first rename detection (no duplicate create / no delete)
 // ============================================================================

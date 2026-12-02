@@ -111,6 +111,12 @@ export interface RegisterTokensToolsOptions {
    * are all Local Mode only.
    */
   isRemoteMode?: boolean;
+  /**
+   * Called after figma_import_tokens writes to the file, so caches can
+   * invalidate immediately. Also called when an apply phase fails partway,
+   * since what it wrote before failing has landed.
+   */
+  onVariableWrite?: () => void;
 }
 
 export function registerExportTokensTool(
@@ -158,8 +164,10 @@ export function registerImportTokensTool(
       inputSchema: z.object(ImportTokensInputSchema.shape),
     },
     async (args) => {
+      // handleImport sets `started` just before an apply phase writes.
+      const writes = { started: false };
       try {
-        return await handleImport(args, getDesktopConnector, opts);
+        return await handleImport(args, getDesktopConnector, opts, writes);
       } catch (err) {
         logger.error({ err }, "figma_import_tokens failed");
         return {
@@ -174,6 +182,8 @@ export function registerImportTokensTool(
           ],
           isError: true,
         };
+      } finally {
+        if (writes.started) opts.onVariableWrite?.();
       }
     },
   );
@@ -385,6 +395,7 @@ async function handleImport(
   args: any,
   getDesktopConnector: () => Promise<any>,
   opts: RegisterTokensToolsOptions,
+  writes: { started: boolean } = { started: false },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
   // Cloud Mode guard: filesystem operations are unavailable. Inline
   // `payload` / `files` arguments still work and are the supported path.
@@ -458,7 +469,6 @@ async function handleImport(
       failed: 0,
       errors: [],
     };
-    let anyPhaseRan = false;
 
     const collectionModeMap = buildCollectionModeMap(figmaPayload);
     const toCreateKeys = new Set(diff.toCreate.map((e) => e.path));
@@ -488,7 +498,7 @@ async function handleImport(
         createPlan.newCollections.length > 0 ||
         createPlan.existingCollections.length > 0
       ) {
-        anyPhaseRan = true;
+        writes.started = true;
         const createResult = await applyCreates(connector, createPlan);
         acc.created += createResult.created;
         acc.createdCollections += createResult.createdCollections;
@@ -522,7 +532,7 @@ async function handleImport(
         resolveAliasId,
       );
       if (updates.length > 0) {
-        anyPhaseRan = true;
+        writes.started = true;
         const renameIds = new Set(
           updates.filter((u) => u.newName !== undefined).map((u) => u.variableId),
         );
@@ -544,7 +554,7 @@ async function handleImport(
     // 7c. DELETE phase — STRICTLY gated behind strategy "replace". Merge
     //     (the default) never deletes; it only reports Figma-only tokens.
     if (strategy === "replace" && diff.toDelete.length > 0) {
-      anyPhaseRan = true;
+      writes.started = true;
       const deleteResult = await applyDeletes(
         connector,
         diff.toDelete,
@@ -559,7 +569,7 @@ async function handleImport(
       }
     }
 
-    if (anyPhaseRan) applyResult = acc;
+    if (writes.started) applyResult = acc;
   }
 
   // Slim the diff for the response: full entries blow past LLM context for

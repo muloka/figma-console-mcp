@@ -73,6 +73,13 @@ export function sandboxSafeJson(json: string): string {
 export interface WriteToolsOptions {
 	/** Called after a variable, collection, or mode write succeeds so caches can invalidate immediately. */
 	onVariableWrite?: () => void;
+	/**
+	 * Called after figma_execute runs, whether or not it succeeded: the script
+	 * may have changed variables, so a variable read that starts afterwards
+	 * must not join one sent before it. It doesn't invalidate the variables
+	 * cache.
+	 */
+	forgetSharedReads?: () => void;
 }
 
 /**
@@ -130,10 +137,16 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 		async ({ code, timeout, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector(fileKey);
-				const result = await connector.executeCodeViaUI(
-					code,
-					Math.min(timeout, 30000),
-				);
+				let result: any;
+				try {
+					result = await connector.executeCodeViaUI(
+						code,
+						Math.min(timeout, 30000),
+					);
+				} finally {
+					// Even a script that failed or timed out may have written.
+					options?.forgetSharedReads?.();
+				}
 
 				return {
 					content: [

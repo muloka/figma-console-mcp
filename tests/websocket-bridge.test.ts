@@ -852,6 +852,8 @@ describe('WebSocketConnector.readVariables', () => {
       isClientConnected: () => true,
       getFileEditorType: (key?: string) =>
         (key ? files.find((f) => f.fileKey === key) : files.find((f) => f.isActive))?.editorType,
+      shareRead: (_key: string, read: () => Promise<any>) => read(),
+      getActiveFileKey: () => null,
     };
     const connector = new WebSocketConnector(server as any);
     return { connector, sendCommand, server };
