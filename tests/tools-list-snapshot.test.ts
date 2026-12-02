@@ -83,6 +83,9 @@ const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_audit_component_accessibility",
 ] as const;
 
+/** The two fileKey tools in the list above that only read (compute audits). */
+const READ_ONLY_FILE_KEY_TOOLS = ["figma_lint_design", "figma_audit_component_accessibility"];
+
 const STRUCTURAL_SCHEMA_KEYS = [
 	"type",
 	"anyOf",
@@ -222,9 +225,10 @@ function validateClaudeRootSchema(tool: ToolDefinition): string[] {
 	return issues;
 }
 
-function dumpLiveToolsList(): ToolDefinition[] {
+function dumpLiveToolsList(extraEnv: Record<string, string> = {}): ToolDefinition[] {
 	const env = { ...process.env, LOG_LEVEL: "silent" };
 	delete env.ENABLE_MCP_APPS;
+	Object.assign(env, extraEnv);
 
 	const outFile = join(tmpdir(), `tools-list-${process.pid}-${Date.now()}.json`);
 	try {
@@ -385,6 +389,48 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			const props = tool!.inputSchema.properties as Record<string, unknown> | undefined;
 			expect(props).toBeDefined();
 			expect(props!.fileUrl).toBeDefined();
+		});
+	});
+
+	describe("Annotation invariants", () => {
+		const hintKeys = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const;
+		const annotationsOf = (t: ToolDefinition) => (t.annotations ?? {}) as Record<string, unknown>;
+
+		it("gives every tool all four hints as booleans", () => {
+			const issues: string[] = [];
+			for (const tool of tools) {
+				for (const key of hintKeys) {
+					if (typeof annotationsOf(tool)[key] !== "boolean") issues.push(`${tool.name}: ${key}`);
+				}
+			}
+			expect(issues).toEqual([]);
+		});
+
+		it("keeps the 29 mutating fileKey tools readOnlyHint: false", () => {
+			const mutating = WRITE_TOOLS_WITH_FILE_KEY.filter((n) => !READ_ONLY_FILE_KEY_TOOLS.includes(n));
+			expect(mutating).toHaveLength(29);
+			const byName = new Map(tools.map((t) => [t.name, t]));
+			const wrong = mutating.filter((n) => annotationsOf(byName.get(n)!).readOnlyHint !== false);
+			expect(wrong).toEqual([]);
+		});
+
+		it("marks the two fileKey audits readOnlyHint: true", () => {
+			const byName = new Map(tools.map((t) => [t.name, t]));
+			for (const name of READ_ONLY_FILE_KEY_TOOLS) {
+				expect({ name, readOnlyHint: annotationsOf(byName.get(name)!).readOnlyHint }).toEqual({ name, readOnlyHint: true });
+			}
+		});
+
+		it("marks every *_delete_* tool destructiveHint: true", () => {
+			const deletes = tools.filter((t) => t.name.includes("_delete_"));
+			expect(deletes).toHaveLength(6);
+			expect(deletes.filter((t) => annotationsOf(t).destructiveHint !== true).map((t) => t.name)).toEqual([]);
+		});
+
+		it("annotates all 116 tools when ENABLE_MCP_APPS=true", () => {
+			const withApps = dumpLiveToolsList({ ENABLE_MCP_APPS: "true" });
+			expect(withApps).toHaveLength(116);
+			expect(withApps.filter((t) => !t.annotations).map((t) => t.name)).toEqual([]);
 		});
 	});
 

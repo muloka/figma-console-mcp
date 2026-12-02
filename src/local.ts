@@ -75,6 +75,7 @@ import { registerDesignSystemDashboardApp } from "./apps/design-system-dashboard
 import { registerFigJamTools } from "./core/figjam-tools.js";
 import { registerSlidesTools } from "./core/slides-tools.js";
 import { registerSlotTools } from "./core/slot-tools.js";
+import { applyToolAnnotations } from "./core/tool-annotations.js";
 
 const logger = createChildLogger({ component: "local-server" });
 
@@ -3616,6 +3617,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 			logger.info("MCP Apps registered (ENABLE_MCP_APPS=true)");
 		}
+
+		const unclassified = applyToolAnnotations(server);
+		if (unclassified.length > 0) logger.warn({ unclassified }, "Tools registered without annotation hints");
 
 		logger.info(
 			"All MCP tools registered successfully (including write operations)",

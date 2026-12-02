@@ -56,6 +56,7 @@ describe("stdio", () => {
 			expect(client.getServerVersion()?.name).toBe("Figma Console MCP (Local)");
 			const { tools } = await client.listTools();
 			expect(tools.length).toBe(112);
+			expect(tools.filter((t) => !t.annotations).map((t) => t.name)).toEqual([]);
 		} finally {
 			await client.close();
 		}
@@ -104,6 +105,7 @@ describe("stdio", () => {
 			const list = await reply(3);
 			expect(list.error).toBeUndefined();
 			expect(list.result.tools).toHaveLength(112);
+			expect(list.result.tools.filter((t: { annotations?: unknown }) => !t.annotations).map((t: { name: string }) => t.name)).toEqual([]);
 		} finally {
 			kill();
 		}
