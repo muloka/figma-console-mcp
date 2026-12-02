@@ -44,7 +44,7 @@ import { registerAccessibilityTools } from "./core/accessibility-tools.js";
 import { registerDiagnoseTool } from "./core/diagnose-tool.js";
 import { registerWriteTools } from "./core/write-tools.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
-import { withToolIdentity } from "./core/identity.js";
+import { MAX_TOOL_RESPONSE_BYTES, withToolIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
 import type { IFigmaConnector } from "./core/figma-connector.js";
 import {
@@ -82,6 +82,10 @@ const logger = createChildLogger({ component: "local-server" });
 // responses and thrown errors with our MCP identity, so LLMs can attribute
 // output unambiguously when several Figma-related MCPs are connected.
 const IdentifiedMcpServer = withToolIdentity(McpServer);
+// stdio additionally withholds a result above MAX_TOOL_RESPONSE_BYTES: an MCP
+// client drops the connection when one message gets too large. HTTP is not
+// capped (IdentifiedMcpServer).
+const StdioMcpServer = withToolIdentity(McpServer, { maxResponseBytes: MAX_TOOL_RESPONSE_BYTES });
 
 /** Largest JSON-RPC body the MCP_HTTP_PORT endpoint reads (both protocol eras). */
 const MAX_HTTP_BODY_BYTES = 4 * 1024 * 1024;
@@ -289,7 +293,7 @@ class LocalFigmaConsoleMCP {
 	}
 
 	constructor() {
-		this.server = new IdentifiedMcpServer(
+		this.server = new StdioMcpServer(
 			{
 				name: "Figma Console MCP (Local)",
 				version: SERVER_VERSION,
@@ -3621,9 +3625,11 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 	/**
 	 * A fresh, fully registered server: one per MCP_HTTP_PORT request (either
 	 * era), or for a stdio connection that serveStdio re-pins to another era.
+	 * Only stdio servers cap oversized results.
 	 */
-	private createRequestServer(): McpServer {
-		const server = new IdentifiedMcpServer(
+	private createRequestServer(transport: "stdio" | "http"): McpServer {
+		const ServerClass = transport === "stdio" ? StdioMcpServer : IdentifiedMcpServer;
+		const server = new ServerClass(
 			{ name: "Figma Console MCP (Local)", version: SERVER_VERSION },
 			{ instructions: MCP_SERVER_INSTRUCTIONS },
 		);
@@ -3649,7 +3655,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 		// Both protocol eras are served at /mcp, each by a fresh server per request
 		// (IdentifiedMcpServer: every handler gets `_mcp` tagging and
-		// `[figma-console-mcp]` error prefixing):
+		// `[figma-console-mcp]` error prefixing, and results are never capped):
 		//  - 2026-07-28 requests (per-request `_meta`, no initialize) go to the SDK's
 		//    createMcpHandler. `legacy: "reject"` keeps its own stateless fallback
 		//    from ever answering 2025-era traffic, which is routed below instead.
@@ -3657,7 +3663,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		//    contract: no session id, one transport per request.
 		const reportModernError = (error: Error) =>
 			logger.warn({ err: error.message }, "HTTP MCP (2026-07-28) request error");
-		this.modernHttpHandler = createMcpHandler(() => this.createRequestServer(), {
+		this.modernHttpHandler = createMcpHandler(() => this.createRequestServer("http"), {
 			legacy: "reject",
 			onerror: reportModernError,
 			maxRequestBodySize: MAX_HTTP_BODY_BYTES,
@@ -3702,7 +3708,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					const transport = new NodeStreamableHTTPServerTransport({
 						sessionIdGenerator: undefined,
 					});
-					const reqServer = this.createRequestServer();
+					const reqServer = this.createRequestServer("http");
 					await reqServer.connect(transport);
 					res.once("close", () => {
 						reqServer.close().catch(() => {});
@@ -3994,7 +4000,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			let stdioServerHandedOut = false;
 			serveStdio(
 				() => {
-					if (stdioServerHandedOut) return this.createRequestServer();
+					if (stdioServerHandedOut) return this.createRequestServer("stdio");
 					stdioServerHandedOut = true;
 					return this.server;
 				},

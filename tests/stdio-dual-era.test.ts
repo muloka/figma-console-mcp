@@ -4,7 +4,6 @@
  * spawns the real entry point (src/local.ts) through the SDK's stdio client.
  */
 
-import { spawn } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
 import {
 	CLIENT_CAPABILITIES_META_KEY,
@@ -14,6 +13,7 @@ import {
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { rawStdioSession } from "./helpers/raw-stdio";
 
 const REPO_ROOT = join(__dirname, "..");
 const TSX = join(REPO_ROOT, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
@@ -69,41 +69,11 @@ describe("stdio", () => {
 		const env: Record<string, string> = {};
 		for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
 		delete env.MCP_HTTP_PORT;
-		const child = spawn(TSX, [join(REPO_ROOT, "src", "local.ts")], {
-			cwd: REPO_ROOT,
-			env: { ...env, FIGMA_WS_PORT: String(wsPort), LOG_LEVEL: "silent" },
-			stdio: ["pipe", "pipe", "ignore"],
+		const { send, reply, kill } = rawStdioSession(join(REPO_ROOT, "src", "local.ts"), {
+			...env,
+			FIGMA_WS_PORT: String(wsPort),
+			LOG_LEVEL: "silent",
 		});
-		const replies = new Map<number, any>();
-		const waiters = new Map<number, (m: any) => void>();
-		let buffer = "";
-		child.stdout!.on("data", (d) => {
-			buffer += d.toString();
-			let nl: number;
-			while ((nl = buffer.indexOf("\n")) >= 0) {
-				const line = buffer.slice(0, nl);
-				buffer = buffer.slice(nl + 1);
-				try {
-					const m = JSON.parse(line);
-					if (typeof m.id === "number") {
-						replies.set(m.id, m);
-						waiters.get(m.id)?.(m);
-					}
-				} catch {
-					/* not a JSON-RPC line */
-				}
-			}
-		});
-		const reply = (id: number) =>
-			new Promise<any>((resolve, reject) => {
-				if (replies.has(id)) return resolve(replies.get(id));
-				const t = setTimeout(() => reject(new Error(`no reply to id ${id}`)), 30_000);
-				waiters.set(id, (m) => {
-					clearTimeout(t);
-					resolve(m);
-				});
-			});
-		const send = (m: unknown) => child.stdin!.write(`${JSON.stringify(m)}\n`);
 		try {
 			send({
 				jsonrpc: "2.0",
@@ -135,7 +105,7 @@ describe("stdio", () => {
 			expect(list.error).toBeUndefined();
 			expect(list.result.tools).toHaveLength(112);
 		} finally {
-			child.kill("SIGTERM");
+			kill();
 		}
 	});
 

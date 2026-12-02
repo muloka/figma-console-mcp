@@ -21,12 +21,14 @@ import {
 	PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
 
+import { MAX_TOOL_RESPONSE_BYTES } from "../src/core/identity";
+
 const REPO_ROOT = join(__dirname, "..");
 const TSX = join(REPO_ROOT, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
 const SNAPSHOT = JSON.parse(
 	readFileSync(join(REPO_ROOT, "tests", "snapshots", "tools-list.baseline.json"), "utf-8"),
 ) as Array<{ name: string; inputSchema: Record<string, any> }>;
-const TEST_TOOLS = new Set(["test_identity_json", "test_identity_throw"]);
+const TEST_TOOLS = new Set(["test_identity_json", "test_identity_throw", "test_huge_result"]);
 const MCP_NAME = "figma-console-mcp";
 const ERROR_PREFIX = `[${MCP_NAME}]`;
 const MODERN = "2026-07-28";
@@ -222,6 +224,16 @@ describe("MCP_HTTP_PORT endpoint", () => {
 			expect(result.isError).toBe(true);
 			expect(result.content[0].text).toContain(`${ERROR_PREFIX} boom from test tool`);
 		});
+
+		it("returns a result above 8 MB in full", async () => {
+			const reply = await send(port, {
+				headers: v,
+				body: { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "test_huge_result", arguments: {} } },
+			});
+			const result = reply.messages.find((m) => m.id === 5).result;
+			expect(result.isError).toBeFalsy();
+			expect(result.content[0].text.length).toBe(MAX_TOOL_RESPONSE_BYTES + 1);
+		});
 	});
 
 	describe("2026-07-28 client (no initialize; per-request _meta)", () => {
@@ -254,6 +266,12 @@ describe("MCP_HTTP_PORT endpoint", () => {
 			const result: any = await client.callTool({ name: "test_identity_throw", arguments: {} });
 			expect(result.isError).toBe(true);
 			expect(result.content[0].text).toContain(`${ERROR_PREFIX} boom from test tool`);
+		});
+
+		it("returns a result above 8 MB in full", async () => {
+			const result: any = await client.callTool({ name: "test_huge_result", arguments: {} });
+			expect(result.isError).toBeFalsy();
+			expect(result.content[0].text.length).toBe(MAX_TOOL_RESPONSE_BYTES + 1);
 		});
 	});
 

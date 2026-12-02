@@ -74,22 +74,85 @@ function tagToolResponse(result: unknown): unknown {
 	return { ...r, content: newContent };
 }
 
+/**
+ * Largest tool result this server will hand to the client, in bytes of content.
+ *
+ * MCP clients read one JSON-RPC message at a time and defend themselves against
+ * runaway output: Claude Code disconnects the server outright once a single
+ * message passes 16 MB ("wrote >16MB to stdout without a JSON-RPC message
+ * boundary … Disconnecting"). The user sees only "Connection closed" and loses
+ * every tool for the rest of the session. 8 MB leaves room for JSON-RPC string
+ * escaping, which inflates nested JSON noticeably.
+ */
+export const MAX_TOOL_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Replace an oversized tool result with an actionable error. Returning it would
+ * not deliver the data anyway — it would kill the connection.
+ */
+export function capToolResponse(
+	result: unknown,
+	maxBytes: number = MAX_TOOL_RESPONSE_BYTES,
+): unknown {
+	if (
+		!result ||
+		typeof result !== "object" ||
+		!Array.isArray((result as { content?: unknown[] }).content)
+	) {
+		return result;
+	}
+	let bytes = 0;
+	for (const item of (result as { content: Array<Record<string, unknown>> })
+		.content) {
+		if (typeof item?.text === "string")
+			bytes += Buffer.byteLength(item.text, "utf8");
+		if (typeof item?.data === "string") bytes += item.data.length; // base64 image/audio
+	}
+	if (bytes <= maxBytes) return result;
+
+	const mb = (n: number) => (n / (1024 * 1024)).toFixed(1);
+	return {
+		content: [
+			{
+				type: "text",
+				text: JSON.stringify({
+					_mcp: MCP_NAME,
+					error: `${ERROR_PREFIX} This call produced a ${mb(bytes)} MB result, above the ${mb(maxBytes)} MB this server will return. It was withheld because MCP clients disconnect on oversized messages (Claude Code closes the connection above 16 MB), which would have ended this session instead of delivering the data.`,
+					resultBytes: bytes,
+					note: "Only the RESPONSE was withheld. If this call made changes in Figma, those changes still happened.",
+					hint: "Ask for less in one call: return counts or a summary instead of full node data, target fewer nodes, use a smaller depth, or page through the data across several calls.",
+				}),
+			},
+		],
+		isError: true,
+	};
+}
+
+export interface ToolIdentityOptions {
+	/**
+	 * Withhold results above this many bytes (see capToolResponse). Unset means
+	 * no cap: the stdio server sets it, the HTTP endpoint does not.
+	 */
+	maxResponseBytes?: number;
+}
+
 type ToolHandler = (...args: unknown[]) => unknown;
 const IDENTIFIED = Symbol.for("figma-console-mcp.identifiedToolHandler");
 
 /**
- * Wrap one tool callback so its result is tagged with `_mcp` and any Error it
- * throws carries the `[figma-console-mcp]` prefix. The SDK turns a thrown error
+ * Wrap one tool callback so its result is tagged with `_mcp` (and, when
+ * `options.maxResponseBytes` is set, capped) and any Error it throws carries the `[figma-console-mcp]` prefix. The SDK turns a thrown error
  * into an `isError` result whose text is the message, so the prefix reaches the
  * client. Idempotent: wrapping twice is a no-op, and tools that already tag
  * themselves (withIdentity, adaptiveResponse) are not double-tagged.
  */
-export function identifyToolHandler<F extends ToolHandler>(handler: F): F {
+export function identifyToolHandler<F extends ToolHandler>(handler: F, options: ToolIdentityOptions = {}): F {
 	if ((handler as unknown as Record<symbol, unknown>)[IDENTIFIED]) return handler;
 	const wrapped = async (...args: unknown[]): Promise<unknown> => {
 		try {
 			const result = await handler(...args);
-			return tagToolResponse(result);
+			const tagged = tagToolResponse(result);
+			return options.maxResponseBytes === undefined ? tagged : capToolResponse(tagged, options.maxResponseBytes);
 		} catch (err) {
 			if (err instanceof Error && !err.message.startsWith(ERROR_PREFIX)) {
 				err.message = `${ERROR_PREFIX} ${err.message}`;
@@ -124,10 +187,14 @@ export function identifyToolHandler<F extends ToolHandler>(handler: F): F {
  * Adds attribution coverage to every response path uniformly — see
  * project_lauren_cross_mcp_confusion for why this matters.
  *
- * Ported from upstream southleft/figma-console-mcp 2.3.3 (without its
- * response-size cap and onToolCall hook, which are 2.x features).
+ * Ported from upstream southleft/figma-console-mcp 2.3.3. The response-size
+ * cap (upstream 2.5.1) is opt-in via `options.maxResponseBytes` and used for
+ * stdio only; the onToolCall hook is not ported.
  */
-export function withToolIdentity<T extends abstract new (...args: any[]) => object>(Base: T): T {
+export function withToolIdentity<T extends abstract new (...args: any[]) => object>(
+	Base: T,
+	options: ToolIdentityOptions = {},
+): T {
 	abstract class IdentifiedServer extends Base {}
 	const baseProto = Base.prototype as Record<string, unknown>;
 	for (const method of ["registerTool", "tool"]) {
@@ -137,7 +204,7 @@ export function withToolIdentity<T extends abstract new (...args: any[]) => obje
 			configurable: true,
 			writable: true,
 			value: function (this: object, ...args: unknown[]): unknown {
-				return (original as ToolHandler).apply(this, prepareToolRegistration(args));
+				return (original as ToolHandler).apply(this, prepareToolRegistration(args, options));
 			},
 		});
 	}
@@ -145,11 +212,11 @@ export function withToolIdentity<T extends abstract new (...args: any[]) => obje
 }
 
 /** Apply identity to the callback and quiet record keys in the schemas of one registration call. */
-function prepareToolRegistration(args: unknown[]): unknown[] {
+function prepareToolRegistration(args: unknown[], options: ToolIdentityOptions): unknown[] {
 	if (args.length === 0 || typeof args[args.length - 1] !== "function") return args;
 	const seen = new WeakSet<object>();
 	for (const arg of args.slice(1, -1)) quietStringRecordKeys(arg, seen);
-	return [...args.slice(0, -1), identifyToolHandler(args[args.length - 1] as ToolHandler)];
+	return [...args.slice(0, -1), identifyToolHandler(args[args.length - 1] as ToolHandler, options)];
 }
 
 interface ZodLike {
