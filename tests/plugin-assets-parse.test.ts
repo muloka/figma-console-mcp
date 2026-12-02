@@ -94,4 +94,23 @@ describe("Desktop Bridge plugin assets parse", () => {
 		expect(handler).toContain("newCollection.remove()");
 		expect(handler).toContain("partially-created collection rolled back");
 	});
+
+	it("CREATE_VARIABLE removes a half-made variable on failure", () => {
+		const code = fs.readFileSync(path.join(PLUGIN_DIR, "code.js"), "utf8");
+		const start = code.indexOf("msg.type === 'CREATE_VARIABLE'");
+		const end = code.indexOf("msg.type === 'CREATE_VARIABLE_COLLECTION'");
+		expect(start).toBeGreaterThan(-1);
+		expect(end).toBeGreaterThan(start);
+		const handler = code.slice(start, end);
+		// Declared before the try, so the catch can see a variable created
+		// before a later step (setValueForMode, hex parsing, scopes) threw.
+		const declared = handler.indexOf("var variable = null");
+		expect(declared).toBeGreaterThan(-1);
+		expect(declared).toBeLessThan(handler.indexOf("try {"));
+		// The remove has its own try, so a failing rollback cannot mask the
+		// original error.
+		expect(handler).toMatch(/try\s*\{\s*variable\.remove\(\)/);
+		expect(handler).toContain("partially-created variable rolled back");
+		expect(handler).toContain("rollback failed");
+	});
 });

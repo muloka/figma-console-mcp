@@ -669,6 +669,9 @@ figma.ui.onmessage = async (msg) => {
   // CREATE_VARIABLE - Create a new variable in a collection
   // ============================================================================
   else if (msg.type === 'CREATE_VARIABLE') {
+    // Declared before the try so the catch can remove a variable that was
+    // created before a later step (values, hex parsing, scopes) threw.
+    var variable = null;
     try {
       console.log('🌉 [Desktop Bridge] Creating variable:', msg.name);
 
@@ -679,7 +682,7 @@ figma.ui.onmessage = async (msg) => {
       }
 
       // Create the variable
-      var variable = figma.variables.createVariable(msg.name, collection, msg.resolvedType);
+      variable = figma.variables.createVariable(msg.name, collection, msg.resolvedType);
 
       // Set initial values if provided
       if (msg.valuesByMode) {
@@ -713,12 +716,22 @@ figma.ui.onmessage = async (msg) => {
       });
 
     } catch (error) {
+      // A later step failed after the variable was created: remove it so a
+      // retry cannot collide with a half-made variable. The remove has its
+      // own try so a failing rollback never masks the original error.
+      var cvNote = '';
+      if (variable) {
+        try { variable.remove(); cvNote = ' (partially-created variable rolled back)'; }
+        catch (removeErr) {
+          cvNote = ' (rollback failed: ' + (removeErr && removeErr.message ? removeErr.message : String(removeErr)) + ')';
+        }
+      }
       console.error('🌉 [Desktop Bridge] Create variable error:', error);
       figma.ui.postMessage({
         type: 'CREATE_VARIABLE_RESULT',
         requestId: msg.requestId,
         success: false,
-        error: error.message || String(error)
+        error: (error.message || String(error)) + cvNote
       });
     }
   }
