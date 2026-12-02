@@ -21,6 +21,7 @@ import { readFileSync } from 'fs';
 import { connect as netConnect } from 'net';
 import { join } from 'path';
 import { createChildLogger } from './logger.js';
+import { recordCommandTarget } from './call-context.js';
 import { PACKAGE_ROOT } from './resolve-package-root.js';
 import type { ConsoleLogEntry } from './types/index.js';
 
@@ -972,6 +973,7 @@ export class FigmaWebSocketServer extends EventEmitter {
         return;
       }
       client.lastActivity = Date.now();
+      recordCommandTarget(fileKey);
 
       logger.debug({ id, method, fileKey }, 'Sent WebSocket command');
     });
