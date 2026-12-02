@@ -23,11 +23,15 @@ export function testRunMarker(): string {
 
 export type KillResult = { code: number | null; signal: NodeJS.Signals | null; forced: boolean };
 
-export function rawStdioSession(scriptPath: string, env: Record<string, string> = {}) {
+export function rawStdioSession(
+	scriptPath: string,
+	env: Record<string, string> = {},
+	opts: { stdinClosed?: boolean } = {},
+) {
 	const child = spawn(process.execPath, ["--import", "tsx", scriptPath, testRunMarker()], {
 		cwd: REPO_ROOT,
 		env: childEnv(env),
-		stdio: ["pipe", "pipe", "ignore"],
+		stdio: [opts.stdinClosed ? "ignore" : "pipe", "pipe", "ignore"],
 	});
 	const replies = new Map<number, any>();
 	const waiters = new Map<number, (m: any) => void>();
@@ -57,7 +61,7 @@ export function rawStdioSession(scriptPath: string, env: Record<string, string> 
 	});
 	return {
 		send(message: unknown): void {
-			child.stdin!.write(`${JSON.stringify(message)}\n`);
+			child.stdin?.write(`${JSON.stringify(message)}\n`);
 		},
 		reply(id: number): Promise<any> {
 			return new Promise<any>((resolve, reject) => {
@@ -72,6 +76,25 @@ export function rawStdioSession(scriptPath: string, env: Record<string, string> 
 					pending.delete(id);
 					resolve(m);
 				});
+			});
+		},
+		/** End the child's stdin (EOF). No-op when spawned with stdinClosed. */
+		closeStdin(): void {
+			child.stdin?.end();
+		},
+		/** Resolves with the exit status, or "timeout" if the child is still running after timeoutMs. */
+		exited(timeoutMs: number): Promise<{ code: number | null; signal: NodeJS.Signals | null } | "timeout"> {
+			if (exitInfo) return Promise.resolve(exitInfo);
+			return new Promise((resolve) => {
+				const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+					clearTimeout(timer);
+					resolve({ code, signal });
+				};
+				const timer = setTimeout(() => {
+					child.removeListener("exit", onExit);
+					resolve("timeout");
+				}, timeoutMs);
+				child.once("exit", onExit);
 			});
 		},
 		/** SIGTERM, wait for exit, SIGKILL after 5 s (forced: true). Safe to call twice. */

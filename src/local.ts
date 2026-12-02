@@ -26,6 +26,7 @@ import { realpathSync, existsSync, readFileSync, mkdirSync, copyFileSync, writeF
 import { homedir } from "os";
 import { getConfig } from "./core/config.js";
 import { createChildLogger } from "./core/logger.js";
+import { onStdinClosed } from "./core/stdin-lifecycle.js";
 import {
 	FigmaAPI,
 	extractFileKey,
@@ -3756,6 +3757,11 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		});
 	}
 
+	/** True once the Streamable HTTP listener is up (MCP_HTTP_PORT set and listen succeeded). */
+	public isHttpServing(): boolean {
+		return this.mcpHttpPort !== null;
+	}
+
 	/**
 	 * Start the MCP server
 	 */
@@ -4000,8 +4006,8 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			// back to initialize; it discards the probe's instance, which is pinned
 			// to the modern era, so a re-pin must get a fresh server.
 			// On stdin EOF the SDK closes the connection but never exits the
-			// process: with MCP_HTTP_PORT active (and the WebSocket bridge
-			// listening) it keeps serving.
+			// process. Without HTTP, main() exits on EOF (nothing else can reach
+			// this server); with MCP_HTTP_PORT active it keeps serving.
 			let stdioServerHandedOut = false;
 			serveStdio(
 				() => {
@@ -4110,6 +4116,13 @@ async function main() {
 
 	// Start the server
 	await server.start();
+
+	// Without an HTTP transport, stdin is the only way a client reaches this
+	// process: when it closes, nothing can use the server, so exit and release
+	// the WebSocket port. With HTTP serving, EOF leaves the daemon running.
+	if (!server.isHttpServing()) {
+		onStdinClosed(() => { void gracefulExit(0); });
+	}
 }
 
 // Run if executed directly

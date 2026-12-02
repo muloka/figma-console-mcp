@@ -20,17 +20,21 @@ describe("createLogger in MCP stdio mode", () => {
 		else delete (process.stdout as unknown as Record<string, unknown>).isTTY;
 	});
 
-	function streamFd(): unknown {
-		let fd: unknown;
+	function stdioStream(): { fd: number; sync: boolean } | undefined {
+		let stream: { fd: number; sync: boolean } | undefined;
 		jest.isolateModules(() => {
 			// pino's symbols are per module instance, so read them from the same
 			// isolated registry the logger module loads pino from.
 			const isolatedPino: typeof pino = require("pino");
 			const { createLogger } = require("../src/core/logger");
 			const logger = createLogger("info");
-			fd = (logger as any)[isolatedPino.symbols.streamSym]?.fd;
+			stream = (logger as any)[isolatedPino.symbols.streamSym];
 		});
-		return fd;
+		return stream;
+	}
+
+	function streamFd(): unknown {
+		return stdioStream()?.fd;
 	}
 
 	it("writes to stderr (fd 2)", () => {
@@ -40,5 +44,12 @@ describe("createLogger in MCP stdio mode", () => {
 	it("still writes to stderr when the runtime exposes a CacheStorage global", () => {
 		(globalThis as Record<string, unknown>).caches = {};
 		expect(streamFd()).toBe(2);
+	});
+
+	// With sync: false pino flushes leftover lines on exit, and once the client
+	// is gone that flush retries EPIPE forever (sonic-boom 4.x): the process
+	// never exits.
+	it("writes to stderr synchronously", () => {
+		expect(stdioStream()?.sync).toBe(true);
 	});
 });
