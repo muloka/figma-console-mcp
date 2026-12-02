@@ -114,7 +114,7 @@ function makeMockConnector(state: ReturnType<typeof figmaState>) {
     [];
   return {
     calls,
-    getVariablesFromPluginUI: async () => state,
+    readVariables: async () => ({ success: true, timestamp: 0, fileKey: null, ...state }),
     executeCodeViaUI: async (script: string) => {
       if (script.includes("const plan = ")) {
         const plan = extractJson(script, "const plan = ");

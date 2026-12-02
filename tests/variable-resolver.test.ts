@@ -47,7 +47,7 @@ const REST_LOCAL = {
 
 describe('resolveFormattedVariables', () => {
   it('prefers the Desktop Bridge when a connector is present (any plan), never touching REST', async () => {
-    const connector = { getVariables: jest.fn().mockResolvedValue(BRIDGE_PAYLOAD) };
+    const connector = { readVariables: jest.fn().mockResolvedValue(BRIDGE_PAYLOAD) };
     const getFigmaAPI = jest.fn();
 
     const result = await resolveFormattedVariables({
@@ -64,19 +64,8 @@ describe('resolveFormattedVariables', () => {
     // arrays → keyed → formatVariables output carries the expected fields
     expect(result.variables[0]).toMatchObject({ id: 'VariableID:1', name: 'color/primary', resolvedType: 'COLOR' });
     expect(result.collections[0]).toMatchObject({ id: 'VariableCollectionId:1', name: 'Base' });
-    expect(connector.getVariables).toHaveBeenCalledWith('FILE');
+    expect(connector.readVariables).toHaveBeenCalledWith('FILE');
     expect(getFigmaAPI).not.toHaveBeenCalled(); // REST never reached
-  });
-
-  it('unwraps EXECUTE_CODE-nested responses ({ result: {...} })', async () => {
-    const connector = { getVariables: jest.fn().mockResolvedValue({ success: true, result: BRIDGE_PAYLOAD }) };
-    const result = await resolveFormattedVariables({
-      getDesktopConnector: async () => connector,
-      getFigmaAPI: (async () => { throw new Error('REST should not be called'); }) as any,
-      fileKey: 'FILE',
-    });
-    expect(result.source).toBe('desktop_bridge');
-    expect(result.variables).toHaveLength(2);
   });
 
   it('falls back to REST when no connector is provided', async () => {
@@ -92,7 +81,7 @@ describe('resolveFormattedVariables', () => {
   });
 
   it('falls back to REST when the bridge returns no variables', async () => {
-    const connector = { getVariables: jest.fn().mockResolvedValue({ success: false, error: 'plugin not connected' }) };
+    const connector = { readVariables: jest.fn().mockResolvedValue({ success: false, error: 'plugin not connected' }) };
     const api = { getLocalVariables: jest.fn().mockResolvedValue(REST_LOCAL) };
     const result = await resolveFormattedVariables({
       getDesktopConnector: async () => connector,
@@ -104,7 +93,7 @@ describe('resolveFormattedVariables', () => {
   });
 
   it('falls back to REST when the bridge throws', async () => {
-    const connector = { getVariables: jest.fn().mockRejectedValue(new Error('ws closed')) };
+    const connector = { readVariables: jest.fn().mockRejectedValue(new Error('ws closed')) };
     const api = { getLocalVariables: jest.fn().mockResolvedValue(REST_LOCAL) };
     const result = await resolveFormattedVariables({
       getDesktopConnector: async () => connector,
@@ -135,7 +124,7 @@ describe('resolveFormattedVariables', () => {
   });
 
   it('throws the bridge-pointing error when bridge fails AND REST 403s (non-Enterprise, plugin off)', async () => {
-    const connector = { getVariables: jest.fn().mockRejectedValue(new Error('no relay session')) };
+    const connector = { readVariables: jest.fn().mockRejectedValue(new Error('no relay session')) };
     const api = { getLocalVariables: jest.fn().mockRejectedValue(new Error('403')) };
     await expect(
       resolveFormattedVariables({

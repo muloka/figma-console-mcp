@@ -2012,22 +2012,10 @@ export function registerFigmaAPITools(
 						const connector = await getDesktopConnector();
 						logger.info({ transport: connector.getTransportType?.() || 'websocket' }, "Desktop connector ready");
 
-						// When refreshCache is requested, bypass the plugin UI's stale snapshot
-						// and fetch live data directly from the Figma Plugin API
-						const desktopResult = refreshCache
-							? await connector.getVariables(fileKey)
-							: await connector.getVariablesFromPluginUI(fileKey);
-
-						// EXECUTE_CODE responses come back wrapped one level deeper:
-						// `{ success: true, result: { success: true, variables, ... } }`
-						// because handleResult in ui.html nests the script return value
-						// under `result`. The plugin-UI cache path (GET_VARIABLES_DATA) does
-						// not nest. Unwrap when we detect the EXECUTE_CODE shape so both
-						// paths produce a uniform { success, variables, ... } below. See #68.
-						const variableData =
-							desktopResult?.result?.variables
-								? desktopResult.result
-								: desktopResult;
+						// Reached only on a server-cache miss or refreshCache: read the
+						// Plugin API live. The plugin UI's own copy dates from when it
+						// connected, so it is stale after any write or edit (#14).
+						const variableData = await connector.readVariables(fileKey);
 
 						if (variableData?.success && variableData?.variables) {
 							logger.info(

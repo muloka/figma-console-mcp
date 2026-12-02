@@ -21,8 +21,6 @@ export interface IFigmaConnector {
 
   // Core execution
   executeInPluginContext<T = any>(code: string): Promise<T>;
-  getVariablesFromPluginUI(fileKey?: string): Promise<any>;
-  getVariables(fileKey?: string): Promise<any>;
   executeCodeViaUI(code: string, timeoutMs?: number): Promise<any>;
 
   // Variable operations
@@ -34,7 +32,6 @@ export interface IFigmaConnector {
     options?: any
   ): Promise<any>;
   deleteVariable(variableId: string): Promise<any>;
-  refreshVariables(): Promise<any>;
   /**
    * Read a file's variables live from the Plugin API, codeSyntax included.
    * `fileKey` is required so every caller states its target; `undefined`

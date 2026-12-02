@@ -622,11 +622,6 @@ describe('WebSocketConnector', () => {
       expect(result.params.variableId).toBe('var1');
     });
 
-    test('refreshVariables sends correct command', async () => {
-      const result = await connector.refreshVariables();
-      expect(result.method).toBe('REFRESH_VARIABLES');
-    });
-
     test('renameVariable sends correct command', async () => {
       const result = await connector.renameVariable('var1', 'new-name');
       expect(result.method).toBe('RENAME_VARIABLE');
@@ -1354,9 +1349,9 @@ describe('IFigmaConnector interface compliance', () => {
   test('WebSocketConnector implements all IFigmaConnector methods', () => {
     const interfaceMethods = [
       'initialize', 'getTransportType', 'executeInPluginContext',
-      'getVariablesFromPluginUI', 'getVariables', 'executeCodeViaUI',
+      'readVariables', 'executeCodeViaUI',
       'updateVariable', 'createVariable', 'deleteVariable',
-      'refreshVariables', 'renameVariable', 'setVariableDescription',
+      'renameVariable', 'setVariableDescription',
       'addMode', 'renameMode', 'createVariableCollection',
       'deleteVariableCollection', 'getComponentFromPluginUI',
       'getLocalComponents', 'setNodeDescription', 'addComponentProperty',

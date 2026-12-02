@@ -75,14 +75,11 @@ export async function resolveFormattedVariables(opts: {
 	if (getDesktopConnector) {
 		try {
 			const connector = await getDesktopConnector();
-			const raw: any = await withTimeout(
-				connector.getVariables(fileKey),
+			const data: any = await withTimeout(
+				connector.readVariables(fileKey),
 				timeoutMs,
 				"Desktop Bridge variables",
 			);
-			// EXECUTE_CODE responses nest the return value under `result`; unwrap so
-			// both the live and cached plugin paths produce a uniform shape. See #68.
-			const data = raw?.result?.variables ? raw.result : raw;
 
 			if (data?.success && Array.isArray(data.variables)) {
 				const formatted = formatVariables(bridgeArraysToFormatInput(data));

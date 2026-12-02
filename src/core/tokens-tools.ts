@@ -230,9 +230,8 @@ async function handleExport(
     ? null
     : loadTokensConfig({ explicitPath: args.configPath });
 
-  // 2. Fetch variables from Figma via the desktop connector. The connector's
-  //    getVariablesFromPluginUI returns the plugin's cached variable data
-  //    (instant, all plans, full Plugin API fidelity).
+  // 2. Fetch variables from Figma via the desktop connector. readVariables
+  //    reads the Plugin API live (all plans, full fidelity incl. codeSyntax).
   const connector = await getDesktopConnector();
   // We don't have a specific fileKey here unless the caller passed one in
   // config; pass undefined to let the connector use the currently-connected
@@ -241,10 +240,7 @@ async function handleExport(
     ? extractFileKey(loaded.config.figmaFile)
     : undefined;
 
-  const raw = await connector.getVariablesFromPluginUI(fileKey);
-
-  // Unwrap the plugin's response — same logic as the existing figma_get_variables.
-  const variableData = raw?.result?.variables ? raw.result : raw;
+  const variableData = await connector.readVariables(fileKey);
 
   if (!variableData?.variables) {
     throw new Error(
@@ -432,8 +428,7 @@ async function handleImport(
   const fileKey = loaded?.config?.figmaFile
     ? extractFileKey(loaded.config.figmaFile)
     : undefined;
-  const raw = await connector.getVariablesFromPluginUI(fileKey);
-  const variableData = raw?.result?.variables ? raw.result : raw;
+  const variableData = await connector.readVariables(fileKey);
   const figmaPayload = normalizeFigmaPayload(variableData ?? { variables: [], variableCollections: [] });
   const { document: figmaDoc } = convertFigmaVariablesToDocument(figmaPayload, {
     figmaFileKey: fileKey,

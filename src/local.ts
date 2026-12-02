@@ -1918,9 +1918,9 @@ class LocalFigmaConsoleMCP {
 
 			// Get variables (tokens)
 			try {
-				const variablesResult = await connector.getVariables(fileKey);
-				if (variablesResult.success && variablesResult.data) {
-					for (const collection of variablesResult.data.variableCollections ||
+				const variablesResult = await connector.readVariables(fileKey);
+				if (variablesResult.success) {
+					for (const collection of variablesResult.variableCollections ||
 						[]) {
 						manifest.collections.push({
 							id: collection.id,
@@ -1932,7 +1932,7 @@ class LocalFigmaConsoleMCP {
 							defaultModeId: collection.defaultModeId,
 						});
 					}
-					for (const variable of variablesResult.data.variables || []) {
+					for (const variable of variablesResult.variables || []) {
 						const tokenName = variable.name;
 						const defaultModeId = manifest.collections.find(
 							(c: any) => c.id === variable.variableCollectionId,
@@ -2130,10 +2130,9 @@ class LocalFigmaConsoleMCP {
 
 					// Get variables (tokens)
 					try {
-						const variablesResult = await connector.getVariables(fileKey);
-						if (variablesResult.success && variablesResult.data) {
-							for (const collection of variablesResult.data
-								.variableCollections || []) {
+						const variablesResult = await connector.readVariables(fileKey);
+						if (variablesResult.success) {
+							for (const collection of variablesResult.variableCollections || []) {
 								manifest.collections.push({
 									id: collection.id,
 									name: collection.name,
@@ -2144,7 +2143,7 @@ class LocalFigmaConsoleMCP {
 									defaultModeId: collection.defaultModeId,
 								});
 							}
-							for (const variable of variablesResult.data.variables || []) {
+							for (const variable of variablesResult.variables || []) {
 								const tokenName = variable.name;
 								const defaultModeId = manifest.collections.find(
 									(c) => c.id === variable.variableCollectionId,
@@ -3387,7 +3386,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				try {
 					const connector = await this.getDesktopConnector();
 					const desktopResult =
-						await connector.getVariablesFromPluginUI(fileKey);
+						await connector.readVariables(fileKey);
 
 					if (desktopResult.success && desktopResult.variables) {
 						// Cache the desktop result
@@ -3492,7 +3491,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						try {
 							const connector = await this.getDesktopConnector();
 							const desktopResult =
-								await connector.getVariablesFromPluginUI(fileKey);
+								await connector.readVariables(fileKey);
 
 							if (desktopResult.success && desktopResult.variables) {
 								this.variablesCache.set(fileKey, {

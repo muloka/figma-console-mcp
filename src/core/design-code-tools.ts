@@ -3058,8 +3058,8 @@ export function registerDesignCodeTools(
 				if (getDesktopConnector) {
 					try {
 						const connector = await getDesktopConnector();
-						const varsResult = await connector.getVariables();
-						const varList = varsResult?.variables || varsResult?.result?.variables;
+						const varsResult = await connector.readVariables(fileKey);
+						const varList = varsResult?.variables;
 						if (Array.isArray(varList)) {
 							for (const v of varList) {
 								if (v?.id && v?.name) varNameMap.set(v.id, v.name);

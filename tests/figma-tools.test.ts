@@ -91,15 +91,12 @@ function createMockDesktopConnector() {
 			success: true,
 			instance: { id: "1:1", name: "Button" },
 		}),
-		getVariablesFromPluginUI: jest.fn().mockResolvedValue({
+		readVariables: jest.fn().mockResolvedValue({
 			success: true,
+			timestamp: 1,
+			fileKey: "abc123",
 			variables: [{ id: "v1", name: "primary", resolvedType: "COLOR" }],
 			variableCollections: [{ id: "c1", name: "Colors" }],
-		}),
-		getVariables: jest.fn().mockResolvedValue({
-			success: true,
-			variables: [],
-			variableCollections: [],
 		}),
 		getTransportType: jest.fn().mockReturnValue("websocket"),
 	};
@@ -210,8 +207,10 @@ describe("Figma API Tools", () => {
 
 			function serverWithManyVariables() {
 				const connector = createMockDesktopConnector();
-				connector.getVariablesFromPluginUI = jest.fn().mockResolvedValue({
+				connector.readVariables = jest.fn().mockResolvedValue({
 					success: true,
+					timestamp: 1,
+					fileKey: "abc123",
 					variables: Array.from({ length: TOTAL }, (_, i) => ({
 						id: `v${i + 1}`,
 						name: `token-${String(i + 1).padStart(2, "0")}`,
@@ -472,5 +471,88 @@ describe("Figma API Tools", () => {
 			const parsed = parseResult(result);
 			expect(parsed.error).toContain("Node locked");
 		});
+	});
+});
+
+// ============================================================================
+// #14: figma_get_variables reads live on a cache miss
+// ============================================================================
+
+describe("figma_get_variables live reads (#14)", () => {
+	const baseArgs = { includePublished: false, verbosity: "standard", enrich: false };
+
+	function setup(readVariables: jest.Mock) {
+		const connector = { ...createMockDesktopConnector(), readVariables };
+		const s = createMockServer();
+		registerFigmaAPITools(
+			s as any,
+			async () => createMockFigmaAPI() as any,
+			() => MOCK_FILE_URL,
+			new Map(),
+			undefined,
+			async () => connector as any,
+		);
+		return s._getTool("figma_get_variables");
+	}
+
+	const snapshot = (variables: any[], variableCollections: any[]) => ({
+		success: true,
+		timestamp: 1,
+		fileKey: "abc123",
+		variables,
+		variableCollections,
+	});
+
+	const withCodeSyntax = () =>
+		jest.fn().mockResolvedValue(
+			snapshot(
+				[
+					{
+						id: "v1",
+						name: "primary",
+						resolvedType: "COLOR",
+						variableCollectionId: "c1",
+						codeSyntax: { WEB: "--primary" },
+					},
+				],
+				[{ id: "c1", name: "Colors" }],
+			),
+		);
+
+	it("figma_get_variables reads live on a cache miss", async () => {
+		const readVariables = withCodeSyntax();
+		const tool = setup(readVariables);
+		const parsed = parseResult(await tool.handler({ ...baseArgs, format: "full" }));
+		expect(readVariables).toHaveBeenCalledTimes(1);
+		expect(readVariables).toHaveBeenCalledWith("abc123");
+		expect(parsed.data.variables[0].codeSyntax).toEqual({ WEB: "--primary" });
+	});
+
+	it("figma_get_variables serves a second read from the server cache", async () => {
+		const readVariables = withCodeSyntax();
+		const tool = setup(readVariables);
+		await tool.handler({ ...baseArgs, format: "summary" });
+		await tool.handler({ ...baseArgs, format: "summary" });
+		expect(readVariables).toHaveBeenCalledTimes(1);
+	});
+
+	it("figma_get_variables with refreshCache: true reads live again", async () => {
+		const readVariables = withCodeSyntax();
+		const tool = setup(readVariables);
+		await tool.handler({ ...baseArgs, format: "summary", refreshCache: true });
+		await tool.handler({ ...baseArgs, format: "summary", refreshCache: true });
+		expect(readVariables).toHaveBeenCalledTimes(2);
+	});
+
+	it("figma_get_variables reports 0 variables for an empty file", async () => {
+		const tool = setup(jest.fn().mockResolvedValue(snapshot([], [])));
+		const result = await tool.handler({ ...baseArgs, format: "summary" });
+		expect(result.isError).toBeFalsy();
+		expect(JSON.stringify(parseResult(result))).toContain('"total_variables":0');
+	});
+
+	it("figma_get_variables does not throw when the live read fails", async () => {
+		const tool = setup(jest.fn().mockRejectedValue(new Error("plugin refresh failed")));
+		await expect(tool.handler({ ...baseArgs, format: "summary" })).resolves.toBeDefined();
 	});
 });
