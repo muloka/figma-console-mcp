@@ -48,8 +48,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm test 2>&1 | tee jest.log
-          if grep -q 'failed to exit gracefully' jest.log; then
+          npm test 2>&1 | tee "$RUNNER_TEMP/jest.log"
+          if grep -q 'failed to exit gracefully' "$RUNNER_TEMP/jest.log"; then
             echo "::error::A test file leaked a handle: Jest force-exited a worker. Find it with: npx jest --detectOpenHandles"
             exit 1
           fi

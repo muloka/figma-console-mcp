@@ -386,33 +386,48 @@ describe("Write Tools", () => {
 		});
 	});
 
-	describe("forgetSharedReads after figma_execute", () => {
-		function setup() {
-			const forgetSharedReads = jest.fn();
+	describe("figma_execute clears the variables cache", () => {
+		function setup(getConnector?: () => Promise<any>) {
 			const onVariableWrite = jest.fn();
 			const localServer = createMockServer();
 			const connector = createMockConnector();
-			registerWriteTools(localServer as any, async () => connector as any, {
+			registerWriteTools(localServer as any, getConnector ?? (async () => connector as any), {
 				onVariableWrite,
-				forgetSharedReads,
 			});
-			return { tool: localServer._getTool("figma_execute"), connector, forgetSharedReads, onVariableWrite };
+			return { tool: localServer._getTool("figma_execute"), connector, onVariableWrite };
 		}
 
-		it("calls forgetSharedReads after the script runs, without invalidating the variables cache", async () => {
-			const { tool, forgetSharedReads, onVariableWrite } = setup();
+		it("calls onVariableWrite once after a successful script", async () => {
+			const { tool, connector, onVariableWrite } = setup();
+			connector.executeCodeViaUI.mockResolvedValue({ success: true, result: 1 });
 			const result = await tool.handler({ code: "return 1", timeout: 5000 });
 			expect(result.isError).toBeUndefined();
-			expect(forgetSharedReads).toHaveBeenCalledTimes(1);
-			expect(onVariableWrite).not.toHaveBeenCalled();
+			expect(onVariableWrite).toHaveBeenCalledTimes(1);
 		});
 
-		it("calls forgetSharedReads when the script fails, since it may still have written", async () => {
-			const { tool, connector, forgetSharedReads } = setup();
-			connector.executeCodeViaUI.mockRejectedValue(new Error("WebSocket command EXECUTE_CODE timed out"));
+		it("calls onVariableWrite once when the script fails, and still returns the failure", async () => {
+			const { tool, connector, onVariableWrite } = setup();
+			connector.executeCodeViaUI.mockResolvedValue({ success: false, error: "boom" });
+			const result = await tool.handler({ code: "throw 1", timeout: 5000 });
+			expect(JSON.parse(result.content[0].text).error).toBe("boom");
+			expect(onVariableWrite).toHaveBeenCalledTimes(1);
+		});
+
+		it("calls onVariableWrite once when executeCodeViaUI rejects", async () => {
+			const { tool, connector, onVariableWrite } = setup();
+			connector.executeCodeViaUI.mockRejectedValue(new Error("Execution timed out"));
 			const result = await tool.handler({ code: "slow()", timeout: 5000 });
 			expect(result.isError).toBe(true);
-			expect(forgetSharedReads).toHaveBeenCalledTimes(1);
+			expect(onVariableWrite).toHaveBeenCalledTimes(1);
+		});
+
+		it("does not call onVariableWrite when the connector can't be obtained", async () => {
+			const { tool, onVariableWrite } = setup(async () => {
+				throw new Error("no connector");
+			});
+			const result = await tool.handler({ code: "return 1", timeout: 5000 });
+			expect(result.isError).toBe(true);
+			expect(onVariableWrite).not.toHaveBeenCalled();
 		});
 	});
 

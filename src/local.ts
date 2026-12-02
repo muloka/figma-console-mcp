@@ -3128,9 +3128,6 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		// design-token setup, accessibility audits, etc.), sourced from src/core/write-tools.ts.
 		registerWriteTools(server, (fileKey) => this.getDesktopConnector(fileKey), {
 			onVariableWrite: () => this.invalidateVariablesCache(),
-			// figma_execute may change variables: later variable reads must not
-			// join one sent before it. It doesn't invalidate the cache.
-			forgetSharedReads: () => this.wsServer?.forgetSharedReads(),
 		});
 
 		// Register token sync tools — figma_export_tokens and figma_import_tokens.
