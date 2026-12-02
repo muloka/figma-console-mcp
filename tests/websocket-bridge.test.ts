@@ -775,6 +775,71 @@ describe('WebSocketConnector', () => {
 });
 
 // ============================================================================
+// readVariables — the one live variable read (#14)
+// ============================================================================
+
+describe('WebSocketConnector.readVariables', () => {
+  function connectorWith(reply: () => Promise<any>) {
+    const sendCommand = jest.fn(reply);
+    const connector = new WebSocketConnector({ sendCommand } as any);
+    return { connector, sendCommand };
+  }
+  const SNAPSHOT = {
+    success: true,
+    timestamp: 1,
+    fileKey: 'FILE_A',
+    variables: [{ id: 'v1', codeSyntax: { WEB: '--x' } }],
+    variableCollections: [],
+  };
+
+  test('readVariables sends REFRESH_VARIABLES to the target file with a 300 s budget', async () => {
+    const { connector, sendCommand } = connectorWith(async () => ({ success: true, data: SNAPSHOT }));
+    await connector.readVariables('FILE_A');
+    expect(sendCommand).toHaveBeenCalledWith('REFRESH_VARIABLES', {}, 300000, 'FILE_A');
+  });
+
+  test('readVariables(undefined) targets the active file', async () => {
+    const { connector, sendCommand } = connectorWith(async () => ({ success: true, data: SNAPSHOT }));
+    await connector.readVariables(undefined);
+    expect(sendCommand.mock.calls[0][3]).toBeUndefined();
+  });
+
+  test('readVariables unwraps .data and keeps codeSyntax', async () => {
+    const { connector } = connectorWith(async () => ({ success: true, data: SNAPSHOT }));
+    const result = await connector.readVariables('FILE_A');
+    expect(result.variables[0].codeSyntax).toEqual({ WEB: '--x' });
+    expect(result.fileKey).toBe('FILE_A');
+  });
+
+  test('readVariables returns empty arrays for a file with no variables', async () => {
+    const { connector } = connectorWith(async () => ({
+      success: true,
+      data: { ...SNAPSHOT, variables: [], variableCollections: [] },
+    }));
+    const result = await connector.readVariables('FILE_A');
+    expect(result.variables).toEqual([]);
+    expect(result.variableCollections).toEqual([]);
+  });
+
+  test('readVariables throws when the reply has no variables data', async () => {
+    const { connector } = connectorWith(async () => ({ success: true }));
+    await expect(connector.readVariables('FILE_A')).rejects.toThrow(/no variables data/i);
+  });
+
+  test("readVariables surfaces the plugin's own error", async () => {
+    const { connector } = connectorWith(async () => ({ success: false, error: 'Figma API not available' }));
+    await expect(connector.readVariables('FILE_A')).rejects.toThrow(/Figma API not available/);
+  });
+
+  test('readVariables passes through a not-connected refusal', async () => {
+    const { connector } = connectorWith(async () => {
+      throw new Error('FILE_NOT_CONNECTED: FILE_B is not connected');
+    });
+    await expect(connector.readVariables('FILE_B')).rejects.toThrow('FILE_NOT_CONNECTED: FILE_B is not connected');
+  });
+});
+
+// ============================================================================
 // Critical Edge Cases & Error Paths (Priority 1)
 // ============================================================================
 

@@ -5,6 +5,15 @@
  * Allows getDesktopConnector() to return the active WebSocket transport.
  */
 
+/** A file's variables as read live from the Plugin API (see readVariables). */
+export interface VariablesSnapshot {
+  success: true;
+  timestamp: number;
+  fileKey: string | null;
+  variables: any[];
+  variableCollections: any[];
+}
+
 export interface IFigmaConnector {
   // Lifecycle
   initialize(): Promise<void>;
@@ -26,6 +35,12 @@ export interface IFigmaConnector {
   ): Promise<any>;
   deleteVariable(variableId: string): Promise<any>;
   refreshVariables(): Promise<any>;
+  /**
+   * Read a file's variables live from the Plugin API, codeSyntax included.
+   * `fileKey` is required so every caller states its target; `undefined`
+   * means the active file. Throws on a plugin failure or a missing payload.
+   */
+  readVariables(fileKey: string | undefined): Promise<VariablesSnapshot>;
   renameVariable(variableId: string, newName: string): Promise<any>;
   setVariableDescription(variableId: string, description: string): Promise<any>;
 

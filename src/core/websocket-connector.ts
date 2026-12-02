@@ -8,7 +8,7 @@
  * Data flow: MCP Server ←WebSocket→ ui.html ←postMessage→ code.js ←figma.*→ Figma
  */
 
-import type { IFigmaConnector } from './figma-connector.js';
+import type { IFigmaConnector, VariablesSnapshot } from './figma-connector.js';
 import type { FigmaWebSocketServer } from './websocket-server.js';
 import { createChildLogger } from './logger.js';
 
@@ -175,6 +175,23 @@ export class WebSocketConnector implements IFigmaConnector {
 
   async refreshVariables(): Promise<any> {
     return this.wsServer.sendCommand('REFRESH_VARIABLES', {}, 300000);
+  }
+
+  async readVariables(fileKey: string | undefined): Promise<VariablesSnapshot> {
+    // REFRESH_VARIABLES reads the Plugin API live (serializeVariable keeps
+    // codeSyntax), gets the 300 s budget, and refreshes the plugin UI's own
+    // copy as a side effect. ui.html resolves a failed refresh as
+    // { success: false, error } rather than rejecting; the payload arrives
+    // nested under `data`.
+    const reply: any = await this.wsServer.sendCommand('REFRESH_VARIABLES', {}, 300000, fileKey);
+    if (reply?.success === false) {
+      throw new Error(`[figma-console-mcp] ${reply.error || 'Failed to refresh variables'}`);
+    }
+    const data = reply?.data;
+    if (!data || !Array.isArray(data.variables)) {
+      throw new Error('[figma-console-mcp] Desktop Bridge returned no variables data');
+    }
+    return data as VariablesSnapshot;
   }
 
   async renameVariable(variableId: string, newName: string): Promise<any> {
