@@ -5,6 +5,8 @@
 import type { VariablesCache } from "./variables-cache.js";
 import type { DesignSystemManifestCache } from "./design-system-manifest.js";
 import { createChildLogger } from "./logger.js";
+import { newToolCallRecord, runInToolCall } from "./call-context.js";
+import { TOOL_KINDS, type ToolKind } from "./tool-annotations.js";
 
 const logger = createChildLogger({ component: "cache-invalidation" });
 
@@ -55,4 +57,58 @@ export function attachCacheInvalidation(
 			);
 		}
 	});
+}
+
+const WRAPPED = Symbol.for("figma-console-mcp.writeInvalidation");
+
+/** True for a handler attachWriteInvalidation installed. */
+export function isWriteInvalidationWrapped(handler: unknown): boolean {
+	return typeof handler === "function" && (handler as unknown as Record<symbol, unknown>)[WRAPPED] === true;
+}
+
+/**
+ * Wraps every registered tool so that, once its call settles (returns,
+ * returns isError, or throws), the caches of each file the call sent bridge
+ * commands to are cleared. Read, session and file tools never clear; a tool
+ * with no kind does, since it might write.
+ */
+export function attachWriteInvalidation(
+	server: object,
+	caches: { variablesCache: VariablesCache; manifestCache: DesignSystemManifestCache },
+	kindOf: (toolName: string) => ToolKind | undefined = (n) => TOOL_KINDS[n],
+): void {
+	const registered = (
+		server as unknown as {
+			_registeredTools: Record<
+				string,
+				{ handler: (...args: unknown[]) => unknown; update(u: { callback: (...args: unknown[]) => unknown }): void }
+			>;
+		}
+	)._registeredTools;
+	for (const [name, tool] of Object.entries(registered ?? {})) {
+		if (isWriteInvalidationWrapped(tool.handler)) continue;
+		const kind = kindOf(name);
+		const clears = kind !== "read" && kind !== "session" && kind !== "file";
+		const prev = tool.handler;
+		const wrapped = async (...args: unknown[]): Promise<unknown> => {
+			// Created before the try, so a synchronous throw can't lose it.
+			const record = newToolCallRecord();
+			try {
+				return await runInToolCall(record, () => prev(...args));
+			} finally {
+				if (clears) {
+					for (const fileKey of [...record.files]) {
+						try {
+							caches.variablesCache.invalidateFile(fileKey);
+							caches.manifestCache.invalidate(fileKey);
+						} catch (err) {
+							logger.warn({ err, tool: name }, "Clearing caches after a write failed");
+						}
+					}
+				}
+			}
+		};
+		(wrapped as unknown as Record<symbol, unknown>)[WRAPPED] = true;
+		tool.update({ callback: wrapped });
+	}
 }
