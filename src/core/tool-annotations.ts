@@ -12,10 +12,15 @@
  * don't each carry their own hints and a new tool can't ship unclassified —
  * `tests/tool-annotations.test.ts` fails when a registered tool is missing here.
  *
- * Convention (the spec's destructiveHint technically covers any overwrite, but
- * hosts treat it as "dangerous"): deletes, replaces, resets and arbitrary code
- * are destructive; "set X to Y" updates are idempotent, non-destructive writes;
- * creates are non-idempotent, non-destructive writes.
+ * Convention: this fork marks "set X to Y" updates destructive, which differs
+ * from upstream (non-destructive). The MCP spec defines `destructiveHint: false`
+ * as additive-only, and an update overwrites existing values; Codex's default
+ * `auto` approval mode also prompts only on destructive tools, so a
+ * non-destructive hint lets overwrites through unreviewed. Deletes, replaces,
+ * resets and arbitrary code are destructive too; creates are non-idempotent,
+ * non-destructive writes. Updates stay idempotent (repeating them leaves the
+ * file unchanged) except the per-tool exceptions in `HINT_OVERRIDES`, which
+ * records the result of auditing every update and session tool for that.
  */
 
 export type ToolKind =
@@ -25,7 +30,7 @@ export type ToolKind =
 	| "session"
 	/** Additive write; calling twice creates two things. */
 	| "create"
-	/** Sets something to a given value; repeating is a no-op. */
+	/** Sets something to a given value; overwrites, so destructive. Repeating is a no-op unless overridden. */
 	| "update"
 	/** Writes local files (may replace an existing file). */
 	| "file"
@@ -43,9 +48,26 @@ const KIND_HINTS: Record<ToolKind, Omit<ToolHints, "openWorldHint">> = {
 	read: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 	session: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 	create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-	update: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+	update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
 	file: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
 	destructive: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+};
+
+/**
+ * Per-tool exceptions to the kind's hints, from the idempotency audit: a tool
+ * is idempotent only if a second call with identical arguments leaves the
+ * document unchanged for every argument combination.
+ */
+export const HINT_OVERRIDES: Record<string, Partial<Omit<ToolHints, "openWorldHint">>> = {
+	// mode "append" adds the same annotations again on every call.
+	figma_set_annotations: { idempotentHint: false },
+	// Each run removes and rebuilds the container and labels as new nodes, and
+	// re-anchors the layout on the set's current position, so repeats drift.
+	figma_arrange_component_set: { idempotentHint: false },
+	// A repeated id in nodeIds moves the anchor node, so the next run anchors elsewhere.
+	figjam_auto_arrange: { idempotentHint: false },
+	// clear: true empties the buffer, so a retry after a lost reply loses the first call's events.
+	figma_get_design_changes: { idempotentHint: false },
 };
 
 /**
@@ -223,7 +245,7 @@ const OPEN_WORLD_TOOLS = new Set<string>([
 export function hintsFor(name: string): ToolHints | undefined {
 	const kind = TOOL_KINDS[name];
 	if (!kind) return undefined;
-	return { ...KIND_HINTS[kind], openWorldHint: OPEN_WORLD_TOOLS.has(name) };
+	return { ...KIND_HINTS[kind], ...HINT_OVERRIDES[name], openWorldHint: OPEN_WORLD_TOOLS.has(name) };
 }
 
 /**

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
+	HINT_OVERRIDES,
 	TOOL_KINDS,
 	applyToolAnnotations,
 	hintsFor,
@@ -33,6 +34,52 @@ describe("tool annotations", () => {
 
 	it("finds the registered tools", () => {
 		expect(names.size).toBe(116);
+	});
+
+	it("marks every update tool destructive but keeps it idempotent unless overridden", () => {
+		const updates = Object.entries(TOOL_KINDS).filter(([, kind]) => kind === "update").map(([name]) => name);
+		expect(updates).toHaveLength(22);
+		for (const name of updates) {
+			const expectedIdempotent = HINT_OVERRIDES[name]?.idempotentHint ?? true;
+			expect({ name, ...hintsFor(name) }).toMatchObject({
+				name,
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: expectedIdempotent,
+			});
+		}
+	});
+
+	it("drops idempotentHint for figma_set_annotations", () => {
+		expect(hintsFor("figma_set_annotations")).toEqual({
+			readOnlyHint: false,
+			destructiveHint: true,
+			idempotentHint: false,
+			openWorldHint: false,
+		});
+	});
+
+	it("pins the four non-idempotent overrides and the hints they keep", () => {
+		for (const name of ["figma_set_annotations", "figma_arrange_component_set", "figjam_auto_arrange"]) {
+			expect({ name, ...hintsFor(name) }).toMatchObject({
+				name,
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: false,
+			});
+		}
+		expect(hintsFor("figma_get_design_changes")).toEqual({
+			readOnlyHint: false,
+			destructiveHint: false,
+			idempotentHint: false,
+			openWorldHint: false,
+		});
+	});
+
+	it("overrides name only registered tools", () => {
+		for (const name of Object.keys(HINT_OVERRIDES)) {
+			expect(TOOL_KINDS).toHaveProperty(name);
+		}
 	});
 
 	it("classifies the two read-only fileKey audits as read-only", () => {

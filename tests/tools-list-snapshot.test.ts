@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { TOOL_KINDS } from "../src/core/tool-annotations";
 
 /**
  * Full `tools/list` Snapshot & Schema Invariants Test
@@ -425,6 +426,13 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			const deletes = tools.filter((t) => t.name.includes("_delete_"));
 			expect(deletes).toHaveLength(6);
 			expect(deletes.filter((t) => annotationsOf(t).destructiveHint !== true).map((t) => t.name)).toEqual([]);
+		});
+
+		it("marks every update-kind tool destructiveHint: true in tools/list", () => {
+			const updates = Object.entries(TOOL_KINDS).filter(([, kind]) => kind === "update").map(([name]) => name);
+			const byName = new Map(tools.map((t) => [t.name, t]));
+			expect(updates.filter((n) => !byName.has(n))).toEqual([]);
+			expect(updates.filter((n) => annotationsOf(byName.get(n)!).destructiveHint !== true)).toEqual([]);
 		});
 
 		it("annotates all 116 tools when ENABLE_MCP_APPS=true", () => {
