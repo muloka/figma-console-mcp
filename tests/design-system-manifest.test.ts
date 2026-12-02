@@ -19,6 +19,7 @@ import {
 	invalidateAfterVariableWrite,
 } from "../src/core/design-system-manifest";
 import type { DesignSystemManifest } from "../src/core/design-system-manifest";
+import { VariablesCache, setCacheIfCurrent, cacheGeneration } from "../src/core/variables-cache";
 
 // ============================================================================
 // Helpers
@@ -597,17 +598,56 @@ describe("manifest variables (0.6.1)", () => {
 		expect(m.collections).toEqual([]);
 	});
 
-	it("invalidateAfterVariableWrite clears both caches", () => {
-		const cache = new DesignSystemManifestCache();
-		cache.setIfCurrent("F1", createEmptyManifest("F1"), undefined, cache.generation("F1"));
-		cache.setIfCurrent("F2", createEmptyManifest("F2"), undefined, cache.generation("F2"));
+	function seeded(...files: string[]) {
+		const manifestCache = new DesignSystemManifestCache();
+		const variablesCache = new VariablesCache();
+		for (const f of files) {
+			manifestCache.setIfCurrent(f, createEmptyManifest(f), undefined, manifestCache.generation(f));
+			setCacheIfCurrent(
+				variablesCache,
+				f,
+				{ data: { variables: [], variableCollections: [] }, timestamp: Date.now() },
+				cacheGeneration(variablesCache, f),
+			);
+		}
+		return { manifestCache, variablesCache };
+	}
+
+	it("invalidateAfterVariableWrite with no files clears both caches for every file", () => {
+		const { manifestCache: cache, variablesCache } = seeded("F1", "F2");
 		const startedAt = cache.generation("F1");
-		const variablesCache = new Map<string, unknown>([["F1", {}]]);
 		invalidateAfterVariableWrite(variablesCache, cache);
 		expect(variablesCache.size).toBe(0);
 		expect(cache.get("F1")).toBeNull();
 		expect(cache.get("F2")).toBeNull();
 		// It's an invalidation, so a manifest build already in flight can't store.
 		expect(cache.generation("F1")).not.toBe(startedAt);
+	});
+
+	it("with files, it clears only those files", () => {
+		const { manifestCache, variablesCache } = seeded("F1", "F2");
+		const m1 = manifestCache.generation("F1");
+		const m2 = manifestCache.generation("F2");
+		const v1 = cacheGeneration(variablesCache, "F1");
+		const v2 = cacheGeneration(variablesCache, "F2");
+		invalidateAfterVariableWrite(variablesCache, manifestCache, new Set(["F1"]));
+		expect(variablesCache.has("F1")).toBe(false);
+		expect(manifestCache.get("F1")).toBeNull();
+		expect(manifestCache.generation("F1")).not.toBe(m1);
+		expect(cacheGeneration(variablesCache, "F1")).not.toBe(v1);
+		expect(variablesCache.has("F2")).toBe(true);
+		expect(manifestCache.get("F2")).not.toBeNull();
+		expect(manifestCache.generation("F2")).toBe(m2);
+		expect(cacheGeneration(variablesCache, "F2")).toBe(v2);
+	});
+
+	it("with an empty set, it clears nothing", () => {
+		const { manifestCache, variablesCache } = seeded("F1", "F2");
+		const m1 = manifestCache.generation("F1");
+		invalidateAfterVariableWrite(variablesCache, manifestCache, new Set());
+		expect(variablesCache.size).toBe(2);
+		expect(manifestCache.get("F1")).not.toBeNull();
+		expect(manifestCache.get("F2")).not.toBeNull();
+		expect(manifestCache.generation("F1")).toBe(m1);
 	});
 });

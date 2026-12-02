@@ -665,14 +665,24 @@ export async function loadManifestVariables(
 }
 
 /**
- * After this server writes a variable: drop the cached variables and every
- * cached design-system manifest, so the next summary or token read is current.
+ * After this server writes a variable: drop the cached variables and the
+ * cached design-system manifests, so the next summary or token read is current.
  * A write that touches no node fires no documentChange, so nothing else would.
+ * `files` names the files the write reached: exactly those are cleared (an
+ * empty set clears nothing). Without it, every file is.
  */
 export function invalidateAfterVariableWrite(
-	variablesCache: { clear(): void },
-	manifestCache: { invalidateAll(): void },
+	variablesCache: { clear(): void; invalidateFile(fileKey: string): void },
+	manifestCache: { invalidateAll(): void; invalidate(fileKey: string): void },
+	files?: ReadonlySet<string>,
 ): void {
-	variablesCache.clear();
-	manifestCache.invalidateAll();
+	if (!files) {
+		variablesCache.clear();
+		manifestCache.invalidateAll();
+		return;
+	}
+	for (const file of files) {
+		variablesCache.invalidateFile(file);
+		manifestCache.invalidate(file);
+	}
 }

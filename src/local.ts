@@ -26,7 +26,7 @@ import { realpathSync, existsSync, readFileSync, mkdirSync, copyFileSync, writeF
 import { homedir } from "os";
 import { getConfig } from "./core/config.js";
 import { createChildLogger } from "./core/logger.js";
-import { attachCacheInvalidation } from "./core/cache-invalidation.js";
+import { attachCacheInvalidation, attachWriteInvalidation } from "./core/cache-invalidation.js";
 import { onStdinClosed } from "./core/stdin-lifecycle.js";
 import {
 	FigmaAPI,
@@ -80,6 +80,7 @@ import { registerFigJamTools } from "./core/figjam-tools.js";
 import { registerSlidesTools } from "./core/slides-tools.js";
 import { registerSlotTools } from "./core/slot-tools.js";
 import { applyToolAnnotations } from "./core/tool-annotations.js";
+import { currentCallFiles } from "./core/call-context.js";
 
 const logger = createChildLogger({ component: "local-server" });
 
@@ -293,11 +294,12 @@ class LocalFigmaConsoleMCP {
 	 * to ensure the next figma_get_variables call returns fresh data.
 	 */
 	private invalidateVariablesCache(): void {
-		// Also drops every cached design-system manifest: a variable write that
+		// Inside a tool call, clears only the files that call reached; outside
+		// one, every file. Also drops the design-system manifests: a variable write that
 		// touches no node fires no documentChange, so nothing else would, and the
 		// summary / token-value tools would serve pre-write tokens (#14).
 		const hadVariables = this.variablesCache.size > 0;
-		invalidateAfterVariableWrite(this.variablesCache, this.manifestCache);
+		invalidateAfterVariableWrite(this.variablesCache, this.manifestCache, currentCallFiles());
 		if (hadVariables) logger.info('Variables cache invalidated after write operation');
 	}
 
@@ -3424,6 +3426,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		}
 
 		const unclassified = applyToolAnnotations(server);
+		attachWriteInvalidation(server, { variablesCache: this.variablesCache, manifestCache: this.manifestCache });
 		if (unclassified.length > 0) logger.warn({ unclassified }, "Tools registered without annotation hints");
 
 		logger.info(
