@@ -56,6 +56,8 @@ npm test               # Jest test suite
 npx tsc --noEmit       # Type-check (must be clean: 0 errors; CI enforces it)
 ```
 
+Jest runs without `forceExit`. Tests that spawn a process mark it with `testRunMarker()` (`tests/helpers/raw-stdio.ts`; `rawStdioSession` does it for you) and await its exit; the global teardown (`tests/setup/remove-tmpdir.cjs`) fails the run if a marked process is still alive. A handle leaked inside a test file only makes Jest print "A worker process has failed to exit gracefully" and still exit 0, so CI's Test step fails on that line. Locally, treat the message as a failure.
+
 ## Release Process
 
 Before any release, read `.notes/RELEASING.md` and follow its **Minimal release** procedure (version bump + lockfile only, verify, push, CI green, publish with `--otp`). **Never run `scripts/release.sh`** — it is upstream's script and corrupts fork artifacts (PLUGIN_VERSION stamping, upstream URLs, doc-wide tool-count rewrites); see the landmines section in RELEASING.md.
@@ -69,7 +71,9 @@ Before any release, read `.notes/RELEASING.md` and follow its **Minimal release*
 - Entry point: `src/local.ts` (Local Mode: stdio, plus Streamable HTTP when `MCP_HTTP_PORT` is set). Upstream's Cloud Mode (`src/index.ts`, Cloudflare Workers) was removed in 0.6.0 — upstream commits touching it are drop-on-pick hunks
 - Tool registration: `registerXxxTools(server, getFigmaAPI, ...)` pattern in `src/core/*-tools.ts`
 - Desktop Bridge: WebSocket (`src/core/websocket-server.ts`)
+- Shutdown: without HTTP serving, `main()` exits through `gracefulExit(0)` when stdin closes (`src/core/stdin-lifecycle.ts`, installed after `start()` only if `!isHttpServing()`); with `MCP_HTTP_PORT` serving it keeps running. `registerPortCleanup` keeps one shared listener per signal and re-raises when it's the only one, so SIGTERM ends even a server started without `main()`
 - Tools register with `server.registerTool(name, { description, inputSchema: z.object({...}) }, handler)` on MCP SDK v2 (`@modelcontextprotocol/server`); servers are built from `withToolIdentity(McpServer, options)`, which tags replies with `_mcp`, prefixes errors and strips Zod 4's `propertyNames`. Stdio servers are `StdioMcpServer`, which also caps tool results at 8 MB; HTTP servers are the uncapped `IdentifiedMcpServer`. `createRequestServer("stdio" | "http")` picks the class
-- Tool annotations: `registerTools` applies `src/core/tool-annotations.ts` to every server. A new tool needs an entry there, or `tests/tool-annotations.test.ts` fails
+- Tool annotations: `registerTools` applies `src/core/tool-annotations.ts` to every server. A new tool needs an entry there, or `tests/tool-annotations.test.ts` fails. `update` tools are `destructiveHint: true` (a fork divergence); per-tool exceptions, such as tools a repeat changes again, go in `HINT_OVERRIDES`
+- Variables cache: a live variable read stores through `setCacheIfCurrent` with a `startedAt` taken before the read (`src/core/variables-cache.ts`), so a read a write overtook is never cached; concurrent `REFRESH_VARIABLES` reads of one file share a bridge call. A tool that writes variables must call its `onVariableWrite` hook so the cache is cleared and sharing ends; `figma_execute` calls it after every run, whatever the outcome
 - Schema compatibility: No `z.any()` or `z.tuple()` — Gemini requires strictly typed Zod schemas. Zod 4: `z.record` takes two arguments (`z.record(z.string(), valueType)`)
 - `tests/snapshots/tools-list.baseline.json` pins the full `tools/list` output and `tests/tools-list-snapshot.test.ts` enforces the Claude/Gemini/consumer schema invariants. After an intended schema change, refresh with `UPDATE_TOOLS_SNAPSHOT=1 npx jest tests/tools-list-snapshot.test.ts` and review the snapshot diff

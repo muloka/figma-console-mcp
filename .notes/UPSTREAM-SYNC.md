@@ -182,6 +182,12 @@ As of 2026-07-20, synced onto upstream **v1.36.0**:
 | `mnkqsmpz` | fix(bridge): fall back to 127.0.0.1 when the IPv6 loopback can't be reached | Cherry-picked from upstream `33b18b4d` (v2.5.1), dropping the `docs/troubleshooting.md` hunk (references upstream v2.5.1). Probes `::1` once after default `localhost` bind and re-binds on `127.0.0.1` if unreachable; surfaces `loopbackFallback` in `figma_get_status`. Not live-tested on `::1` locally (WSL resolves `localhost` to IPv4) |
 | `szzlynuk` | fix(identity): cap stdio tool results at 8 MB; HTTP stays uncapped | Fork-applied partial port of upstream `capToolResponse` and `MAX_TOOL_RESPONSE_BYTES` (`src/core/identity.ts`, v2.5.1). Upstream caps every transport. Here the cap is a `withToolIdentity` option used only by `StdioMcpServer`, including the server built for a `server/discover` → `initialize` fallback, so `MCP_HTTP_PORT` results stay uncapped. `stampToolResult` and `onToolCall` not taken |
 | `nmoupvyv` | feat: declare MCP tool annotations on every tool | Port of upstream `src/core/tool-annotations.ts` (`d1b831d0`, unchanged through v2.5.1), pruned from 161 entries to this fork's 116 with every kept classification unchanged. `registerTools(target)` applies it to every server. A new tool needs an entry or `tests/tool-annotations.test.ts` fails, so a cherry-picked upstream tool brings its entry along |
+| `zltxtlxr` | fix(port-discovery): SIGTERM always ends the process; tests fail on leaked helpers | Fork-authored. `registerPortCleanup` keeps one module-level listener per signal over a map of per-port cleanups, re-raises the signal when it's the only listener left, and returns an unregister function `shutdown()` calls. Jest's `forceExit` is gone; `tests/setup/remove-tmpdir.cjs` fails the run on leftover processes carrying `--fcm-test-run=<run dir>`, and CI's Test step fails when Jest reports a worker that "failed to exit gracefully" (a handle leaked in-process). Upstream's `port-discovery.ts` still has the per-call listeners — keep this version on a sync |
+| `pwkurtqq` | fix: exit on stdin EOF when no HTTP transport is serving | **Cherry-picks upstream `81d7e1a9` and `c8021719`** (v1.41.0, Roman Odokienko, credited in the commit). `stdin-lifecycle.ts` and its test are verbatim plus an already-ended check; `logger.ts` matches `c8021719`; upstream's new `tests/logger.test.ts` was merged into the fork's existing one. **Diverges in `main()`:** the hook goes in after `start()`, only when `isHttpServing()` is false. On a full sync, keep the fork's `main()` hunk |
+| `ypyslxkp` | feat(variables): accept Figma's VARIABLE_ALIAS object wherever a variable value is set | Fork-authored. One `variableAliasValue` member (`z.enum`, not `z.literal`) added to the five variable-value unions in `write-tools.ts`; no script or plugin change. Groundwork for making a `VariableID:` string literal on STRING variables (planned 0.7.0) |
+| `oqtvlmvw` | fix(annotations): mark update tools destructive; drop idempotentHint where a repeat changes the file | **Fork-local divergence** from upstream's `tool-annotations.ts`: `KIND_HINTS.update.destructiveHint` is `true` (upstream: `false`), and `HINT_OVERRIDES` drops `idempotentHint` for `figma_set_annotations`, `figma_arrange_component_set`, `figjam_auto_arrange` and `figma_get_design_changes`. Re-apply both when taking upstream's table again |
+| `srmpslzr` | fix(variables): share concurrent bridge reads per file; never cache a read that a write overtook | Fork-authored. New `src/core/variables-cache.ts` (generation-guarded `VariablesCache`); every live-read store in `figma-tools.ts`, `design-system-tools.ts` and `local.ts` goes through `setCacheIfCurrent`; `FigmaWebSocketServer.shareRead`/`forgetSharedReads`; `figma_import_tokens` and `figma_import_library_variable` call `onVariableWrite`; `figma_execute` clears the variables cache after every run (via `onVariableWrite`). **`figma-tools.ts` is upstream-shared:** a cherry-pick touching its variable reads must keep the `startedAt` / `setCacheIfCurrent` pattern, and `tests/variables-cache.test.ts` scans for raw `variablesCache.set(` calls |
+| `lzvxqnrs` | fix(library): read the plugin's reply envelope in the library variable tools | Fork-authored fix to **upstream code**. `library-tools.ts` treated `executeCodeViaUI`'s EXECUTE_CODE envelope (`{ success, result }`) as the script's return value, so `figma_get_library_variables` always listed no collections and `figma_import_library_variable` reported failures as successes. Upstream still has the bug at v2.5.1. On a sync, keep `unwrapExecuteEnvelope` and its tests |
 
 Changes whose only content is maintaining *this file* are not listed above —
 they would add a row saying they added a row. `zlkukozk` is listed because it
@@ -306,6 +312,21 @@ contract changes (`FIGMA_MCP_HTTP_PORT`, port-file `mcpHttpUrl`, sessions for
 - Before deleting or renaming a variable, check what aliases it.
   `figma_find_usages` (`src/core/usage-tools.ts`) is Plugin-API-only and walks
   the alias closure, so a `figma_execute` script can replicate it.
+
+### 0.6.3 (2026-12-02) — one upstream cherry-pick, fork-local hints
+
+- **Taken:** `81d7e1a9` + `c8021719` as `pwkurtqq`, guarded on HTTP. See the delta
+  table and "Watch for next sync".
+- **Diverged:** `update` tools are `destructiveHint: true`, plus `HINT_OVERRIDES`
+  (`oqtvlmvw`). The reason is client behaviour: Codex's default `auto` approval
+  runs tools that are neither destructive nor open-world without asking, and Claude Code retries idempotent
+  calls after a dropped connection.
+- **Fork-only:** the variables-cache generation guard and shared in-flight reads
+  (`srmpslzr`). Upstream's variable reads have neither, so a cherry-pick touching
+  `figma-tools.ts`, `design-system-tools.ts` or the variable reads in `local.ts`
+  must keep `setCacheIfCurrent`.
+- **Fixed in upstream code:** the library tools' reply-envelope bug (`lzvxqnrs`),
+  still present upstream at v2.5.1.
 
 ### 0.6.2 intake (2026-12-01) — two upstream ports
 
@@ -476,11 +497,15 @@ into `.notes/specs/` silently emptied its change.
 
 ### Watch for next sync
 
-- **Never take upstream `81d7e1a9` (exit on stdin EOF, v1.41.0) as-is.** It calls
-  `gracefulExit()` when stdin closes, unconditionally — even with the HTTP
-  endpoint on. The consumer runs the fork as an HTTP-only daemon; launched with stdin closed
-  (`nohup`, `</dev/null`, a service manager) it would exit at once. A full sync
-  must guard it on HTTP mode. `c8021719` (sync stdio logging) is its companion.
+- **`81d7e1a9` (exit on stdin EOF, v1.41.0) is taken, guarded (`pwkurtqq`, 0.6.3).**
+  Upstream calls `gracefulExit()` when stdin closes, unconditionally, and installs
+  the hook before `start()`. The fork installs it after `start()` and only when
+  HTTP isn't serving, so an `MCP_HTTP_PORT` daemon launched with stdin closed
+  (`nohup`, `</dev/null`, a service manager) keeps running. A full sync must keep
+  the fork's `main()` hunk. Its companion `c8021719` (sync stdio logging) is taken
+  too. Its trade-off: with stdout redirected, stderr writes are synchronous, so a
+  daemon whose stderr is a pipe nobody reads blocks once the pipe fills. Send a
+  daemon's stderr to a terminal, a file or `/dev/null`.
 - **More cherry-picks to abandon as empty on a full sync onto ≥ v1.43.0**:
   `ppkxypkq`, `mplnqyxt`, `uyywqvok` (see the delta table and the v1.46.0 audit).
   `ppkxypkq` is partial, so it empties only once upstream's whole `fe3af0b6` is in.

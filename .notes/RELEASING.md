@@ -77,7 +77,7 @@ jj git push --remote origin --bookmark main
 
 # 5. publish — REQUIRES a 2FA code, see below
 command npm publish --ignore-scripts --otp=<6-digit code>
-command npm view @muloka/figma-console-mcp version dist-tags
+command npm view @muloka/figma-console-mcp version dist-tags --prefer-online   # can 404 for ~5 min, see below
 
 # 6. release notes (optional) — on the fork's own repo, written by hand
 gh release create v0.2.0 --repo muloka/figma-console-mcp --notes "..."
@@ -102,6 +102,13 @@ Notes on the non-obvious bits:
   `npm pack --dry-run` count catches that.
 - **`--ignore-scripts`** — `prepublishOnly` runs `npm run build`, which would rebuild
   `dist/` after step 3 verified it. Skipping it publishes exactly what was verified.
+- **A fresh publish 404s for about 5 minutes.** npm now says "Your package is being
+  processed and may take a few minutes to become available". For 0.6.2 (2026-12-02) the
+  registry itself, not just npm's local cache, kept the old `latest` and answered E404
+  for the new version for about 5 minutes. That is not a failed publish. Compare the
+  publish output's `shasum` with step 3's `npm pack --dry-run` right away, then poll
+  `command npm view @muloka/figma-console-mcp dist-tags.latest --prefer-online` every
+  15 s for up to ~10 minutes before calling it published.
 - **Do not add a `CHANGELOG.md` entry.** Both this fork and upstream *prepend* to the
   same location, so any fork entry conflicts on every sync. Put release notes in a
   GitHub Release on `muloka/figma-console-mcp` instead.
