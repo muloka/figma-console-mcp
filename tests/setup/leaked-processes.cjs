@@ -1,11 +1,14 @@
 /**
  * Pick the processes of one Jest run out of `ps -eo pid,args` output. A test
- * child carries `--fcm-test-run=<runDir>` (see testRunMarker in
+ * child carries `--fcm-test-run=<basename of runDir>` (see testRunMarker in
  * tests/helpers/raw-stdio.ts). The marker must be a whole argument, so a run
  * dir that is a prefix of another run's dir never matches.
  */
+const { basename } = require('node:path');
+const { execFileSync } = require('node:child_process');
+
 function findLeaked(psOutput, runDir) {
-	const marker = `--fcm-test-run=${runDir}`;
+	const marker = `--fcm-test-run=${basename(runDir)}`;
 	const leaked = [];
 	for (const line of psOutput.split('\n')) {
 		const m = /^\s*(\d+)\s+(.*)$/.exec(line);
@@ -18,4 +21,16 @@ function findLeaked(psOutput, runDir) {
 	return leaked;
 }
 
-module.exports = { findLeaked };
+/** Leaked processes of one run via `ps`. If `ps` itself fails, warn and report none (the caller can't tell). */
+function listLeaked(runDir, exec = execFileSync) {
+	let out = '';
+	try {
+		out = exec('ps', ['-eo', 'pid,args'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	} catch (err) {
+		console.warn(`leaked-process check skipped: ps failed: ${err && err.message ? err.message : err}`);
+		return [];
+	}
+	return findLeaked(out, runDir);
+}
+
+module.exports = { findLeaked, listLeaked };

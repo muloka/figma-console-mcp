@@ -2,23 +2,12 @@
  * Jest globalTeardown: fail the run on leaked test processes, then remove the
  * per-run temp directory made by isolate-tmpdir.cjs.
  *
- * Every test-spawned child carries `--fcm-test-run=<FCM_JEST_TMPDIR>` (see
+ * Every test-spawned child carries `--fcm-test-run=<basename of FCM_JEST_TMPDIR>` (see
  * testRunMarker in tests/helpers/raw-stdio.ts), so only this run's children
  * are considered.
  */
 const { rmSync } = require('node:fs');
-const { execFileSync } = require('node:child_process');
-const { findLeaked } = require('./leaked-processes.cjs');
-
-const listLeaked = (dir) => {
-	let out = '';
-	try {
-		out = execFileSync('ps', ['-eo', 'pid,args'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	} catch {
-		return [];
-	}
-	return findLeaked(out, dir);
-};
+const { listLeaked } = require('./leaked-processes.cjs');
 
 module.exports = async () => {
 	const dir = process.env.FCM_JEST_TMPDIR;

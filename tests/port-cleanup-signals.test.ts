@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { registerPortCleanup } from "../src/core/port-discovery";
 import { rawStdioSession } from "./helpers/raw-stdio";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { findLeaked } = require("./setup/leaked-processes.cjs");
+const { findLeaked, listLeaked } = require("./setup/leaked-processes.cjs");
 
 jest.setTimeout(60_000);
 
@@ -121,13 +121,32 @@ describe("leaked process matcher", () => {
 		const run = "/tmp/fcm-jest-abc";
 		const ps = [
 			"  PID COMMAND",
-			` 101 node --import tsx x.ts --fcm-test-run=${run}`,
-			` 102 node --import tsx x.ts --fcm-test-run=${run}2`,
-			` 103 node --import tsx x.ts --fcm-test-run=/tmp/other`,
-			` 104 node -e setInterval -- --fcm-test-run=${run}`,
-			` ${process.pid} jest --fcm-test-run=${run}`,
+			` 101 node --import tsx x.ts --fcm-test-run=fcm-jest-abc`,
+			` 102 node --import tsx x.ts --fcm-test-run=fcm-jest-abc2`,
+			` 103 node --import tsx x.ts --fcm-test-run=other`,
+			` 104 node -e setInterval -- --fcm-test-run=fcm-jest-abc`,
+			` ${process.pid} jest --fcm-test-run=fcm-jest-abc`,
 			" 105 node unrelated.js",
 		].join("\n");
 		expect(findLeaked(ps, run).map((p: { pid: number }) => p.pid)).toEqual([101, 104]);
+	});
+
+	it("findLeaked uses the run directory's basename", () => {
+		const run = "/tmp/my dir/figma-console-mcp/fcm-jest-abc123";
+		const ps = [" 101 node x --fcm-test-run=fcm-jest-abc123", " 102 node x --fcm-test-run=fcm-jest-abc1234"].join("\n");
+		expect(findLeaked(ps, run).map((p: { pid: number }) => p.pid)).toEqual([101]);
+	});
+
+	it("listLeaked warns and returns [] when ps fails", () => {
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const exec = () => {
+				throw new Error("spawn ps ENOENT");
+			};
+			expect(listLeaked("/tmp/fcm-jest-abc", exec)).toEqual([]);
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("ENOENT"));
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

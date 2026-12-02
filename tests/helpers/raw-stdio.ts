@@ -4,7 +4,7 @@
  * server/discover probe followed by an initialize fallback).
  */
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const REPO_ROOT = join(__dirname, "..", "..");
 
@@ -18,7 +18,7 @@ export function childEnv(env: Record<string, string> = {}): Record<string, strin
 
 /** Ties a spawned child to this Jest run (see tests/setup/remove-tmpdir.cjs); scripts ignore it. After `node -e <code>` it must follow `--`. */
 export function testRunMarker(): string {
-	return `--fcm-test-run=${process.env.FCM_JEST_TMPDIR}`;
+	return `--fcm-test-run=${basename(process.env.FCM_JEST_TMPDIR ?? "")}`;
 }
 
 export type KillResult = { code: number | null; signal: NodeJS.Signals | null; forced: boolean };
