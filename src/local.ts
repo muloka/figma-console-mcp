@@ -2360,7 +2360,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					}
 
 					// Auto-load design system cache if needed
-					const { cacheEntry } = await ensureDesignSystemCache();
+					const { cacheEntry, warning } = await ensureDesignSystemCache();
 					if (!cacheEntry) {
 						return {
 							content: [
@@ -2422,6 +2422,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 										{
 											error: `Component not found: ${componentKey || componentName}`,
 											hint: "Use figma_search_components to find available components.",
+											warnings: warning ? [warning] : undefined,
 										},
 									),
 								},
@@ -2443,6 +2444,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 											key: component.key,
 											example: `Use figma_instantiate_component with componentKey: "${component.key}"`,
 										},
+										warnings: warning ? [warning] : undefined,
 									},
 								),
 							},
@@ -2495,7 +2497,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			async ({ type, filter, limit }) => {
 				try {
 					// Auto-load design system cache if needed
-					const { cacheEntry } = await ensureDesignSystemCache();
+					const { cacheEntry, warning } = await ensureDesignSystemCache();
 					if (!cacheEntry) {
 						return {
 							content: [
@@ -2562,6 +2564,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 										filter: filter || "(none)",
 										tokens: result,
 										hint: "Use these exact token names and values when generating designs.",
+										warnings: warning ? [warning] : undefined,
 									},
 								),
 							},
