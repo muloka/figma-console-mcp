@@ -561,6 +561,9 @@ describe("Library Tools — figma_get_library_component_by_key", () => {
 // Plugin-API tools — figma_get_library_variables + figma_import_library_variable
 // ============================================================================
 
+// executeCodeViaUI resolves to the EXECUTE_CODE envelope, not the script's value.
+const ok = (result: unknown) => ({ success: true, result });
+
 describe("Library Variable Tools (Plugin API)", () => {
 	let server: ReturnType<typeof createMockServer>;
 	let mockConnector: { executeCodeViaUI: jest.Mock };
@@ -611,7 +614,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 
 	describe("figma_get_library_variables", () => {
 		it("returns all collections grouped by library when no filter is passed", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce(MOCK_COLLECTIONS);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(MOCK_COLLECTIONS));
 
 			const tool = server._getTool("figma_get_library_variables");
 			const result = await tool.handler({});
@@ -625,7 +628,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("filters by libraryName (case-insensitive substring)", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce(MOCK_COLLECTIONS);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(MOCK_COLLECTIONS));
 
 			const tool = server._getTool("figma_get_library_variables");
 			const result = await tool.handler({ libraryName: "northright" });
@@ -641,7 +644,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("filters by resolvedType and prunes empty collections", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce(MOCK_COLLECTIONS);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(MOCK_COLLECTIONS));
 
 			const tool = server._getTool("figma_get_library_variables");
 			const result = await tool.handler({ resolvedType: "FLOAT" });
@@ -654,9 +657,9 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("returns __error sentinel as a clean isError response", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok({
 				__error: "figma.teamLibrary API not available.",
-			});
+			}));
 
 			const tool = server._getTool("figma_get_library_variables");
 			const result = await tool.handler({});
@@ -665,6 +668,35 @@ describe("Library Variable Tools (Plugin API)", () => {
 			expect(result.isError).toBe(true);
 			expect(data.error).toContain("teamLibrary");
 			expect(data.hint).toContain("Desktop Bridge");
+		});
+
+		it("returns the envelope's collections (non-empty) and still filters them", async () => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(MOCK_COLLECTIONS));
+			const tool = server._getTool("figma_get_library_variables");
+			const all = parseResult(await tool.handler({}));
+			expect(all.collections.length).toBeGreaterThan(0);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(MOCK_COLLECTIONS));
+			const filtered = parseResult(await tool.handler({ libraryName: "altitude" }));
+			expect(filtered.collections).toHaveLength(1);
+		});
+
+		it("returns isError when the script threw (success:false envelope)", async () => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+				success: false,
+				error: "boom in plugin",
+			});
+			const tool = server._getTool("figma_get_library_variables");
+			const result = await tool.handler({});
+			expect(result.isError).toBe(true);
+			expect(parseResult(result).error).toContain("boom in plugin");
+		});
+
+		it("returns isError with a generic message when success:false has no error", async () => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({ success: false });
+			const tool = server._getTool("figma_get_library_variables");
+			const result = await tool.handler({});
+			expect(result.isError).toBe(true);
+			expect(typeof parseResult(result).error).toBe("string");
 		});
 
 		it("surfaces connector failures with helpful hint", async () => {
@@ -682,7 +714,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("sends a Plugin API script that calls getAvailableLibraryVariableCollectionsAsync", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce([]);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok([]));
 
 			const tool = server._getTool("figma_get_library_variables");
 			await tool.handler({});
@@ -708,7 +740,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 		};
 
 		it("imports a variable and returns its local id", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce(IMPORTED_VARIABLE);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(IMPORTED_VARIABLE));
 
 			const tool = server._getTool("figma_import_library_variable");
 			const result = await tool.handler({ variableKey: "var-key-primary" });
@@ -722,7 +754,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("safely escapes the variable key into the Plugin script", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce(IMPORTED_VARIABLE);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(IMPORTED_VARIABLE));
 
 			const tool = server._getTool("figma_import_library_variable");
 			// Try to break out of the JS string literal — this MUST be neutralized
@@ -736,9 +768,9 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("returns a specific hint when library is not subscribed", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok({
 				__error: "The source library is not subscribed by this file.",
-			});
+			}));
 
 			const tool = server._getTool("figma_import_library_variable");
 			const result = await tool.handler({ variableKey: "var-key-x" });
@@ -750,9 +782,9 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("returns generic hint for other __error sentinels", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok({
 				__error: "Some other plugin failure",
-			});
+			}));
 
 			const tool = server._getTool("figma_import_library_variable");
 			const result = await tool.handler({ variableKey: "var-key-x" });
@@ -760,6 +792,17 @@ describe("Library Variable Tools (Plugin API)", () => {
 
 			expect(result.isError).toBe(true);
 			expect(data.hint).toContain("figma_get_library_variables");
+		});
+
+		it("returns isError when the script threw (success:false envelope)", async () => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+				success: false,
+				error: "boom in plugin",
+			});
+			const tool = server._getTool("figma_import_library_variable");
+			const result = await tool.handler({ variableKey: "var-key-x" });
+			expect(result.isError).toBe(true);
+			expect(parseResult(result).error).toContain("boom in plugin");
 		});
 
 		it("handles connector throws (Desktop Bridge offline)", async () => {
@@ -787,7 +830,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 			}
 
 			it("is called after a successful import", async () => {
-				mockConnector.executeCodeViaUI.mockResolvedValueOnce(IMPORTED_VARIABLE);
+				mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(IMPORTED_VARIABLE));
 				const { tool, onVariableWrite } = setup();
 				await tool.handler({ variableKey: "var-key-primary" });
 				expect(onVariableWrite).toHaveBeenCalledTimes(1);
@@ -795,7 +838,10 @@ describe("Library Variable Tools (Plugin API)", () => {
 
 			it("is not called when the import fails", async () => {
 				const { tool, onVariableWrite } = setup();
-				mockConnector.executeCodeViaUI.mockResolvedValueOnce({ __error: "not subscribed" });
+				mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok({ __error: "not subscribed" }));
+				const failed = await tool.handler({ variableKey: "var-key-x" });
+				expect(failed.isError).toBe(true);
+				mockConnector.executeCodeViaUI.mockResolvedValueOnce({ success: false, error: "boom" });
 				await tool.handler({ variableKey: "var-key-x" });
 				mockConnector.executeCodeViaUI.mockRejectedValueOnce(new Error("Connection refused"));
 				await tool.handler({ variableKey: "var-key-x" });
@@ -804,7 +850,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 		});
 
 		it("sends a Plugin API script that calls importVariableByKeyAsync", async () => {
-			mockConnector.executeCodeViaUI.mockResolvedValueOnce(IMPORTED_VARIABLE);
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok(IMPORTED_VARIABLE));
 
 			const tool = server._getTool("figma_import_library_variable");
 			await tool.handler({ variableKey: "var-key-primary" });

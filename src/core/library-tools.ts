@@ -440,6 +440,32 @@ export interface LibraryVariableToolsOptions {
 	onVariableWrite?: () => void;
 }
 
+/**
+ * executeCodeViaUI resolves to the EXECUTE_CODE envelope
+ * `{ success, result, error? }`, not to the script's return value. A script
+ * that throws resolves as `{ success: false, error }` (ui.html relays it that
+ * way), and the scripts here report their own failures as `{ __error }`.
+ * Returns either an error message or the script's value.
+ */
+function unwrapExecuteEnvelope(
+	envelope: any,
+): { error: string } | { value: any } {
+	if (envelope && typeof envelope === "object" && envelope.success === false) {
+		return {
+			error:
+				typeof envelope.error === "string" && envelope.error
+					? envelope.error
+					: "Plugin script execution failed",
+		};
+	}
+	const value =
+		envelope && typeof envelope === "object" ? envelope.result : undefined;
+	if (value && typeof value === "object" && (value as any).__error) {
+		return { error: String((value as any).__error) };
+	}
+	return { value };
+}
+
 export function registerLibraryVariableTools(
 	server: McpServer,
 	getDesktopConnector: () => Promise<IFigmaConnector>,
@@ -533,17 +559,19 @@ export function registerLibraryVariableTools(
 					return out;
 				`;
 
-				const raw = await connector.executeCodeViaUI(script, 30000);
+				const unwrapped = unwrapExecuteEnvelope(
+					await connector.executeCodeViaUI(script, 30000),
+				);
 
-				// Detect the wrapped-error sentinel
-				if (raw && typeof raw === "object" && (raw as any).__error) {
+				// Detect a failed run or the wrapped-error sentinel
+				if ("error" in unwrapped) {
 					return {
 						content: [
 							{
 								type: "text",
 								text: JSON.stringify({
 									_mcp: "figma-console-mcp",
-									error: (raw as any).__error,
+									error: unwrapped.error,
 									hint: "Plugin sandbox could not access the team library API. Ensure Figma Desktop is recent and the Desktop Bridge is connected.",
 								}),
 							},
@@ -552,7 +580,9 @@ export function registerLibraryVariableTools(
 					};
 				}
 
-				let collections = Array.isArray(raw) ? raw : [];
+				let collections: any[] = Array.isArray(unwrapped.value)
+					? unwrapped.value
+					: [];
 
 				// Apply server-side filters (cheaper to filter here than in plugin)
 				if (libraryName) {
@@ -690,10 +720,12 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 					}
 				`;
 
-				const raw = await connector.executeCodeViaUI(script, 20000);
+				const unwrapped = unwrapExecuteEnvelope(
+					await connector.executeCodeViaUI(script, 20000),
+				);
 
-				if (raw && typeof raw === "object" && (raw as any).__error) {
-					const errMsg = (raw as any).__error as string;
+				if ("error" in unwrapped) {
+					const errMsg = unwrapped.error;
 					let hint =
 						"Verify the variableKey was returned by figma_get_library_variables and that the source library is subscribed by the current file.";
 					if (/not subscribed|not enabled|access/i.test(errMsg)) {
@@ -724,9 +756,9 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 							type: "text",
 							text: JSON.stringify({
 								_mcp: "figma-console-mcp",
-								imported: raw,
+								imported: unwrapped.value,
 								usage: {
-									bind: `Use the imported variable's id ('${(raw as any)?.id}') with figma_set_fills, figma_update_variable, or any other variable-binding tool to reference this token from nodes in the current file.`,
+									bind: `Use the imported variable's id ('${(unwrapped.value as any)?.id}') with figma_set_fills, figma_update_variable, or any other variable-binding tool to reference this token from nodes in the current file.`,
 									note: "Variables imported from a library remain linked to their source — updates published from the library will propagate here automatically.",
 								},
 							}),
