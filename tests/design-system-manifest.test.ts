@@ -14,6 +14,9 @@ import {
 	figmaColorToHex,
 	generateManifestSummary,
 	createEmptyManifest,
+	addVariablesToManifest,
+	loadManifestVariables,
+	invalidateAfterVariableWrite,
 } from "../src/core/design-system-manifest";
 import type { DesignSystemManifest } from "../src/core/design-system-manifest";
 
@@ -435,5 +438,103 @@ describe("Design System Manifest", () => {
 			// get() should also return null for expired entries
 			expect(cache.get("f1")).toBeNull();
 		});
+	});
+});
+
+// ============================================================================
+// 0.6.1: the manifest builders read variables live (final-review fixes)
+// ============================================================================
+
+describe("manifest variables (0.6.1)", () => {
+	const alias = (id: string) => ({ type: "VARIABLE_ALIAS", id });
+	const SNAPSHOT = {
+		variableCollections: [
+			{ id: "C1", name: "primitives", modes: [{ modeId: "m1", name: "Default" }], defaultModeId: "m1" },
+			{ id: "C2", name: "semantic", modes: [{ modeId: "m2", name: "Light" }], defaultModeId: "m2" },
+		],
+		variables: [
+			{ id: "V1", name: "color/blue", resolvedType: "COLOR", variableCollectionId: "C1", valuesByMode: { m1: { r: 0, g: 0, b: 1, a: 1 } } },
+			{ id: "V2", name: "bg/primary", resolvedType: "COLOR", variableCollectionId: "C2", valuesByMode: { m2: alias("V1") } },
+			{ id: "V3", name: "space/4", resolvedType: "FLOAT", variableCollectionId: "C1", valuesByMode: { m1: 16 } },
+			{ id: "V4", name: "space/md", resolvedType: "FLOAT", variableCollectionId: "C2", valuesByMode: { m2: alias("V5") } },
+			{ id: "V5", name: "space/base", resolvedType: "FLOAT", variableCollectionId: "C2", valuesByMode: { m2: alias("V3") } },
+			{ id: "V6", name: "bg/brand", resolvedType: "COLOR", variableCollectionId: "C2", valuesByMode: { m2: alias("VariableID:lib/1:2") } },
+			{ id: "V7", name: "loop/a", resolvedType: "COLOR", variableCollectionId: "C2", valuesByMode: { m2: alias("V8") } },
+			{ id: "V8", name: "loop/b", resolvedType: "COLOR", variableCollectionId: "C2", valuesByMode: { m2: alias("V7") } },
+		],
+	};
+
+	function built() {
+		const manifest = createEmptyManifest("F");
+		addVariablesToManifest(manifest, SNAPSHOT);
+		return manifest;
+	}
+
+	it("adds the collections and their default modes", () => {
+		expect(built().collections.map((c) => c.name)).toEqual(["primitives", "semantic"]);
+	});
+
+	it("keeps literal values as before", () => {
+		const m = built();
+		expect(m.tokens.colors["color/blue"]).toMatchObject({ value: "#0000FF", variableId: "V1" });
+		expect(m.tokens.colors["color/blue"].aliasOf).toBeUndefined();
+		expect(m.tokens.spacing["space/4"].value).toBe(16);
+	});
+
+	it("resolves a COLOR alias to its target's default-mode value", () => {
+		expect(built().tokens.colors["bg/primary"]).toMatchObject({ value: "#0000FF", aliasOf: "color/blue" });
+	});
+
+	it("follows a FLOAT alias chain", () => {
+		expect(built().tokens.spacing["space/md"]).toMatchObject({ value: 16, aliasOf: "space/base" });
+	});
+
+	it("reports value null, never a fake #000000, for an alias whose target isn't in the file", () => {
+		expect(built().tokens.colors["bg/brand"]).toMatchObject({ value: null, aliasOf: "VariableID:lib/1:2" });
+	});
+
+	it("reports value null for an alias cycle instead of looping", () => {
+		const m = built();
+		expect(m.tokens.colors["loop/a"].value).toBeNull();
+		expect(m.tokens.colors["loop/b"].value).toBeNull();
+	});
+
+	it("leaves unresolved spacing values out of the spacing scale", () => {
+		const m = createEmptyManifest("F");
+		addVariablesToManifest(m, {
+			variableCollections: SNAPSHOT.variableCollections,
+			variables: [
+				SNAPSHOT.variables[2],
+				{ id: "V9", name: "space/lib", resolvedType: "FLOAT", variableCollectionId: "C2", valuesByMode: { m2: alias("VariableID:lib/9:9") } },
+			],
+		});
+		expect(getTokenSummary(m).spacing.scale).toEqual([16]);
+	});
+
+	it("loadManifestVariables returns null and adds the tokens when the read succeeds", async () => {
+		const m = createEmptyManifest("F");
+		await expect(loadManifestVariables(m, async () => SNAPSHOT)).resolves.toBeNull();
+		expect(Object.keys(m.tokens.colors)).toContain("bg/primary");
+	});
+
+	it("loadManifestVariables returns the error and adds nothing when the read fails", async () => {
+		const m = createEmptyManifest("F");
+		const error = await loadManifestVariables(m, async () => {
+			throw new Error("plugin refresh failed");
+		});
+		expect(error).toBe("plugin refresh failed");
+		expect(m.tokens.colors).toEqual({});
+		expect(m.collections).toEqual([]);
+	});
+
+	it("invalidateAfterVariableWrite clears the variables cache and every cached manifest", () => {
+		const cache = DesignSystemManifestCache.getInstance();
+		cache.set("F1", createEmptyManifest("F1"));
+		cache.set("F2", createEmptyManifest("F2"));
+		const variablesCache = new Map<string, unknown>([["F1", {}]]);
+		invalidateAfterVariableWrite(variablesCache);
+		expect(variablesCache.size).toBe(0);
+		expect(cache.get("F1")).toBeNull();
+		expect(cache.get("F2")).toBeNull();
 	});
 });

@@ -54,6 +54,7 @@ import {
 	heldPinStatusWarning,
 } from "./core/websocket-server.js";
 import { WebSocketConnector } from "./core/websocket-connector.js";
+import { invalidateAfterVariableWrite } from "./core/design-system-manifest.js";
 import {
 	DEFAULT_WS_PORT,
 	getPortRange,
@@ -279,10 +280,12 @@ class LocalFigmaConsoleMCP {
 	 * to ensure the next figma_get_variables call returns fresh data.
 	 */
 	private invalidateVariablesCache(): void {
-		if (this.variablesCache.size > 0) {
-			this.variablesCache.clear();
-			logger.info('Variables cache invalidated after write operation');
-		}
+		// Also drops every cached design-system manifest: a variable write that
+		// touches no node fires no documentChange, so nothing else would, and the
+		// summary / token-value tools would serve pre-write tokens (#14).
+		const hadVariables = this.variablesCache.size > 0;
+		invalidateAfterVariableWrite(this.variablesCache);
+		if (hadVariables) logger.info('Variables cache invalidated after write operation');
 	}
 
 	constructor() {
@@ -1896,7 +1899,7 @@ class LocalFigmaConsoleMCP {
 			const {
 				DesignSystemManifestCache,
 				createEmptyManifest,
-				figmaColorToHex,
+				loadManifestVariables,
 			} = await import("./core/design-system-manifest.js");
 
 			const cache = DesignSystemManifestCache.getInstance();
@@ -1920,49 +1923,14 @@ class LocalFigmaConsoleMCP {
 			const manifest = createEmptyManifest(fileKey);
 			manifest.fileUrl = currentUrl || undefined;
 
-			// Get variables (tokens)
-			try {
-				const variablesResult = await connector.readVariables(fileKey);
-				if (variablesResult.success) {
-					for (const collection of variablesResult.variableCollections ||
-						[]) {
-						manifest.collections.push({
-							id: collection.id,
-							name: collection.name,
-							modes: collection.modes.map((m: any) => ({
-								modeId: m.modeId,
-								name: m.name,
-							})),
-							defaultModeId: collection.defaultModeId,
-						});
-					}
-					for (const variable of variablesResult.variables || []) {
-						const tokenName = variable.name;
-						const defaultModeId = manifest.collections.find(
-							(c: any) => c.id === variable.variableCollectionId,
-						)?.defaultModeId;
-						const defaultValue = defaultModeId
-							? variable.valuesByMode?.[defaultModeId]
-							: undefined;
-
-						if (variable.resolvedType === "COLOR") {
-							manifest.tokens.colors[tokenName] = {
-								name: tokenName,
-								value: figmaColorToHex(defaultValue),
-								variableId: variable.id,
-								scopes: variable.scopes,
-							};
-						} else if (variable.resolvedType === "FLOAT") {
-							manifest.tokens.spacing[tokenName] = {
-								name: tokenName,
-								value: typeof defaultValue === "number" ? defaultValue : 0,
-								variableId: variable.id,
-							};
-						}
-					}
-				}
-			} catch (error) {
-				logger.warn({ error }, "Could not fetch variables during auto-load");
+			// Get variables (tokens). A failed read is reported, and the manifest
+			// is not cached, so a transient plugin error can't serve "0 tokens"
+			// for the full TTL.
+			const variablesFetchError = await loadManifestVariables(manifest, () =>
+				connector.readVariables(fileKey),
+			);
+			if (variablesFetchError) {
+				logger.warn({ error: variablesFetchError }, "Could not fetch variables during auto-load");
 			}
 
 			// Get components
@@ -2027,6 +1995,7 @@ class LocalFigmaConsoleMCP {
 				colorPalette: Object.keys(manifest.tokens.colors).slice(0, 10),
 				spacingScale: Object.values(manifest.tokens.spacing)
 					.map((s: any) => s.value)
+					.filter((v): v is number => typeof v === "number")
 					.sort((a: number, b: number) => a - b)
 					.slice(0, 10),
 				typographyScale: [],
@@ -2036,7 +2005,7 @@ class LocalFigmaConsoleMCP {
 			// Cache the result — but never cache a manifest built from a FAILED
 			// components fetch: serving an empty manifest as "cached" for the full
 			// TTL is exactly the "search returns 0 components" poisoning bug.
-			if (!componentsFetchError) {
+			if (!componentsFetchError && !variablesFetchError) {
 				cache.set(fileKey, manifest, rawComponents);
 				cacheEntry = cache.get(fileKey);
 			} else {
@@ -2052,9 +2021,17 @@ class LocalFigmaConsoleMCP {
 				cacheEntry,
 				fileKey,
 				wasLoaded: true,
-				warning: componentsFetchError
-					? `Components fetch failed (${componentsFetchError}) — results may be incomplete and were NOT cached; retry after checking the Desktop Bridge plugin.`
-					: undefined,
+				warning:
+					[
+						componentsFetchError
+							? `Components fetch failed (${componentsFetchError}) — results may be incomplete and were NOT cached; retry after checking the Desktop Bridge plugin.`
+							: null,
+						variablesFetchError
+							? `Variables fetch failed (${variablesFetchError}) — tokens are missing and the result was NOT cached; retry after checking the Desktop Bridge plugin.`
+							: null,
+					]
+						.filter(Boolean)
+						.join(" ") || undefined,
 			};
 		};
 		// ============================================================================
@@ -2082,7 +2059,7 @@ class LocalFigmaConsoleMCP {
 					const {
 						DesignSystemManifestCache,
 						createEmptyManifest,
-						figmaColorToHex,
+						loadManifestVariables,
 						getCategories,
 						getTokenSummary,
 					} = await import("./core/design-system-manifest.js");
@@ -2132,49 +2109,10 @@ class LocalFigmaConsoleMCP {
 					const manifest = createEmptyManifest(fileKey);
 					manifest.fileUrl = currentUrl || undefined;
 
-					// Get variables (tokens)
-					try {
-						const variablesResult = await connector.readVariables(fileKey);
-						if (variablesResult.success) {
-							for (const collection of variablesResult.variableCollections || []) {
-								manifest.collections.push({
-									id: collection.id,
-									name: collection.name,
-									modes: collection.modes.map((m: any) => ({
-										modeId: m.modeId,
-										name: m.name,
-									})),
-									defaultModeId: collection.defaultModeId,
-								});
-							}
-							for (const variable of variablesResult.variables || []) {
-								const tokenName = variable.name;
-								const defaultModeId = manifest.collections.find(
-									(c) => c.id === variable.variableCollectionId,
-								)?.defaultModeId;
-								const defaultValue = defaultModeId
-									? variable.valuesByMode?.[defaultModeId]
-									: undefined;
-
-								if (variable.resolvedType === "COLOR") {
-									manifest.tokens.colors[tokenName] = {
-										name: tokenName,
-										value: figmaColorToHex(defaultValue),
-										variableId: variable.id,
-										scopes: variable.scopes,
-									};
-								} else if (variable.resolvedType === "FLOAT") {
-									manifest.tokens.spacing[tokenName] = {
-										name: tokenName,
-										value: typeof defaultValue === "number" ? defaultValue : 0,
-										variableId: variable.id,
-									};
-								}
-							}
-						}
-					} catch (error) {
-						logger.warn({ error }, "Could not fetch variables");
-					}
+					// Get variables (tokens); see ensureDesignSystemCache for the failure guard.
+					const variablesFetchError = await loadManifestVariables(manifest, () =>
+						connector.readVariables(fileKey),
+					);
 
 					// Get components (can be slow for large files)
 					// Keyed by component key (unique) — name keys drop same-named
@@ -2238,6 +2176,7 @@ class LocalFigmaConsoleMCP {
 						colorPalette: Object.keys(manifest.tokens.colors).slice(0, 10),
 						spacingScale: Object.values(manifest.tokens.spacing)
 							.map((s) => s.value)
+							.filter((v): v is number => typeof v === "number")
 							.sort((a, b) => a - b)
 							.slice(0, 10),
 						typographyScale: [],
@@ -2246,7 +2185,7 @@ class LocalFigmaConsoleMCP {
 
 					// Cache the result — never cache a manifest built from a failed
 					// components fetch (would serve empty results for the full TTL).
-					if (!componentsFetchError) {
+					if (!componentsFetchError && !variablesFetchError) {
 						cache.set(fileKey, manifest, rawComponents);
 					}
 
@@ -2269,11 +2208,17 @@ class LocalFigmaConsoleMCP {
 											componentSets: manifest.summary.totalComponentSets,
 											tokens: manifest.summary.totalTokens,
 										},
-										warnings: componentsFetchError
-											? [
-												`Components fetch failed (${componentsFetchError}) — component data is incomplete and was NOT cached. Check the Desktop Bridge plugin and retry.`,
-											]
-											: undefined,
+										warnings:
+											componentsFetchError || variablesFetchError
+												? [
+													componentsFetchError
+														? `Components fetch failed (${componentsFetchError}) — component data is incomplete and was NOT cached. Check the Desktop Bridge plugin and retry.`
+														: null,
+													variablesFetchError
+														? `Variables fetch failed (${variablesFetchError}) — tokens are missing and the result was NOT cached. Check the Desktop Bridge plugin and retry.`
+														: null,
+												].filter(Boolean)
+												: undefined,
 										hint: "Use figma_search_components to find specific components by name or category.",
 									},
 								),
@@ -2780,7 +2725,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						][]) {
 							if (count >= effectiveLimit) break;
 							if (!filterLower || name.toLowerCase().includes(filterLower)) {
-								colors[name] = { value: token.value, scopes: token.scopes };
+								colors[name] = { value: token.value, scopes: token.scopes, ...(token.aliasOf ? { aliasOf: token.aliasOf } : {}) };
 								count++;
 							}
 						}
@@ -2796,7 +2741,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						][]) {
 							if (count >= effectiveLimit) break;
 							if (!filterLower || name.toLowerCase().includes(filterLower)) {
-								spacing[name] = { value: token.value };
+								spacing[name] = { value: token.value, ...(token.aliasOf ? { aliasOf: token.aliasOf } : {}) };
 								count++;
 							}
 						}

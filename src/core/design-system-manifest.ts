@@ -11,7 +11,10 @@
 
 export interface ColorToken {
 	name: string;
-	value: string;  // Hex color like "#3B82F6"
+	/** Hex color like "#3B82F6"; null for an alias whose target isn't in the file (e.g. a library variable) or that loops. */
+	value: string | null;
+	/** For an alias: the target variable's name, or its id when the target isn't in the file. */
+	aliasOf?: string;
 	variableId?: string;
 	description?: string;
 	scopes?: string[];  // e.g., ["FRAME_FILL", "TEXT_FILL"]
@@ -19,7 +22,10 @@ export interface ColorToken {
 
 export interface SpacingToken {
 	name: string;
-	value: number;  // Pixel value
+	/** Pixel value; null for an alias whose target isn't in the file or that loops. */
+	value: number | null;
+	/** For an alias: the target variable's name, or its id when the target isn't in the file. */
+	aliasOf?: string;
 	variableId?: string;
 	description?: string;
 }
@@ -422,6 +428,7 @@ export function getTokenSummary(manifest: DesignSystemManifest): {
 	// Get spacing scale values
 	const spacingValues = Object.values(manifest.tokens.spacing)
 		.map(t => t.value)
+		.filter((v): v is number => typeof v === 'number')
 		.filter((v, i, arr) => arr.indexOf(v) === i)
 		.sort((a, b) => a - b);
 
@@ -529,4 +536,107 @@ export function createEmptyManifest(fileKey: string): DesignSystemManifest {
 			componentCategories: [],
 		},
 	};
+}
+
+// ============================================================================
+// Variables → manifest (0.6.1)
+// ============================================================================
+
+/** A file's variables as the Desktop Bridge returns them (see IFigmaConnector.readVariables). */
+export interface ManifestVariablesSource {
+	variables?: any[];
+	variableCollections?: any[];
+}
+
+const isAlias = (value: any): value is { type: 'VARIABLE_ALIAS'; id: string } =>
+	!!value && typeof value === 'object' && value.type === 'VARIABLE_ALIAS' && typeof value.id === 'string';
+
+/**
+ * Add a file's collections and its COLOR / FLOAT variables to the manifest.
+ *
+ * Each token takes its collection's default-mode value. An alias is followed
+ * to its target, through chains, so a semantic token reports the primitive's
+ * value instead of a fake `#000000` / `0`. An alias whose target isn't in the
+ * file (a library variable) or that loops reports `value: null`; every alias
+ * names its direct target in `aliasOf`.
+ */
+export function addVariablesToManifest(manifest: DesignSystemManifest, source: ManifestVariablesSource): void {
+	const collections = source.variableCollections || [];
+	const variables = source.variables || [];
+
+	for (const collection of collections) {
+		manifest.collections.push({
+			id: collection.id,
+			name: collection.name,
+			modes: (collection.modes || []).map((m: any) => ({ modeId: m.modeId, name: m.name })),
+			defaultModeId: collection.defaultModeId,
+		});
+	}
+
+	const byId = new Map<string, any>(variables.map((v: any) => [v.id, v]));
+	const defaultModeOf = new Map<string, string>(collections.map((c: any) => [c.id, c.defaultModeId]));
+	const defaultValue = (variable: any) => variable.valuesByMode?.[defaultModeOf.get(variable.variableCollectionId) ?? ''];
+
+	/** Follow aliases to a concrete value; undefined when the chain leaves the file or loops. */
+	const resolve = (value: any, seen: Set<string>): any => {
+		while (isAlias(value)) {
+			if (seen.has(value.id)) return undefined;
+			seen.add(value.id);
+			const target = byId.get(value.id);
+			if (!target) return undefined;
+			value = defaultValue(target);
+		}
+		return value;
+	};
+
+	for (const variable of variables) {
+		const raw = defaultValue(variable);
+		const aliasOf = isAlias(raw) ? (byId.get(raw.id)?.name ?? raw.id) : undefined;
+		const resolved = isAlias(raw) ? resolve(raw, new Set([variable.id])) : raw;
+		const unresolved = isAlias(raw) && resolved === undefined;
+
+		if (variable.resolvedType === 'COLOR') {
+			manifest.tokens.colors[variable.name] = {
+				name: variable.name,
+				value: unresolved ? null : figmaColorToHex(resolved),
+				...(aliasOf ? { aliasOf } : {}),
+				variableId: variable.id,
+				scopes: variable.scopes,
+			};
+		} else if (variable.resolvedType === 'FLOAT') {
+			manifest.tokens.spacing[variable.name] = {
+				name: variable.name,
+				value: unresolved ? null : typeof resolved === 'number' ? resolved : 0,
+				...(aliasOf ? { aliasOf } : {}),
+				variableId: variable.id,
+			};
+		}
+	}
+}
+
+/**
+ * Read a file's variables into the manifest. Returns null on success, or the
+ * error message when the read failed, so the caller can skip caching a
+ * manifest that would otherwise report "0 tokens" for the full TTL.
+ */
+export async function loadManifestVariables(
+	manifest: DesignSystemManifest,
+	read: () => Promise<ManifestVariablesSource>,
+): Promise<string | null> {
+	try {
+		addVariablesToManifest(manifest, await read());
+		return null;
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
+	}
+}
+
+/**
+ * After this server writes a variable: drop the cached variables and every
+ * cached design-system manifest, so the next summary or token read is current.
+ * A write that touches no node fires no documentChange, so nothing else would.
+ */
+export function invalidateAfterVariableWrite(variablesCache: { clear(): void }): void {
+	variablesCache.clear();
+	DesignSystemManifestCache.getInstance().invalidateAll();
 }

@@ -59,7 +59,7 @@ export function componentSetTimeoutMs(params: {
  * connector starts using another server member, this fails to compile until
  * fileBoundServer() decides how that member behaves for a bound file.
  */
-type BridgeServer = Pick<FigmaWebSocketServer, 'sendCommand' | 'isClientConnected'>;
+type BridgeServer = Pick<FigmaWebSocketServer, 'sendCommand' | 'isClientConnected' | 'getFileEditorType'>;
 
 /**
  * The server as seen from one file (TECH-32): every command goes to that file's
@@ -74,6 +74,7 @@ function fileBoundServer(server: FigmaWebSocketServer, fileKey: string): BridgeS
     sendCommand: (method, params, timeoutMs, targetFileKey) =>
       server.sendCommand(method, params, timeoutMs, targetFileKey ?? fileKey),
     isClientConnected: () => server.isClientConnected(),
+    getFileEditorType: (targetFileKey) => server.getFileEditorType(targetFileKey ?? fileKey),
   };
 }
 
@@ -143,6 +144,16 @@ export class WebSocketConnector implements IFigmaConnector {
     // copy as a side effect. ui.html resolves a failed refresh as
     // { success: false, error } rather than rejecting; the payload arrives
     // nested under `data`.
+    //
+    // FigJam and Slides have no variables API: the plugin's own copy for them
+    // is an empty list (code.js skips figma.variables there), but
+    // REFRESH_VARIABLES has no such guard. Answer empty without asking the
+    // plugin, as 0.6.0's plain reads did. A fileKey that isn't connected falls
+    // through, so sendCommand's refusal still reaches the caller.
+    const editorType = this.wsServer.getFileEditorType(fileKey);
+    if (editorType === 'figjam' || editorType === 'slides') {
+      return { success: true, timestamp: Date.now(), fileKey: fileKey ?? null, variables: [], variableCollections: [] };
+    }
     const reply: any = await this.wsServer.sendCommand('REFRESH_VARIABLES', {}, 300000, fileKey);
     if (reply?.success === false) {
       throw new Error(`[figma-console-mcp] ${reply.error || 'Failed to refresh variables'}`);

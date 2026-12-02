@@ -1064,6 +1064,15 @@ export class FigmaWebSocketServer extends EventEmitter {
   }
 
   /**
+   * Editor type ('figma', 'figjam', 'slides', …) of a connected file, or of the
+   * active file when no key is given. Undefined when that file isn't connected.
+   */
+  getFileEditorType(fileKey?: string): string | undefined {
+    const key = fileKey ?? this._activeFileKey;
+    return key ? this.clients.get(key)?.fileInfo.editorType : undefined;
+  }
+
+  /**
    * Get the current user selection in the active Figma file
    */
   getCurrentSelection(): SelectionInfo | null {

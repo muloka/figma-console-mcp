@@ -266,6 +266,26 @@ describe('FigmaWebSocketServer', () => {
       expect(updateMsgs).toHaveLength(0);
     });
 
+    test('getFileEditorType reports a connected file\'s editor, by key or as the active file', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
+      await server.start();
+
+      const ws = new WebSocket(`ws://localhost:${TEST_PORT}`);
+      const connected = new Promise<void>((res) => server.once('connected', res));
+      await new Promise<void>((res) => ws.on('open', () => res()));
+      ws.send(JSON.stringify({
+        type: 'FILE_INFO',
+        data: { fileKey: 'board-file', fileName: 'Board', pluginVersion: BUNDLED, editorType: 'figjam' },
+      }));
+      await connected;
+      clients.push(ws);
+      await settle();
+
+      expect(server.getFileEditorType('board-file')).toBe('figjam');
+      expect(server.getFileEditorType()).toBe('figjam');
+      expect(server.getFileEditorType('not-connected')).toBeUndefined();
+    });
+
     test('plugin reporting no version is flagged stale', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
       await server.start();
@@ -822,10 +842,19 @@ describe('WebSocketConnector', () => {
 // ============================================================================
 
 describe('WebSocketConnector.readVariables', () => {
-  function connectorWith(reply: () => Promise<any>) {
+  function connectorWith(
+    reply: () => Promise<any>,
+    files: Array<{ fileKey: string; editorType?: string; isActive?: boolean }> = [],
+  ) {
     const sendCommand = jest.fn(reply);
-    const connector = new WebSocketConnector({ sendCommand } as any);
-    return { connector, sendCommand };
+    const server = {
+      sendCommand,
+      isClientConnected: () => true,
+      getFileEditorType: (key?: string) =>
+        (key ? files.find((f) => f.fileKey === key) : files.find((f) => f.isActive))?.editorType,
+    };
+    const connector = new WebSocketConnector(server as any);
+    return { connector, sendCommand, server };
   }
   const SNAPSHOT = {
     success: true,
@@ -872,6 +901,35 @@ describe('WebSocketConnector.readVariables', () => {
   test("readVariables surfaces the plugin's own error", async () => {
     const { connector } = connectorWith(async () => ({ success: false, error: 'Figma API not available' }));
     await expect(connector.readVariables('FILE_A')).rejects.toThrow(/Figma API not available/);
+  });
+
+  test('readVariables returns an empty snapshot for a FigJam file without asking the plugin', async () => {
+    const { connector, sendCommand } = connectorWith(async () => ({ success: true, data: SNAPSHOT }), [
+      { fileKey: 'BOARD', editorType: 'figjam' },
+    ]);
+    const result = await connector.readVariables('BOARD');
+    expect(result).toMatchObject({ success: true, fileKey: 'BOARD', variables: [], variableCollections: [] });
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  test('readVariables(undefined) returns an empty snapshot when the active file is a Slides deck', async () => {
+    const { connector, sendCommand } = connectorWith(async () => ({ success: true, data: SNAPSHOT }), [
+      { fileKey: 'DECK', editorType: 'slides', isActive: true },
+    ]);
+    const result = await connector.readVariables(undefined);
+    expect(result.variables).toEqual([]);
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  test('a connector bound to a FigJam file returns an empty snapshot for readVariables(undefined)', async () => {
+    const { server, sendCommand } = connectorWith(async () => ({ success: true, data: SNAPSHOT }), [
+      { fileKey: 'DESIGN', editorType: 'figma', isActive: true },
+      { fileKey: 'BOARD', editorType: 'figjam' },
+    ]);
+    const bound = new WebSocketConnector(server as any, 'BOARD');
+    const result = await bound.readVariables(undefined);
+    expect(result.variables).toEqual([]);
+    expect(sendCommand).not.toHaveBeenCalled();
   });
 
   test('readVariables passes through a not-connected refusal', async () => {
