@@ -568,7 +568,7 @@
           "type": "string"
         },
         "valuesByMode": {
-          "description": "Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }. To alias another variable, pass { type: 'VARIABLE_ALIAS', id: 'VariableID:…' } (recommended). A string starting with 'VariableID:' still aliases today, but from 0.7.0 it will be literal text on STRING variables.",
+          "description": "Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }. To alias another variable, pass { type: 'VARIABLE_ALIAS', id: 'VariableID:…' }. This tool never treats a 'VariableID:' string as an alias (a COLOR value must be hex; a STRING value is stored as written).",
           "type": "object",
           "additionalProperties": {
             "anyOf": [

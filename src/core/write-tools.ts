@@ -31,6 +31,12 @@ const variableAliasValue = z.object({
 const ALIAS_NOTE =
 	" To alias another variable, pass { type: 'VARIABLE_ALIAS', id: 'VariableID:…' } (recommended). A string starting with 'VariableID:' still aliases today, but from 0.7.0 it will be literal text on STRING variables.";
 
+// figma_create_variable forwards valuesByMode to the plugin unchanged, and the
+// plugin's CREATE_VARIABLE converts only hex strings, so a 'VariableID:' string
+// never aliases there; ALIAS_NOTE would be false for it.
+const CREATE_VARIABLE_ALIAS_NOTE =
+	" To alias another variable, pass { type: 'VARIABLE_ALIAS', id: 'VariableID:…' }. This tool never treats a 'VariableID:' string as an alias (a COLOR value must be hex; a STRING value is stored as written).";
+
 /**
  * Shared inline JS helper embedded in batch variable scripts.
  * Validates 3/4/6/8-digit hex strings instead of silently producing NaN channels.
@@ -344,7 +350,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					.optional()
 					.describe(
 						"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }." +
-							ALIAS_NOTE,
+							CREATE_VARIABLE_ALIAS_NOTE,
 					),
 				fileKey: fileKeyArg,
 			}),

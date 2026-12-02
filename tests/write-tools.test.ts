@@ -263,6 +263,21 @@ describe("Write Tools", () => {
 			}
 		});
 
+		it("alias notes: create_variable says a VariableID string never aliases; the other four say it still does", () => {
+			const text = (name: string) =>
+				JSON.stringify(z.toJSONSchema(z.object(server._getTool(name).schema)));
+			expect(text("figma_create_variable")).toContain("never treats a 'VariableID:' string as an alias");
+			expect(text("figma_create_variable")).not.toContain("still aliases today");
+			for (const name of [
+				"figma_update_variable",
+				"figma_batch_create_variables",
+				"figma_batch_update_variables",
+				"figma_setup_design_tokens",
+			]) {
+				expect(text(name)).toContain("still aliases today");
+			}
+		});
+
 		async function capture(tool: string, value: unknown): Promise<string> {
 			let script = "";
 			mockConnector.executeCodeViaUI.mockImplementation(async (s: string) => {

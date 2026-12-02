@@ -15,7 +15,7 @@
  * Convention: this fork marks "set X to Y" updates destructive, which differs
  * from upstream (non-destructive). The MCP spec defines `destructiveHint: false`
  * as additive-only, and an update overwrites existing values; Codex's default
- * `auto` approval mode also prompts only on destructive tools, so a
+ * `auto` approval mode prompts only on destructive or open-world tools, so a
  * non-destructive hint lets overwrites through unreviewed. Deletes, replaces,
  * resets and arbitrary code are destructive too; creates are non-idempotent,
  * non-destructive writes. Updates stay idempotent (repeating them leaves the

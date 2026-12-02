@@ -45,7 +45,14 @@ jobs:
       - run: npm ci
 
       - name: Test
-        run: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee jest.log
+          if grep -q 'failed to exit gracefully' jest.log; then
+            echo "::error::A test file leaked a handle: Jest force-exited a worker. Find it with: npx jest --detectOpenHandles"
+            exit 1
+          fi
 
       # build:local + build:apps: the two MCP App bundles (vite + ext-apps) are
       # built here too, so a bundle that no longer builds fails CI, not a release.

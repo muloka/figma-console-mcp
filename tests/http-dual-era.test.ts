@@ -47,6 +47,13 @@ function freePort(): Promise<number> {
 	});
 }
 
+async function killAndWait(child: ChildProcess | undefined): Promise<void> {
+	if (!child || child.exitCode !== null || child.signalCode !== null) return;
+	const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+	child.kill("SIGTERM");
+	await exited;
+}
+
 function waitForLine(child: ChildProcess, pattern: RegExp, timeoutMs = 30_000): Promise<RegExpMatchArray> {
 	return new Promise((resolve, reject) => {
 		let buffer = "";
@@ -173,8 +180,8 @@ describe("MCP_HTTP_PORT endpoint", () => {
 		port = Number(m[1]);
 	});
 
-	afterAll(() => {
-		child?.kill("SIGTERM");
+	afterAll(async () => {
+		await killAndWait(child);
 	});
 
 	describe("2025-06-18 client (initialize, then one POST per request, no session)", () => {
@@ -372,7 +379,7 @@ describe("stdin EOF with MCP_HTTP_PORT active", () => {
 			expect(reply.status).toBe(200);
 			expect(JSON.parse(reply.text).mcpHttpPort).toBe(httpPort);
 		} finally {
-			child.kill("SIGTERM");
+			await killAndWait(child);
 		}
 	});
 });

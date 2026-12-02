@@ -94,6 +94,8 @@ describe("stdin EOF", () => {
 		try {
 			s.send(INIT);
 			await s.reply(1);
+			// The port file must exist before EOF, or "gone" below proves nothing.
+			expect(existsSync(portFile(dir, wsPort))).toBe(true);
 			s.closeStdin();
 			expect(await s.exited(5000)).toMatchObject({ code: 0 });
 			expect(existsSync(portFile(dir, wsPort))).toBe(false);
