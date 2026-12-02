@@ -19,6 +19,19 @@ const fileKeyArg = z
 	);
 
 /**
+ * Figma's own alias value ({ type: 'VARIABLE_ALIAS', id }), accepted wherever a
+ * variable value is set. Written as an enum, not a literal, so the emitted JSON
+ * Schema carries `enum` (never `const`) for strict schema consumers.
+ */
+const variableAliasValue = z.object({
+	type: z.enum(["VARIABLE_ALIAS"]),
+	id: z.string(),
+});
+
+const ALIAS_NOTE =
+	" To alias another variable, pass { type: 'VARIABLE_ALIAS', id: 'VariableID:…' } (recommended). A string starting with 'VariableID:' still aliases today, but from 0.7.0 it will be literal text on STRING variables.";
+
+/**
  * Shared inline JS helper embedded in batch variable scripts.
  * Validates 3/4/6/8-digit hex strings instead of silently producing NaN channels.
  */
@@ -185,11 +198,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					.describe(
 						"The mode ID to update the value in (e.g., '1:0'). Required when updating a value. Get this from the variable's collection modes.",
 					),
-				value: z
-					.union([z.string(), z.number(), z.boolean()])
+				value: z.union([z.string(), z.number(), z.boolean(), variableAliasValue])
 					.optional()
 					.describe(
-						"The new value (requires modeId). For COLOR: hex string like '#FF0000'. For FLOAT: number. For STRING: text. For BOOLEAN: true/false.",
+						"The new value (requires modeId). For COLOR: hex string like '#FF0000'. For FLOAT: number. For STRING: text. For BOOLEAN: true/false." +
+							ALIAS_NOTE,
 					),
 				description: z
 					.string()
@@ -314,10 +327,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					.optional()
 					.describe("Optional description for the variable"),
 				valuesByMode: z
-					.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+					.record(z.string(), z.union([z.string(), z.number(), z.boolean(), variableAliasValue]))
 					.optional()
 					.describe(
-						"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }",
+						"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }." +
+							ALIAS_NOTE,
 					),
 				fileKey: fileKeyArg,
 			}),
@@ -832,11 +846,12 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 							valuesByMode: z
 								.record(
 									z.string(),
-									z.union([z.string(), z.number(), z.boolean()]),
+									z.union([z.string(), z.number(), z.boolean(), variableAliasValue]),
 								)
 								.optional()
 								.describe(
-									"Values by mode ID. For COLOR: hex like '#FF0000'. Example: { '1:0': '#FF0000' }",
+									"Values by mode ID. For COLOR: hex like '#FF0000'. Example: { '1:0': '#FF0000' }." +
+										ALIAS_NOTE,
 								),
 						}),
 					)
@@ -977,9 +992,10 @@ return {
 								.string()
 								.describe("Mode ID (e.g., '1:0')"),
 							value: z
-								.union([z.string(), z.number(), z.boolean()])
+								.union([z.string(), z.number(), z.boolean(), variableAliasValue])
 								.describe(
-									"New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false. A string starting with 'VariableID:' (e.g. from figma_get_variables) aliases that variable directly by id.",
+									"New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false." +
+										ALIAS_NOTE,
 								),
 						}),
 					)
@@ -1120,10 +1136,11 @@ return {
 							values: z
 								.record(
 									z.string(),
-									z.union([z.string(), z.number(), z.boolean()]),
+									z.union([z.string(), z.number(), z.boolean(), variableAliasValue]),
 								)
 								.describe(
-									"Values keyed by mode NAME (not ID). Example: { 'Light': '#FFFFFF', 'Dark': '#000000' }. A string value wrapped in braces is an ALIAS reference resolved to another variable: '{color.blue.600}' matches variable name 'color/blue/600' — first among variables created in THIS call, then existing local variables (exact match, then case-insensitive). Set-qualified references ('{primitives.color.blue.600}') strip the leading collection name. Unresolvable references skip that value and surface in the response's warnings[]. A string starting with 'VariableID:' (e.g. from figma_get_variables) aliases that variable directly by id.",
+									"Values keyed by mode NAME (not ID). Example: { 'Light': '#FFFFFF', 'Dark': '#000000' }. A string value wrapped in braces is an ALIAS reference resolved to another variable: '{color.blue.600}' matches variable name 'color/blue/600' — first among variables created in THIS call, then existing local variables (exact match, then case-insensitive). Set-qualified references ('{primitives.color.blue.600}') strip the leading collection name. Unresolvable references skip that value and surface in the response's warnings[]." +
+										ALIAS_NOTE,
 								),
 						}),
 					)

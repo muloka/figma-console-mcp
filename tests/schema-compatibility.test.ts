@@ -22,15 +22,31 @@ const zodToJsonSchema = (schema: z.ZodType) =>
  * 3. Schemas correctly reject invalid inputs
  */
 
+// Figma's alias object, as defined in src/core/write-tools.ts
+const variableAliasValue = z.object({ type: z.enum(["VARIABLE_ALIAS"]), id: z.string() });
+
+// Assert an anyOf holds the primitive members plus the alias object member,
+// whose `type` property is an enum (never a const).
+function expectAliasUnion(jsonSchema: Record<string, unknown>) {
+	const anyOf = jsonSchema.anyOf as Array<Record<string, any>>;
+	expect(Array.isArray(anyOf)).toBe(true);
+	const prims = anyOf.flatMap((m) => (Array.isArray(m.type) ? m.type : [m.type]));
+	expect(prims).toEqual(expect.arrayContaining(["string", "number", "boolean"]));
+	const obj = anyOf.find((m) => m.type === "object");
+	expect(obj).toBeDefined();
+	expect(obj!.properties.type.enum).toEqual(["VARIABLE_ALIAS"]);
+	expect(JSON.stringify(jsonSchema)).not.toContain('"const"');
+}
+
 // Define the schemas exactly as they appear in local.ts
 const schemas = {
 	// figma_update_variable - value parameter
-	updateVariableValue: z.union([z.string(), z.number(), z.boolean()]).describe(
+	updateVariableValue: z.union([z.string(), z.number(), z.boolean(), variableAliasValue]).describe(
 		"The new value. For COLOR: hex string like '#FF0000'. For FLOAT: number. For STRING: text. For BOOLEAN: true/false."
 	),
 
 	// figma_create_variable - valuesByMode parameter
-	createVariableValuesByMode: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe(
+	createVariableValuesByMode: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), variableAliasValue])).optional().describe(
 		"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }"
 	),
 
@@ -150,14 +166,9 @@ describe("Schema Compatibility Tests", () => {
 	});
 
 	describe("JSON Schema Structure Validation", () => {
-		it("updateVariableValue should produce explicit type array for union", () => {
+		it("updateVariableValue should produce an anyOf of the primitives plus the alias object", () => {
 			const jsonSchema = zodToJsonSchema(schemas.updateVariableValue) as Record<string, unknown>;
-			// The converter produces type: ["string", "number", "boolean"] for unions of primitives
-			const typeArray = jsonSchema.type;
-			expect(Array.isArray(typeArray)).toBe(true);
-			expect(typeArray).toContain("string");
-			expect(typeArray).toContain("number");
-			expect(typeArray).toContain("boolean");
+			expectAliasUnion(jsonSchema);
 		});
 
 		it("createVariableValuesByMode should have explicit additionalProperties type", () => {
@@ -399,9 +410,12 @@ describe("Schema Compatibility Tests", () => {
 			}
 		});
 
+		it("variable value unions should be an anyOf with the alias object member", () => {
+			expectAliasUnion(zodToJsonSchema(schemas.updateVariableValue) as Record<string, unknown>);
+		});
+
 		it("JSON Schema should have explicit type array for primitive unions", () => {
 			const unionSchemas = [
-				{ name: "updateVariableValue", schema: schemas.updateVariableValue },
 				{ name: "addComponentPropertyDefaultValue", schema: schemas.addComponentPropertyDefaultValue },
 			];
 

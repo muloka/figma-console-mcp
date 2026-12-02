@@ -227,6 +227,127 @@ describe("Write Tools", () => {
 		});
 	});
 
+	describe("VARIABLE_ALIAS object values", () => {
+		const ALIAS = { type: "VARIABLE_ALIAS", id: "VariableID:2:2" };
+		const STR = "VariableID:2:2";
+
+		// Minimal valid input for each of the five value-setting tools.
+		const inputs: Record<string, (v: unknown) => Record<string, unknown>> = {
+			figma_update_variable: (v) => ({ variableId: "VariableID:1:1", modeId: "1:0", value: v }),
+			figma_create_variable: (v) => ({
+				name: "n",
+				collectionId: "VariableCollectionId:1:0",
+				resolvedType: "COLOR",
+				valuesByMode: { "1:0": v },
+			}),
+			figma_batch_create_variables: (v) => ({
+				collectionId: "VariableCollectionId:1:0",
+				variables: [{ name: "n", resolvedType: "COLOR", valuesByMode: { "1:0": v } }],
+			}),
+			figma_batch_update_variables: (v) => ({
+				updates: [{ variableId: "VariableID:1:1", modeId: "1:0", value: v }],
+			}),
+			figma_setup_design_tokens: (v) => ({
+				collectionName: "C",
+				modes: ["Light"],
+				tokens: [{ name: "t", resolvedType: "COLOR", values: { Light: v } }],
+			}),
+		};
+
+		it("each value schema accepts the alias object and rejects malformed ones", () => {
+			for (const [name, make] of Object.entries(inputs)) {
+				const schema = z.object(server._getTool(name).schema);
+				expect(schema.safeParse(make(ALIAS)).success).toBe(true);
+				expect(schema.safeParse(make({ type: "ALIAS", id: "VariableID:2:2" })).success).toBe(false);
+				expect(schema.safeParse(make({ type: "VARIABLE_ALIAS" })).success).toBe(false);
+			}
+		});
+
+		async function capture(tool: string, value: unknown): Promise<string> {
+			let script = "";
+			mockConnector.executeCodeViaUI.mockImplementation(async (s: string) => {
+				script = s;
+				return { success: true, result: {} };
+			});
+			await server._getTool(tool).handler(inputs[tool](value));
+			return script;
+		}
+
+		function fakeFigma(setCalls: Array<{ modeId: string; value: unknown }>) {
+			const variable = () => ({
+				id: "VariableID:9:9",
+				resolvedType: "COLOR",
+				setValueForMode: (modeId: string, value: unknown) => {
+					setCalls.push({ modeId, value });
+				},
+			});
+			const collection = {
+				id: "VariableCollectionId:1:0",
+				modes: [{ modeId: "1:0", name: "Mode 1" }],
+				renameMode: () => {},
+				addMode: () => "1:1",
+				remove: () => {},
+			};
+			return {
+				variables: {
+					getVariableByIdAsync: async () => variable(),
+					getVariableCollectionByIdAsync: async () => collection,
+					createVariableCollection: () => collection,
+					createVariable: () => variable(),
+					getLocalVariablesAsync: async () => [],
+					getLocalVariableCollectionsAsync: async () => [],
+				},
+			};
+		}
+
+		it("batch update, batch create and setup pass the object to setValueForMode exactly as the string form", async () => {
+			for (const tool of [
+				"figma_batch_update_variables",
+				"figma_batch_create_variables",
+				"figma_setup_design_tokens",
+			]) {
+				const run = async (value: unknown) => {
+					const script = await capture(tool, value);
+					const calls: Array<{ modeId: string; value: unknown }> = [];
+					const fn = new Function("figma", `return (async () => {\n${script}\n})();`);
+					await fn(fakeFigma(calls));
+					return calls;
+				};
+				const fromObject = await run(ALIAS);
+				const fromString = await run(STR);
+				expect(fromObject).toHaveLength(1);
+				expect(fromObject[0].value).toEqual({ type: "VARIABLE_ALIAS", id: "VariableID:2:2" });
+				expect(fromObject).toEqual(fromString);
+			}
+		});
+
+		it("figma_update_variable and figma_create_variable forward the object unchanged", async () => {
+			await server._getTool("figma_update_variable").handler(inputs.figma_update_variable(ALIAS));
+			expect(mockConnector.updateVariable).toHaveBeenCalledWith("VariableID:1:1", "1:0", ALIAS);
+
+			await server._getTool("figma_create_variable").handler(inputs.figma_create_variable(ALIAS));
+			expect(mockConnector.createVariable).toHaveBeenCalledWith(
+				"n",
+				"VariableCollectionId:1:0",
+				"COLOR",
+				expect.objectContaining({ valuesByMode: { "1:0": ALIAS } }),
+			);
+		});
+
+		it("plain values are unchanged", async () => {
+			const run = async (value: unknown) => {
+				const script = await capture("figma_batch_update_variables", value);
+				const calls: Array<{ modeId: string; value: unknown }> = [];
+				const fn = new Function("figma", `return (async () => {\n${script}\n})();`);
+				await fn(fakeFigma(calls));
+				return calls[0].value;
+			};
+			expect(await run("#336699")).toEqual({ r: 0x33 / 255, g: 0x66 / 255, b: 0x99 / 255, a: 1 });
+			// fake variable is COLOR; a number is not a string, so it passes through
+			expect(await run(42)).toBe(42);
+		});
+	});
+
 	describe("onVariableWrite cache invalidation callback", () => {
 		it("invokes onVariableWrite on successful variable writes and skips it on failure", async () => {
 			const onVariableWrite = jest.fn();
