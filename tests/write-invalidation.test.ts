@@ -4,6 +4,7 @@ import { attachWriteInvalidation, isWriteInvalidationWrapped } from "../src/core
 import { recordCommandTarget } from "../src/core/call-context";
 import { VariablesCache, cacheGeneration, setCacheIfCurrent } from "../src/core/variables-cache";
 import { DesignSystemManifestCache, createEmptyManifest } from "../src/core/design-system-manifest";
+import { logger } from "../src/core/logger";
 
 jest.mock("../src/core/logger", () => {
 	const quiet = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -128,7 +129,6 @@ describe("attachWriteInvalidation", () => {
 		const startedManifest = s.manifestCache.generation("A");
 		during = () => {
 			// A store made during the call, before it settles.
-			s.variablesCache.set("during", { data: "x", timestamp: Date.now() });
 			s.variablesCache.set("vars:A", { data: "during", timestamp: Date.now() });
 		};
 		const p = s.call("figma_delete_node", {}, {}) as Promise<unknown>;
@@ -169,11 +169,33 @@ describe("attachWriteInvalidation", () => {
 		expect(s.gens("A")).toEqual(gA);
 	});
 
-	it("an error while clearing doesn't change the result", async () => {
+	it("an error while clearing doesn't change the result, and the other cache is still cleared", async () => {
 		const result = { content: [] };
-		const s = setup({ figma_delete_node: async () => { recordCommandTarget("A"); return result; } });
-		jest.spyOn(s.manifestCache, "invalidate").mockImplementation(() => { throw new Error("boom"); });
-		await expect(s.call("figma_delete_node", {}, {})).resolves.toBe(result);
+		for (const failing of ["variables", "manifest"] as const) {
+			(logger.warn as jest.Mock).mockClear();
+			const s = setup({ figma_delete_node: async () => { recordCommandTarget("A"); return result; } });
+			const gA = s.gens("A");
+			const spy =
+				failing === "variables"
+					? jest.spyOn(s.variablesCache, "invalidateFile")
+					: jest.spyOn(s.manifestCache, "invalidate");
+			spy.mockImplementation(() => { throw new Error("boom"); });
+			await expect(s.call("figma_delete_node", {}, {})).resolves.toBe(result);
+			spy.mockRestore();
+			if (failing === "variables") {
+				expect(s.manifestCache.get("A")).toBeNull();
+				expect(s.manifestCache.generation("A")).not.toBe(gA[1]);
+			} else {
+				expect(s.variablesCache.has("A")).toBe(false);
+				expect(s.variablesCache.has("vars:A")).toBe(false);
+				expect(s.variablesCache.generation("A")).not.toBe(gA[0]);
+			}
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.objectContaining({ fileKey: "A", tool: "figma_delete_node" }),
+				expect.any(String),
+			);
+			expect(s.present("B")).toEqual([true, true, true]);
+		}
 	});
 
 	it("arguments reach the handler unchanged", async () => {

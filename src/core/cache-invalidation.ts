@@ -1,6 +1,9 @@
 /**
- * Wires the bridge's file events to the server's caches. Lives outside
- * local.ts so tests can drive it with a plain EventEmitter.
+ * Cache invalidation for the server's caches, outside local.ts so tests can
+ * drive it without a server: wires the bridge's file events (document
+ * changes, disconnects) to the caches, and wraps write tools
+ * (`attachWriteInvalidation`) so each clears its own files' caches once the
+ * call settles.
  */
 import type { VariablesCache } from "./variables-cache.js";
 import type { DesignSystemManifestCache } from "./design-system-manifest.js";
@@ -98,11 +101,16 @@ export function attachWriteInvalidation(
 			} finally {
 				if (clears) {
 					for (const fileKey of [...record.files]) {
+						// Separate tries: a failing clear must not leave the other cache warm.
 						try {
 							caches.variablesCache.invalidateFile(fileKey);
+						} catch (err) {
+							logger.warn({ err, tool: name, fileKey }, "Clearing the variables cache after a write failed");
+						}
+						try {
 							caches.manifestCache.invalidate(fileKey);
 						} catch (err) {
-							logger.warn({ err, tool: name }, "Clearing caches after a write failed");
+							logger.warn({ err, tool: name, fileKey }, "Clearing the manifest cache after a write failed");
 						}
 					}
 				}

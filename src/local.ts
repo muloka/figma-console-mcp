@@ -281,9 +281,9 @@ class LocalFigmaConsoleMCP {
 	// Every invalidation also ends in-flight read sharing, for the files it
 	// invalidates: a read that starts after the invalidation must not join a
 	// read that started before it, or it would store pre-change data under the
-	// new generation. A write's clear() ends every file's shared reads. Document
-	// changes and disconnects invalidate per file, through attachCacheInvalidation
-	// (src/core/cache-invalidation.ts), and end only that file's shared reads.
+	// new generation. Writes, document changes and disconnects invalidate per
+	// file (a variable write outside a tool call, every file), through
+	// src/core/cache-invalidation.ts, and end only those files' shared reads.
 	private variablesCache = new VariablesCache((fileKey) => this.wsServer?.forgetSharedReads(fileKey));
 	// Design-system manifests, one per file; its invalidations end shared reads the same way.
 	private manifestCache = new DesignSystemManifestCache((fileKey) => this.wsServer?.forgetSharedReads(fileKey));
@@ -295,12 +295,17 @@ class LocalFigmaConsoleMCP {
 	 */
 	private invalidateVariablesCache(): void {
 		// Inside a tool call, clears only the files that call reached; outside
-		// one, every file. Also drops the design-system manifests: a variable write that
-		// touches no node fires no documentChange, so nothing else would, and the
-		// summary / token-value tools would serve pre-write tokens (#14).
-		const hadVariables = this.variablesCache.size > 0;
-		invalidateAfterVariableWrite(this.variablesCache, this.manifestCache, currentCallFiles());
-		if (hadVariables) logger.info('Variables cache invalidated after write operation');
+		// one, every file. Also drops the design-system manifests: a variable
+		// write that touches no node fires no documentChange, so nothing else
+		// would, and the summary / token-value tools would serve pre-write
+		// tokens (#14).
+		const files = currentCallFiles();
+		invalidateAfterVariableWrite(this.variablesCache, this.manifestCache, files);
+		if (!files) {
+			logger.info('Caches invalidated after write operation: all files');
+		} else if (files.size > 0) {
+			logger.info({ files: [...files] }, 'Caches invalidated after write operation');
+		}
 	}
 
 	constructor() {
