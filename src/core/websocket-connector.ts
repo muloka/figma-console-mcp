@@ -233,7 +233,13 @@ export class WebSocketConnector implements IFigmaConnector {
   }
 
   async getLocalComponents(): Promise<any> {
-    return this.wsServer.sendCommand('GET_LOCAL_COMPONENTS', {}, 300000);
+    // Concurrent scans of one file share a single GET_LOCAL_COMPONENTS: the
+    // plugin walks every page for each one. Keyed on the file the scan goes to
+    // (the active file, or the bound one), computed in the same tick as the
+    // send. With no active file it is sent unshared and sendCommand refuses it.
+    const send = () => this.wsServer.sendCommand('GET_LOCAL_COMPONENTS', {}, 300000);
+    const shareKey = this.wsServer.getActiveFileKey();
+    return shareKey ? this.wsServer.shareRead(`GET_LOCAL_COMPONENTS:${shareKey}`, send) : send();
   }
 
   async setNodeDescription(nodeId: string, description: string, descriptionMarkdown?: string): Promise<any> {

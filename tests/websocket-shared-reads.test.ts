@@ -228,3 +228,104 @@ describe("shared variable reads", () => {
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe("shared component scans and per-file forgetting", () => {
+	it("concurrent getLocalComponents for one file send one GET_LOCAL_COMPONENTS and all get its reply", async () => {
+		const { connector, sendCommand, sends, activeFile } = setup();
+		activeFile.mockReturnValue("A");
+
+		const scans = [
+			connector.getLocalComponents(),
+			connector.getLocalComponents(),
+			connector.getLocalComponents(),
+		];
+		expect(sendCommand).toHaveBeenCalledTimes(1);
+		expect(sendCommand).toHaveBeenCalledWith("GET_LOCAL_COMPONENTS", {}, 300000);
+
+		const reply = { success: true, data: { components: [] } };
+		sends[0].reply.resolve(reply);
+		for (const result of await Promise.all(scans)) expect(result).toBe(reply);
+	});
+
+	it("bound connectors for two files send two scans", async () => {
+		const { server, sendCommand, sends } = setup();
+		const a = new WebSocketConnector(server, "A").getLocalComponents();
+		const b = new WebSocketConnector(server, "B").getLocalComponents();
+		expect(sendCommand).toHaveBeenCalledTimes(2);
+		expect(sends.map((s) => s.targetFileKey)).toEqual(["A", "B"]);
+		sends[0].reply.resolve({ tag: "A" });
+		sends[1].reply.resolve({ tag: "B" });
+		expect(await a).toEqual({ tag: "A" });
+		expect(await b).toEqual({ tag: "B" });
+	});
+
+	it("a failed shared scan rejects every caller and the next scan sends again", async () => {
+		const { connector, sendCommand, sends, activeFile } = setup();
+		activeFile.mockReturnValue("A");
+
+		const first = connector.getLocalComponents();
+		const second = connector.getLocalComponents();
+		expect(sendCommand).toHaveBeenCalledTimes(1);
+		sends[0].reply.reject(new Error("timed out"));
+		await expect(first).rejects.toThrow("timed out");
+		await expect(second).rejects.toThrow("timed out");
+
+		const third = connector.getLocalComponents();
+		expect(sendCommand).toHaveBeenCalledTimes(2);
+		sends[1].reply.resolve({ ok: true });
+		expect(await third).toEqual({ ok: true });
+	});
+
+	it("forgetSharedReads(\"A\") ends only A's shared reads", async () => {
+		const { server, sendCommand, sends } = setup();
+		const a = new WebSocketConnector(server, "A");
+		const b = new WebSocketConnector(server, "B");
+
+		const scanA = a.getLocalComponents();
+		const scanB = b.getLocalComponents();
+		const varsA = a.readVariables("A");
+		expect(sendCommand).toHaveBeenCalledTimes(3);
+
+		server.forgetSharedReads("A");
+		const scanA2 = a.getLocalComponents();
+		const varsA2 = a.readVariables("A");
+		expect(sendCommand).toHaveBeenCalledTimes(5);
+		const scanB2 = b.getLocalComponents();
+		expect(sendCommand).toHaveBeenCalledTimes(5);
+
+		sends[0].reply.resolve({});
+		sends[1].reply.resolve({ tag: "B" });
+		sends[2].reply.resolve({ success: true, data: snapshot("A") });
+		sends[3].reply.resolve({});
+		sends[4].reply.resolve({ success: true, data: snapshot("A") });
+		await Promise.all([scanA, scanB, varsA, scanA2, varsA2]);
+		expect(await scanB2).toEqual({ tag: "B" });
+	});
+
+	it("forgetSharedReads matches the whole file key", async () => {
+		const { server, connector, sendCommand, sends } = setup();
+
+		const first = connector.readVariables("AB");
+		server.forgetSharedReads("A");
+		server.forgetSharedReads("B");
+		const second = connector.readVariables("AB");
+		expect(sendCommand).toHaveBeenCalledTimes(1);
+
+		sends[0].reply.resolve({ success: true, data: snapshot("AB") });
+		await Promise.all([first, second]);
+	});
+
+	it("forgetSharedReads() with no key ends every shared read", async () => {
+		const { server, connector, sendCommand, sends } = setup();
+
+		const a = connector.readVariables("A");
+		const b = connector.readVariables("B");
+		server.forgetSharedReads();
+		const a2 = connector.readVariables("A");
+		const b2 = connector.readVariables("B");
+		expect(sendCommand).toHaveBeenCalledTimes(4);
+
+		for (const s of sends) s.reply.resolve({ success: true, data: snapshot("A") });
+		await Promise.all([a, b, a2, b2]);
+	});
+});

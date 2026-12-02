@@ -1007,9 +1007,20 @@ export class FigmaWebSocketServer extends EventEmitter {
    * flight still settle for the callers that joined them. Called whenever the
    * variables cache is invalidated, so a read that starts after a write or an
    * edit never receives what a read from before it returns.
+   *
+   * With a `fileKey`, only that file's reads end: keys are `<COMMAND>:<fileKey>`
+   * and the whole file key must match, so "A" never ends a read of "AB". A key
+   * without a colon never matches.
    */
-  forgetSharedReads(): void {
-    this.sharedReads.clear();
+  forgetSharedReads(fileKey?: string): void {
+    if (fileKey === undefined) {
+      this.sharedReads.clear();
+      return;
+    }
+    for (const key of [...this.sharedReads.keys()]) {
+      const sep = key.indexOf(':');
+      if (sep !== -1 && key.slice(sep + 1) === fileKey) this.sharedReads.delete(key);
+    }
   }
 
   /**
