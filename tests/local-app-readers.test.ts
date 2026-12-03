@@ -12,9 +12,17 @@ describe("local.ts MCP Apps readers", () => {
 			{ cwd: REPO_ROOT, env: childEnv(), encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] },
 		);
 		const counts = { variables: 2, collections: 1 };
-		expect(JSON.parse(out.trim().split("\n").pop() as string)).toEqual({
+		const result = JSON.parse(out.trim().split("\n").pop() as string);
+		expect({ tokens: result.tokens, audit: result.audit }).toEqual({
 			tokens: { bridge: counts, rest: counts },
 			audit: { bridge: counts, rest: counts },
 		});
+		// Same counts from either path prove nothing alone: a reader that swallows
+		// a bridge failure falls back to REST. So check which fake served.
+		for (const app of ["tokens", "audit"]) {
+			expect(result.calls[app].bridge.bridgeReads).toBeGreaterThanOrEqual(1);
+			expect(result.calls[app].bridge.restReads).toBe(0);
+			expect(result.calls[app].rest.restReads).toBeGreaterThanOrEqual(1);
+		}
 	});
 });

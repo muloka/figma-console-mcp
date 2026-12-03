@@ -42,11 +42,16 @@ const restLocal = {
 	},
 };
 
+// Reads each fake served since the last reset: a reader that swallows a bridge
+// failure falls through to REST, so the counts alone can't tell the paths apart.
+const reads = { bridge: 0, rest: 0 };
+
 const workingConnector = {
-	readVariables: async () => ({ success: true, variables: bridgeVariables, variableCollections: bridgeCollections }),
+	readVariables: async () => (reads.bridge++, { success: true, variables: bridgeVariables, variableCollections: bridgeCollections }),
 };
 const throwingConnector = {
 	readVariables: async () => {
+		reads.bridge++;
 		throw new Error("fake bridge: not connected");
 	},
 };
@@ -56,7 +61,7 @@ const fakeApi = {
 	getComponents: async () => ({ meta: { components: [] } }),
 	getComponentSets: async () => ({ meta: { component_sets: [] } }),
 	getStyles: async () => ({ meta: { styles: [] } }),
-	getAllVariables: async () => ({ local: restLocal, localError: undefined }),
+	getAllVariables: async () => (reads.rest++, { local: restLocal, localError: undefined }),
 };
 
 function textOf(reply: unknown): string {
@@ -100,9 +105,18 @@ async function main(): Promise<void> {
 		return { variables: scored.meta.variableCount, collections: scored.meta.collectionCount };
 	};
 
+	const calls: Record<string, Record<string, { bridgeReads: number; restReads: number }>> = { tokens: {}, audit: {} };
+	const counted = async (group: "tokens" | "audit", path: "bridge" | "rest", fn: (c: unknown) => Promise<Counts>) => {
+		reads.bridge = 0;
+		reads.rest = 0;
+		const counts = await fn(path === "bridge" ? workingConnector : throwingConnector);
+		calls[group][path] = { bridgeReads: reads.bridge, restReads: reads.rest };
+		return counts;
+	};
 	const result = {
-		tokens: { bridge: await tokens(workingConnector), rest: await tokens(throwingConnector) },
-		audit: { bridge: await audit(workingConnector), rest: await audit(throwingConnector) },
+		tokens: { bridge: await counted("tokens", "bridge", tokens), rest: await counted("tokens", "rest", tokens) },
+		audit: { bridge: await counted("audit", "bridge", audit), rest: await counted("audit", "rest", audit) },
+		calls,
 	};
 	process.stdout.write(JSON.stringify(result) + "\n", () => process.exit(0));
 }
