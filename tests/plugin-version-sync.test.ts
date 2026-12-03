@@ -55,7 +55,6 @@ const codeJs = fs.readFileSync(
 	"utf8",
 );
 
-/** Numeric semver comparison: negative when a < b, 0 when equal, positive when a > b. */
 describe("#62 plugin version drift", () => {
 	it("figma-desktop-bridge/code.js has a parseable PLUGIN_VERSION", () => {
 		expect(parseBundledPluginVersion(codeJs)).toMatch(/^\d+\.\d+\.\d+$/);

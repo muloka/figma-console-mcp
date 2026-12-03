@@ -622,7 +622,7 @@ export function discoverActiveInstances(preferredPort: number = DEFAULT_WS_PORT)
  *   1. Dead PID — process no longer exists → delete file
  *   2. Zombie process — alive but stale (no heartbeat or expired heartbeat)
  *      → send SIGTERM to free the port, then delete file
- *   3. Corrupt file — invalid JSON → delete file
+ *   3. Corrupt file — unparseable JSON → log it and keep the file
  */
 export function cleanupStalePortFiles(): number {
   let cleaned = 0;
@@ -693,8 +693,9 @@ export function cleanupStalePortFiles(): number {
           // deleting it strands a healthy server: it becomes a port-holder
           // with no port file, which the orphan reaper terminates on sight.
           // Writes are atomic now (writePortFileAtomic), so this should be
-          // unreachable in practice; leaving the file alone means the worst
-          // case is a stale file that the dead-PID branch reclaims later.
+          // unreachable in practice. An unparseable file is never reclaimed by
+          // the dead-PID branch (that needs a parseable pid), so it stays until
+          // the OS cleans its temp folder. It holds no port, so that is harmless.
           logger.debug({ filePath }, 'Unreadable port file — leaving in place');
         }
       }
@@ -711,7 +712,7 @@ export function cleanupStalePortFiles(): number {
  *
  * Same detection layers and kill-safety gates as the sync version (dead PID →
  * delete file; live-but-stale → kill-eligibility margin + failed liveness
- * probe before terminating; corrupt → delete file), but the probe and the
+ * probe before terminating; corrupt → log and keep the file), but the probe and the
  * SIGTERM→SIGKILL grace waits are non-blocking so a slow pass never stalls
  * the stdio MCP transport.
  */
@@ -782,8 +783,9 @@ export async function cleanupStalePortFilesAsync(): Promise<number> {
           // deleting it strands a healthy server: it becomes a port-holder
           // with no port file, which the orphan reaper terminates on sight.
           // Writes are atomic now (writePortFileAtomic), so this should be
-          // unreachable in practice; leaving the file alone means the worst
-          // case is a stale file that the dead-PID branch reclaims later.
+          // unreachable in practice. An unparseable file is never reclaimed by
+          // the dead-PID branch (that needs a parseable pid), so it stays until
+          // the OS cleans its temp folder. It holds no port, so that is harmless.
           logger.debug({ filePath }, 'Unreadable port file — leaving in place');
         }
       }
