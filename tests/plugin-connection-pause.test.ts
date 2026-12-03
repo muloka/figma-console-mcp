@@ -208,7 +208,11 @@ describe("Pause holds until Resume", () => {
 		expect(c.window.__wsGetActiveConnections()).toEqual([]);
 		expect(c.handshake).not.toHaveBeenCalled();
 		for (const s of [fromDiscovery, fromReconnect, fromScan]) {
-			expect(s.closes[s.closes.length - 1]).toEqual([1000, "Manual disconnect"]);
+			// Once by Pause itself, once more by the open handler's guard.
+			expect(s.closes).toEqual([
+				[1000, "Manual disconnect"],
+				[1000, "Manual disconnect"],
+			]);
 			expect(s.sent).toEqual([]);
 		}
 	});

@@ -387,9 +387,14 @@ describe("focus after the update strip's × and Copy", () => {
 		expect(doc.activeElement.id).toBe("other");
 	});
 
-	it("Copy gives focus back to the Copy button", () => {
+	function runCopy(focusVisible: boolean | "throws") {
 		const doc: Record<string, any> = { activeElement: null };
 		const copyBtn = fakeEl(doc, "log-copy-btn");
+		copyBtn.matches = (sel: string) => {
+			if (sel !== ":focus-visible") throw new Error("unexpected selector " + sel);
+			if (focusVisible === "throws") throw new SyntaxError("unsupported selector");
+			return focusVisible;
+		};
 		doc.activeElement = copyBtn;
 		doc.getElementById = (id: string) => (id === "log-copy-btn" ? copyBtn : null);
 		doc.createElement = () => {
@@ -413,6 +418,18 @@ describe("focus after the update strip's × and Copy", () => {
 			"\nreturn copyLogToClipboard;";
 		new Function("document", "logWithHistory", code)(doc, (m: string) => logged.push(m))();
 		expect(logged[0]).toMatch(/^Copied to clipboard/);
-		expect(doc.activeElement.id).toBe("log-copy-btn");
+		return doc.activeElement.id as string;
+	}
+
+	it("Copy pressed from the keyboard keeps focus on the Copy button", () => {
+		expect(runCopy(true)).toBe("log-copy-btn");
+	});
+
+	it("Copy clicked with the mouse doesn't refocus it, so no focus ring shows", () => {
+		expect(runCopy(false)).toBe("body");
+	});
+
+	it("without :focus-visible support, Copy keeps its focus", () => {
+		expect(runCopy("throws")).toBe("log-copy-btn");
 	});
 });

@@ -1366,8 +1366,9 @@
       // After connecting, disconnect-triggered retries have their own limit.
       var initialScanAttempts = 0;
       var MAX_INITIAL_SCANS = 3;
-      // Set true only when the user clicks Pause. Suppresses the health
-      // discovery loop so a deliberate pause is not undone automatically.
+      // Set true only when the user clicks Pause. While it is set nothing
+      // connects: the scan, its retries, the health discovery loop and all
+      // three dialers check it, so a deliberate pause is not undone.
       var userPaused = false;
       // The scan's pending retry, so Pause can cancel it.
       var scanRetryTimer = null;
@@ -2069,6 +2070,14 @@
         + 'Plugin: ' + pluginLine + '\n'
         + '------------------------------------------------\n'
         + lines.join('\n') + '\n';
+      // Selecting the textarea below takes focus. Give it back to Copy only
+      // when Copy had keyboard focus: after a mouse click, refocusing it
+      // would show a focus ring.
+      var copyBtn = document.getElementById('log-copy-btn');
+      var hadKeyFocus = false;
+      if (copyBtn && document.activeElement === copyBtn) {
+        try { hadKeyFocus = copyBtn.matches(':focus-visible'); } catch (e) { hadKeyFocus = true; }
+      }
       var ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -2078,9 +2087,7 @@
       var ok = false;
       try { ok = document.execCommand('copy'); } catch (e) {}
       document.body.removeChild(ta);
-      // Selecting the textarea took focus; give it back to Copy.
-      var copyBtn = document.getElementById('log-copy-btn');
-      if (copyBtn) copyBtn.focus();
+      if (hadKeyFocus) copyBtn.focus();
       if (ok) {
         logWithHistory('Copied to clipboard (' + logHistory.length + ' entries)', 'success');
       } else {
