@@ -11,6 +11,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MCP_NAME, withIdentity } from "./identity.js";
+import { pluginUpdateHint } from "./plugin-name.js";
 
 export interface DiagnoseToolOptions {
 	/** Server build version (e.g. from package.json) */
@@ -25,6 +26,8 @@ export interface DiagnoseToolOptions {
 	getBundledForkPluginRevision?: () => number;
 	/** Always "local": Local Mode is the only mode this fork ships. */
 	mode: "local";
+	/** Path of the manifest.json to import, or null when none is known. */
+	getPluginPath?: () => string | null;
 	/** Snapshot of plugin connection state (or null if no WS server) */
 	getPluginState?: () => {
 		connected: boolean;
@@ -79,7 +82,7 @@ function buildReport(opts: DiagnoseToolOptions): string {
 			const importedRevision = sameVersion ? `, revision ${plugin.forkPluginRevision ?? 0}` : "";
 			const bundledRevision = sameVersion ? `, revision ${opts.getBundledForkPluginRevision?.() ?? 0}` : "";
 			lines.push(
-				`- ⚠️ **Plugin update available**: the imported plugin${plugin.pluginVersion ? ` (v${plugin.pluginVersion}${importedRevision})` : " (version unknown — very old)"} is older than the plugin files this server ships (v${bundledVersion}${bundledRevision}). Figma caches plugin files, so re-import it: Figma Desktop → Plugins → Development → Import plugin from manifest → select manifest.json. Until then, recently added or fixed plugin features may silently misbehave.`,
+				`- ⚠️ **Plugin update available**: the imported plugin${plugin.pluginVersion ? ` (v${plugin.pluginVersion}${importedRevision})` : " (version unknown — very old)"} is older than the plugin files this server ships (v${bundledVersion}${bundledRevision}). Figma caches plugin files, so re-import it. ${pluginUpdateHint(plugin.forkPluginRevision, opts.getPluginPath?.() ?? null)} Until then, recently added or fixed plugin features may silently misbehave.`,
 			);
 		}
 	} else {

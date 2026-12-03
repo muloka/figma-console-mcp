@@ -16,7 +16,7 @@ var PLUGIN_VERSION = '1.35.0'; // Last release in which plugin files changed.
 // so the server compares this too (only when the versions are equal) to spot
 // a stale imported plugin. Bump it on every fork change to figma-desktop-bridge/;
 // tests/plugin-revision-guard.test.ts fails until you do.
-var FORK_PLUGIN_REVISION = 1;
+var FORK_PLUGIN_REVISION = 2;
 
 console.log('🌉 [Desktop Bridge] Plugin loaded (v' + PLUGIN_VERSION + ')');
 

@@ -22,8 +22,7 @@ import { guardLocalHttpRequest } from "./core/http-request-guard.js";
 import { z } from "zod";
 import { fileURLToPath } from "url";
 import { dirname, resolve, join } from "path";
-import { realpathSync, existsSync, readFileSync, mkdirSync, copyFileSync, writeFileSync } from "fs";
-import { homedir } from "os";
+import { realpathSync, existsSync, readFileSync } from "fs";
 import { getConfig } from "./core/config.js";
 import { createChildLogger } from "./core/logger.js";
 import { attachCacheInvalidation, attachWriteInvalidation } from "./core/cache-invalidation.js";
@@ -44,6 +43,8 @@ import { registerDesignSystemTools } from "./core/design-system-tools.js";
 import { registerLibraryTools, registerLibraryVariableTools } from "./core/library-tools.js";
 import { registerAccessibilityTools } from "./core/accessibility-tools.js";
 import { registerDiagnoseTool } from "./core/diagnose-tool.js";
+import { PLUGIN_NAME, pluginUpdateHint } from "./core/plugin-name.js";
+import { pluginImportDir, setupStablePluginDir } from "./core/plugin-import-dir.js";
 import { registerWriteTools } from "./core/write-tools.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
 import { MAX_TOOL_RESPONSE_BYTES, withToolIdentity } from "./core/identity.js";
@@ -133,43 +134,6 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 /**
- * Copy plugin files to a stable directory (~/.figma-console-mcp/plugin/).
- * This gives users a permanent, predictable path to import from instead of
- * the volatile npx cache path that changes between updates.
- *
- * Returns the stable manifest path, or null if copy failed.
- */
-function setupStablePluginDir(sourcePluginDir: string): string | null {
-	try {
-		const stableDir = join(homedir(), ".figma-console-mcp", "plugin");
-		mkdirSync(stableDir, { recursive: true });
-
-		const filesToCopy = ["manifest.json", "code.js", "ui.html"];
-		for (const file of filesToCopy) {
-			const src = join(sourcePluginDir, file);
-			const dest = join(stableDir, file);
-			if (existsSync(src)) {
-				copyFileSync(src, dest);
-			}
-		}
-
-		// Write a version marker so we can detect stale copies
-		try {
-			const pkg = JSON.parse(readFileSync(join(sourcePluginDir, "..", "package.json"), "utf-8"));
-			writeFileSync(join(stableDir, ".version"), pkg.version, "utf-8");
-		} catch {
-			// Non-critical — version marker is for diagnostics only
-		}
-
-		logger.info({ stableDir }, "Plugin files copied to stable directory");
-		return join(stableDir, "manifest.json");
-	} catch (error) {
-		logger.warn({ error }, "Could not set up stable plugin directory (non-critical)");
-		return null;
-	}
-}
-
-/**
  * Server version reported in the MCP handshake's serverInfo.version — read from
  * package.json (not hardcoded) so a client's status check can detect
  * which sidecar build it's talking to via peer_info(). Falls back to "0.0.0"
@@ -192,7 +156,8 @@ This MCP server enables AI-assisted design creation in Figma. Follow these manda
 ### SETUP (read first if any tool reports no Figma connection)
 Call figma_get_status and read its \`pluginPath\` field — never guess or hardcode that path.
 Then tell the user to run \`npx @muloka/figma-console-mcp --print-path\` and import the printed
-manifest.json in Figma: Plugins → Development → Import plugin from manifest. On macOS that
+manifest.json in Figma: Plugins → Development → Import plugin from manifest. Then run it:
+Plugins → Development → ${PLUGIN_NAME}. On macOS that
 folder is hidden, so the file dialog will not show it: tell them to press Cmd+Shift+G in the
 dialog and paste the path. (On Windows the folder is visible; navigate to it normally.)
 
@@ -504,7 +469,7 @@ class LocalFigmaConsoleMCP {
 
 	/**
 	 * Resolve the path to the Desktop Bridge plugin manifest.
-	 * Prefers the stable directory (~/.figma-console-mcp/plugin/) over the npx cache path.
+	 * Prefers the plugin's own import directory (see pluginImportDir) over the npx cache path.
 	 */
 	private getPluginPath(): string | null {
 		// Prefer stable path — consistent across npx updates
@@ -1433,6 +1398,9 @@ class LocalFigmaConsoleMCP {
 													pluginVersion: wsFileInfo.pluginVersion ?? undefined,
 													forkPluginRevision: wsFileInfo.forkPluginRevision ?? null,
 													pluginUpdateAvailable: wsFileInfo.pluginUpdateAvailable || undefined,
+													pluginUpdateHint: wsFileInfo.pluginUpdateAvailable
+														? pluginUpdateHint(wsFileInfo.forkPluginRevision, this.getPluginPath())
+														: undefined,
 												} : undefined,
 												connectedFiles: (() => {
 													const files = this.wsServer?.getConnectedFiles();
@@ -1447,6 +1415,9 @@ class LocalFigmaConsoleMCP {
 														pluginVersion: f.pluginVersion ?? undefined,
 														forkPluginRevision: f.forkPluginRevision ?? null,
 														pluginUpdateAvailable: f.pluginUpdateAvailable || undefined,
+														pluginUpdateHint: f.pluginUpdateAvailable
+															? pluginUpdateHint(f.forkPluginRevision, this.getPluginPath())
+															: undefined,
 													}));
 												})(),
 												currentSelection: (() => {
@@ -2972,6 +2943,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			},
 			getBundledPluginVersion,
 			getBundledForkPluginRevision,
+			getPluginPath: () => this.getPluginPath(),
 			getPluginState: () => {
 				if (!this.wsServer) return null;
 				const fileInfo = this.wsServer.getConnectedFileInfo();
@@ -3518,7 +3490,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				`Starting Figma Console MCP v${SERVER_VERSION} (Local Mode)`,
 			);
 
-			// Copy plugin files to stable directory (~/.figma-console-mcp/plugin/)
+			// Copy plugin files to the plugin's own import directory
 			// so users have a permanent import path that survives npx cache changes.
 			try {
 				const thisFile = fileURLToPath(import.meta.url);
@@ -3865,7 +3837,7 @@ if (currentFile === entryFile) {
 
 			// Last resort: print the stable dir path even if it doesn't exist yet
 			// (the server will create it on first startup)
-			const stableDir = join(homedir(), ".figma-console-mcp", "plugin", "manifest.json");
+			const stableDir = join(pluginImportDir(), "manifest.json");
 			console.log(stableDir);
 			console.error("\nNote: This path will be populated when the MCP server starts.");
 			process.exit(0);
