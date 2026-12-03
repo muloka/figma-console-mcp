@@ -173,4 +173,4 @@ Planned MCP Apps:
 
 - [MCP Apps Protocol Extension](https://github.com/anthropics/anthropic-cookbook/tree/main/misc/model_context_protocol/ext-apps) — Official specification
 - [`@modelcontextprotocol/ext-apps` on npm](https://www.npmjs.com/package/@modelcontextprotocol/ext-apps) — Client and server SDK
-- [Architecture](/architecture) — How Figma Console MCP works under the hood
+- [Architecture](architecture.md) — How Figma Console MCP works under the hood

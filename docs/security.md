@@ -1,181 +1,112 @@
----
-title: Security & Privacy
-description: Security architecture, data handling, and compliance information
----
+# Security and privacy
 
-Figma Console MCP is designed with security as a priority. The project is **fully open source** (MIT licensed), allowing complete code auditing by security teams.
+How figma-console-mcp handles your Figma data and your token, what it connects to, and what it can change. To report a vulnerability, see the [security policy](../SECURITY.md).
 
-## Architecture Security
+figma-console-mcp (`@muloka/figma-console-mcp`) is a personal fork of [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp), maintained by the GitHub account [muloka](https://github.com/muloka). It runs only on your machine. There is no hosted service, no account to sign up for, and no company in the data path. The source is MIT licensed, so you can read all of it.
 
-### Deployment Mode
+## How your data moves
 
-<CardGroup cols={2}>
-  <Card title="Local Mode" icon="laptop">
-    **Recommended for security-sensitive environments**
-    - Runs entirely on localhost via stdio
-    - Zero external network calls
-    - All communication stays local
-  </Card>
-</CardGroup>
+```
+AI app ⇄ MCP server ⇄ WebSocket, localhost:9223–9232 ⇄ Toko Relay plugin ⇄ your file in Figma Desktop
+              ⇅
+        api.figma.com, with your token
+```
 
-### Data Handling
+1. **Your AI app starts the MCP server** on your machine and talks to it over stdio. With `MCP_HTTP_PORT` set, the server also serves MCP over HTTP on `127.0.0.1` (see [The MCP server](#the-mcp-server)).
+2. **The server talks to the plugin** over a WebSocket on `localhost`, ports 9223–9232. The plugin runs inside Figma Desktop and carries out each command with Figma's Plugin API.
+3. **The server calls Figma's REST API** at `api.figma.com` with your own personal access token, for file data, version history, comments and rendered images.
+4. **Results go to your AI app.** Everything a tool returns, such as variables, layer names, text, comments and screenshots, goes to your AI app. The app may send it to its model provider, under your agreement with that provider. figma-console-mcp has no say in that step.
 
-| Aspect | Details |
-|--------|---------|
-| **Data Storage** | None. No design data is persisted or cached to disk. |
-| **Telemetry** | None. No analytics, tracking, or usage data collection. |
-| **Logging** | Local only. Logs stay on your machine. |
-| **Credentials** | Stored in your local MCP config, never transmitted to third parties. |
+## Network connections
 
-## Authentication
+The server and the plugin make these connections, and no others:
 
-Figma Console MCP uses **Figma's native authentication**:
+| From | To | Why |
+|---|---|---|
+| Server | `https://api.figma.com` | REST calls with your token |
+| Server | The image address that Figma's API returns | Downloading a rendered image when `figma_take_screenshot` uses the REST API |
+| Server | `localhost`, ports 9223–9232 | Its own WebSocket server, and `/health` checks of other figma-console-mcp servers |
+| Plugin | `localhost`, ports 9223–9232 | Finding servers (`GET /health`) and connecting to them over WebSocket |
 
-<AccordionGroup>
-  <Accordion title="Personal Access Tokens (PATs)" icon="key">
-    - Generated in Figma account settings
-    - Stored locally in your MCP client config
-    - Never transmitted except to `api.figma.com`
-    - Scoped permissions based on token configuration
-  </Accordion>
-</AccordionGroup>
+There is no telemetry, analytics, crash reporting or update check. The server's code makes no requests other than the ones above.
 
-## Code Execution (`figma_execute`)
+When you start the server with `npx`, npx downloads the package from the npm registry. That's npx, not figma-console-mcp.
 
-The `figma_execute` tool runs JavaScript in Figma's plugin context:
+## The MCP server
 
-<Warning>
-Code runs in Figma's **plugin sandbox**, not your system. It cannot access your filesystem, network, or other applications.
-</Warning>
+- **stdio.** By default the server serves only the app that started it, over stdio. It shuts down when that app closes stdin, unless it also serves HTTP.
+- **HTTP (`MCP_HTTP_PORT`).** Off by default. When set, the server also serves MCP at `http://localhost:<port>/mcp`:
+  - It binds `127.0.0.1`, so other machines can't reach it.
+  - Every request must name a loopback `Host` with the right port: `localhost:<port>`, `127.0.0.1:<port>` or `[::1]:<port>`.
+  - A request may carry no `Origin` (programs that aren't browsers) or an `http:` or `https:` loopback `Origin`. Anything else gets a 403. This keeps web pages from reaching it through DNS rebinding.
+  - There is no authentication beyond that. Any program on your machine can use it.
+- **Health endpoint.** The WebSocket port also answers `GET /health` with the server's version, how many plugins are connected, and its uptime. It allows any origin, so a web page open in your browser can read that too.
 
-**Sandbox limitations:**
-- No filesystem access
-- No network access outside Figma's plugin APIs
-- Cannot access other browser tabs or system resources
-- Can only modify the currently open Figma file
+## The plugin and its WebSocket
 
-**Mitigations:**
-- Desktop Bridge must be manually started
-- All execution is user-initiated
-- Changes covered by Figma's version history
+- **Localhost only.** The plugin's manifest allows network access to `localhost` only, and the plugin itself connects only to ports 9223–9232.
+- **No authentication.** The WebSocket between the server and the plugin has no password or token. The design trusts programs on your own machine:
+  - The server accepts WebSocket connections with no `Origin` (programs on your machine), the `null` origin of Figma's plugin window, and `https://www.figma.com` or `https://figma.com`. It refuses other web pages.
+  - The plugin connects to any server on ports 9223–9232 that answers `/health` the way figma-console-mcp does, and carries out its commands, including running code. A program on your machine could pose as a server.
+- **Keep it on loopback.** The WebSocket server binds `localhost` by default. `FIGMA_WS_HOST` changes that. Set it to any other address, or publish the ports beyond loopback, and anyone who can reach them can drive Figma through the plugin. Don't forward ports 9223–9232 to other machines.
+- **Per file.** Plugin commands act on the file the plugin is running in. Run the plugin only in files you want your AI app to work in.
 
-## Data Access Scope
+## Your Figma token
 
-<Tabs>
-  <Tab title="Can Access">
-    | Data Type | Access |
-    |-----------|--------|
-    | Variables/Tokens | Read |
-    | Components | Read |
-    | Styles | Read |
-    | File Structure | Read |
-    | Console Logs | Read |
-    | Design Modifications | Write (via Desktop Bridge) |
-  </Tab>
-  <Tab title="Cannot Access">
-    - Your filesystem
-    - Other applications
-    - Browser data
-    - Network resources outside Figma
-    - Other Figma files (only current file)
-  </Tab>
-</Tabs>
+- It lives in your MCP client's config, in `FIGMA_ACCESS_TOKEN`.
+- The server sends it only to `api.figma.com`. The server doesn't write it to disk, and its logs and diagnostics don't include it: `figma_diagnose` says only whether a token is set.
+- Give it only the scopes listed in the [setup guide](setup.md#step-1-get-your-figma-token). With **Comments** write access, tools can post and delete comments as you.
+- The plugin doesn't need the token. It works through the Plugin API in the open file.
 
-## Network Security
+## Running code: `figma_execute`
 
-All network communication is limited to:
-- `api.figma.com` — Figma's official REST API (HTTPS)
-- `localhost:9223–9232` — WebSocket Bridge (Desktop Bridge Plugin communication, port range for multi-instance support)
+`figma_execute` runs JavaScript inside the plugin, in the file where the plugin runs, with the full Plugin API.
 
-### WebSocket Bridge Security
-- **Localhost-only binding** — The WebSocket server binds to `localhost` only, not accessible from external networks
-- **No authentication required** — Since it's localhost-only, the attack surface is limited to local processes
-- **Request/response correlation** — Each command uses a unique correlation ID to prevent response confusion
-- **Per-file isolation** — Multiple connected Figma files maintain independent state (selection, changes, console logs)
+- It can read, change and delete anything in that file: layers, components, variables and styles.
+- It runs in Figma's plugin sandbox, which has no access to your file system. The plugin's manifest allows network access to `localhost` only.
+- It is marked `destructiveHint: true`, so MCP clients that respect tool hints ask before running it.
+- Figma's version history lets you go back to an earlier version of the file.
 
-<Check>
-**No external dependencies at runtime** — No third-party analytics, CDNs, or external API calls beyond Figma.
-</Check>
+A file's content, such as layer names, text and comments, reaches your AI app as data. If a file comes from someone you don't trust, check what your AI app asks to run.
 
-## Vendor Trust & Compliance
+## What it can reach
 
-### Vendor Identity
+| Through | Can | Can't |
+|---|---|---|
+| The plugin | Read and change the file the plugin is running in, and read the libraries that file subscribes to | Change files where the plugin isn't running |
+| The REST API | Read any file your token can read; read, post and delete comments | Anything outside your token's scopes |
 
-Figma Console MCP is built and maintained by **Southleft, LLC**. For security or legal inquiries that require a direct contact (vendor questionnaires, DPAs, procurement reviews), email **info@southleft.com**. For vulnerability reports, prefer the [private security advisory](https://github.com/southleft/figma-console-mcp/security/advisories/new) flow.
+On your machine, it reads and writes only the files listed in the next section.
 
-### Formal Attestations
+## Files on your machine
 
-Southleft does **not currently hold SOC 2, ISO 27001, or equivalent third-party attestations** for Figma Console MCP. The product is intentionally designed so that there is no vendor-side data processing that would require such attestations:
+- **Plugin folder:** `~/.figma-console-mcp/toko-relay/`. The server copies the plugin's `manifest.json`, `code.js` and `ui.html` there at every start, with a `.version` file.
+- **Port files:** each running server writes `figma-console-mcp-<port>.json` to the system temp folder. It holds the port, the process ID, the bind address, the start time, the last heartbeat and, if set, the HTTP port.
+- **Token files:** `figma_export_tokens` writes token files when it's given an output path or finds a `tokens.config.json` (it looks in the server's working folder and the folders above it). `figma_import_tokens` reads token files from the folder that `tokens.config.json` names.
+- **Your code:** given a `codebasePath`, `figma_get_component_for_development` lists the component folders there and reads their `index` files to find existing components.
+- **Settings file:** at start, the server reads an optional settings file if one exists, such as `~/.config/figma-console-mcp/config.json`.
+- **Caches:** variables and design-system data are cached in memory only. They're gone when the server exits.
+- **Logs:** the server logs to stderr. Your MCP client may keep those logs in its own log files.
 
-- No Southleft-hosted service in the data path
-- No data persistence, telemetry, or analytics
-- No accounts, no user database, no logs leaving your machine
+## Other processes
 
-The complete source is MIT-licensed and available for audit on [GitHub](https://github.com/southleft/figma-console-mcp). Releases are published to npm as [`figma-console-mcp`](https://www.npmjs.com/package/figma-console-mcp).
+To clear stale servers, a server runs `curl` against `http://localhost:<port>/health`, and `ps` and `lsof`. It can stop another process with `SIGTERM`, then `SIGKILL`. It only does so when that process holds a port in the 9223–9232 range and its command line looks like a figma-console-mcp server. Apart from one case, the process must also have stopped answering its health check. The exception: when all ten ports are taken, a new server stops the oldest server that has run for at least 2 minutes.
 
-### Data Processing & DPA
+## Not in this fork
 
-| Mode | Southleft's Role | DPA Applicability |
-|------|------------------|-------------------|
-| **Local Mode** | Not a data processor. Southleft has no access to design data, credentials, or user information. All traffic is between your machine and Figma. | A DPA is not applicable — Southleft does not receive or process customer data. |
+Upstream's Cloud Mode was removed in 0.6.0: the Cloudflare Workers deployment, remote SSE, OAuth, the hosted relay and pairing codes. Since 0.6.6 the plugin has no cloud pairing either. Nothing in this fork runs anywhere but your machine. If you use upstream's Cloud Mode, its security model is upstream's; see [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp).
 
-### Sub-processors
+## Certifications and agreements
 
-| Mode | Sub-processors |
-|------|----------------|
-| **Local Mode** | None. |
+There are none. This is a personal project with no company and no hosted service, so there are no certifications (such as SOC 2 or ISO 27001), no data processing agreement and no sub-processors. Your data goes from your machine to Figma and to your AI app's provider, under your own agreements with them.
 
-Figma is always in scope as the upstream platform, since Figma Console MCP is a client to the Figma API.
+## Summary for evaluators
 
-### Compliance Posture
-
-| Standard | Status |
-|----------|--------|
-| **SOC 2 / ISO 27001** | Not currently attested. Minimal surface (no vendor-side data storage or processing). |
-| **GDPR** | No personal data collected or processed by Southleft. Customers remain controllers of any data they choose to send to Figma via the tool. |
-| **HIPAA** | Not applicable. The product is not designed for or marketed to handle PHI. |
-
-## Enterprise Considerations
-
-### Recommended Enterprise Setup
-
-<Steps>
-  <Step title="Use Local Mode">
-    Deploy with stdio transport for zero external network calls
-  </Step>
-  <Step title="Allowlist Figma API">
-    Only `api.figma.com` needs network access
-  </Step>
-  <Step title="Audit Source Code">
-    Complete source available on [GitHub](https://github.com/southleft/figma-console-mcp)
-  </Step>
-</Steps>
-
-## Vulnerability Reporting
-
-To report a security vulnerability:
-
-1. Open a [private security advisory](https://github.com/southleft/figma-console-mcp/security/advisories/new) on GitHub
-2. Include steps to reproduce and potential impact
-3. We aim to respond within 48 hours
-
-<Note>
-Please use GitHub's private security advisory feature rather than public issues.
-</Note>
-
-## Security Checklist
-
-<CheckList>
-- Open source and auditable (MIT license)
-- No data persistence or storage
-- No telemetry or analytics
-- Platform-native authentication (Figma PATs)
-- Code execution sandboxed in Figma plugin environment
-- Local-only deployment
-- All network traffic encrypted (HTTPS)
-- No third-party runtime dependencies
-</CheckList>
-
-## Questions?
-
-For security inquiries, open a [GitHub Discussion](https://github.com/southleft/figma-console-mcp/discussions) or use the [private security advisory](https://github.com/southleft/figma-console-mcp/security/advisories/new) feature for sensitive matters.
+- Open source, MIT licensed.
+- Runs only on your machine. No hosted service.
+- No telemetry or analytics.
+- Network: `api.figma.com`, Figma's rendered-image addresses, and `localhost`.
+- The token stays in your MCP client's config and goes only to `api.figma.com`.
+- The plugin's manifest allows `localhost` only.
+- The server–plugin WebSocket has no authentication. It relies on staying on `localhost`.
+- `figma_execute` runs any Plugin API code in the open file, and is marked destructive.

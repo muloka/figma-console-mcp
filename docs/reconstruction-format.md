@@ -329,8 +329,7 @@ For issues or questions about the reconstruction format:
 1. Check validation errors in the response
 2. Verify node types are supported
 3. Ensure color values are in 0-1 range
-4. Review [Figma Component Reconstructor plugin documentation](https://github.com/southleft/figma-console-mcp)
-5. [Open an issue](https://github.com/southleft/figma-console-mcp/issues) with example spec
+4. [Open an issue](https://github.com/muloka/figma-console-mcp/issues) with example spec
 
 ## Future Enhancements
 

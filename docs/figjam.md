@@ -81,7 +81,7 @@ The `figjam_create_shape_with_text` tool supports the following shape types for 
 Nine color options for visual categorization: `YELLOW`, `BLUE`, `GREEN`, `PINK`, `ORANGE`, `PURPLE`, `RED`, `LIGHT_GRAY`, `GRAY`.
 
 <Tip>
-For full parameter details, default values, and return types, see the [FigJam Tools reference](/tools#figjam-tools).
+For full parameter details, default values, and return types, see the [FigJam Tools reference](tools.md#-figjam-tools).
 </Tip>
 
 ---
@@ -217,7 +217,7 @@ If a FigJam tool is called while connected to a Figma Design file, it returns a 
 </Steps>
 
 <Info>
-If you have not set up the Desktop Bridge plugin yet, follow the [Setup Guide](/setup) first. The same plugin installation works for both Figma Design files and FigJam boards.
+If you have not set up the Desktop Bridge plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for both Figma Design files and FigJam boards.
 </Info>
 
 ---
@@ -230,5 +230,5 @@ FigJam support was built by the community and merged into the main project. Reco
 - **lukemoderwell (Luke Moderwell)** — Authored the FigJam read tools (`figjam_get_board_contents` and `figjam_get_connections`) and contributed documentation.
 
 <Note>
-Figma Console MCP is open source. If you want to contribute new tools or improvements, visit the [GitHub repository](https://github.com/southleft/figma-console-mcp).
+Figma Console MCP is open source. If you want to contribute new tools or improvements, visit [this fork's GitHub repository](https://github.com/muloka/figma-console-mcp).
 </Note>

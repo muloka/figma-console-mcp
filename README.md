@@ -214,7 +214,7 @@ With `ENABLE_MCP_APPS=true`, hosts that support [MCP Apps](https://github.com/mo
   - v2.3.3: held-pin fix
   - v2.5.1: IPv6 loopback fallback
   - v2.x: MCP Apps theming fix
-- **Not in this fork:** upstream's Cloud Mode (Cloudflare Workers deployment, remote SSE, OAuth) and its 2.x feature line. For those, use [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp) and its [documentation](https://docs.figma-console-mcp.southleft.com). The Desktop Bridge plugin still shows upstream's cloud pairing option; it connects to upstream's hosted relay and is not supported here.
+- **Not in this fork:** upstream's Cloud Mode (Cloudflare Workers deployment, remote SSE, OAuth) and its 2.x feature line. For those, use [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp) and its [documentation](https://docs.figma-console-mcp.southleft.com). Since 0.6.6 the plugin no longer carries upstream's cloud pairing option, and its manifest allows network access to localhost only.
 - Bugs and requests for this fork go to [this repo's issue tracker](https://github.com/muloka/figma-console-mcp/issues) — please don't file them upstream.
 - All credit for the original server and plugin goes to [Southleft](https://github.com/southleft) and the figma-console-mcp contributors. If it's useful to you, consider [sponsoring them](https://github.com/sponsors/southleft).
 

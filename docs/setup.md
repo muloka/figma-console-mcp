@@ -1,145 +1,90 @@
----
-title: "Setup Guide"
-description: "Complete setup instructions for connecting Figma Console MCP to Claude Desktop, OpenAI Codex, GitHub Copilot, Cursor, Windsurf, and other AI clients."
----
+# Setup guide
 
-# Figma Console MCP - Setup Guide
+How to connect figma-console-mcp to your AI app: Claude Code, Claude Desktop, Cursor, Windsurf, GitHub Copilot in VS Code, OpenAI Codex and other MCP clients.
 
-Complete setup instructions for connecting Figma Console MCP to various AI clients including Claude Desktop, OpenAI Codex, GitHub Copilot (VS Code), Cursor, Windsurf, and more.
+This fork is published on npm as **`@muloka/figma-console-mcp`**. The unscoped `figma-console-mcp` package is upstream's, so `npx figma-console-mcp` installs upstream instead of this fork. Copy the snippets below as they are.
 
 ---
 
-## 🎯 Choose Your Setup
+## Choose your setup
 
-**First, decide what you want to do:**
-
-| I want to... | Setup Method | Time |
-|--------------|--------------|------|
-| **Create, modify, and develop with AI** | [NPX Setup](#-npx-setup-recommended) (Recommended) | ~10 min |
-| **Full capabilities with manual update control** | [Local Git Setup](#-local-git-setup-alternative) | ~15 min |
-| **Set up with OpenAI Codex** (GUI config) | [Codex Setup](#-openai-codex) | ~5 min |
+| I want to… | Setup | Time |
+|---|---|---|
+| Use it with my AI app, and get updates automatically | [NPX setup](#npx-setup-recommended) (recommended) | ~10 min |
+| Run my own build, and update when I choose | [Local Git setup](#local-git-setup) | ~15 min |
+| Set it up in OpenAI Codex (settings screen, no JSON) | [OpenAI Codex](#openai-codex) | ~5 min |
 
 ---
 
-## 🎓 Community Setup Guides
+## NPX setup (recommended)
 
-New to MCP servers, JSON configs, and terminal commands? These designer-friendly guides walk through the full NPX setup process step by step — created by designers, for designers.
+**Best for:** anyone who wants the full set of tools with automatic updates.
 
-<Tabs>
-  <Tab title="Video Walkthrough">
-    ### Joey Banks — Video Walkthrough
+**What you get:** all 112 tools, including design creation, variable management, component instantiation and design-to-code workflows, plus the Desktop Bridge plugin.
 
-    [Joey Banks](https://www.linkedin.com/in/joeyabanks) walks through setting up Figma Console MCP and using it to programmatically create 242 color swatches with linked variables, hex values, and RGB info — a task that would take hours manually.
+### Before you start
 
-    <iframe
-      width="100%"
-      height="400"
-      src="https://www.youtube.com/embed/lwUCs6ci3Kg"
-      title="Getting Started with Figma Console MCP"
-      frameBorder="0"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowFullScreen
-    ></iframe>
+You need:
 
-    > *"This to me is incredible. This is such an awesome way to visualize all of the colors or the crayons that we have to work with."* — Joey Banks
+- **Node.js 22 or later.** Check with `node --version`. ([Download](https://nodejs.org))
+- **Figma Desktop**, not just the web app.
+- **An MCP client**, such as Claude Code, Claude Desktop, Cursor or Windsurf.
 
-    [View on LinkedIn →](https://www.linkedin.com/posts/joeyabanks_if-youve-been-curious-about-getting-started-activity-7430645064974106624-cRk6)
-  </Tab>
-  <Tab title="Written Guide">
-    ### Sergei Zhukov — Designer's Installation Guide
+### Step 1: Get your Figma token
 
-    [Sergei Zhukov](https://www.linkedin.com/in/friendlyunit) created a comprehensive 17-page guide covering the entire setup process — from installing Homebrew and Node.js to configuring Claude Desktop and the Desktop Bridge Plugin. Includes pro tips on building design library context and creating automation workflows.
-
-    <iframe
-      width="100%"
-      height="450"
-      src="https://www.figma.com/embed?embed_host=share&url=https://www.figma.com/community/file/1606560040358762787/figma-mcp-console-setup-guide"
-      allowFullScreen
-    ></iframe>
-
-    > *"Automate routine. Craft exceptional."* — Sergei Zhukov
-
-    [View on Figma Community →](https://www.figma.com/community/file/1606560040358762787/figma-mcp-console-setup-guide) · [View on LinkedIn →](https://www.linkedin.com/posts/friendlyunit_claude-figma-console-mcp-designers-guide-activity-7430399317426720768-KiBy)
-
-    Sergei also built [Design Agent Lab](https://designagentlab.com/), which includes a dedicated [Figma Console MCP skill](https://designagentlab.com/figma-console-mcp) for Claude — an interactive setup assistant that walks you through installation and configuration step by step.
-  </Tab>
-</Tabs>
-
----
-
-## 🚀 NPX Setup (Recommended)
-
-**Best for:** Anyone who wants full AI-assisted design and development capabilities with automatic updates.
-
-**What you get:** All 112 tools including design creation, variable management, component instantiation, design-to-code workflows, and Desktop Bridge plugin support.
-
-### Prerequisites Checklist
-
-Before starting, verify you have:
-
-- [ ] **Node.js 18+** installed — Check with `node --version` ([Download](https://nodejs.org))
-- [ ] **Figma Desktop** installed (not just the web app)
-- [ ] **An MCP client** installed (Claude Desktop, Claude Code, Cursor, Windsurf, etc.)
-
-### Step 1: Get Your Figma Token (~2 min)
-
-1. Go to [Manage personal access tokens](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) in Figma Help
-2. Follow the steps to **create a new personal access token**
-3. Enter description: `Figma Console MCP`
-4. **Set the following scopes:**
+1. Open [Manage personal access tokens](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) in Figma's help.
+2. Follow the steps to **create a new personal access token**.
+3. Give it a description, such as `figma-console-mcp`.
+4. Set these scopes:
 
 | Scope | Access | Why |
-|-------|--------|-----|
-| **File content** | ✅ Read only | Read design data, components, styles, and render images |
-| **Variables** | ✅ Read only | Read design tokens/variables (Enterprise plans only) |
-| **Comments** | ✅ Read and write | Read and post comments on files |
+|---|---|---|
+| **File content** | Read | Read design data, components and styles, and render images |
+| **File versions** | Read | Version history tools |
+| **Variables** | Read | Read variables through the REST API. Enterprise plans only, so skip it on other plans: the server reads variables through the plugin on every plan |
+| **Comments** | Read and write | Read and post comments on files |
 
-> 💡 **No other scopes are needed.** Leave Webhooks, Dev resources, and Library analytics as "No access".
+No other scopes are needed. Leave the rest at "No access".
 
-5. Click **"Generate token"**
-6. **Copy the token immediately** — you won't see it again!
+5. Click **Generate token**.
+6. Copy the token straight away. Figma won't show it again. It starts with `figd_`.
 
-> 💡 Your token starts with `figd_` — if it doesn't, something went wrong.
+### Step 2: Configure your MCP client
 
-### Step 2: Configure Your MCP Client (~3 min)
-
-> 💡 **Using OpenAI Codex?** Skip to the dedicated [Codex setup section](#-openai-codex) — it uses a graphical interface instead of JSON config files.
+Using OpenAI Codex? Go to the [Codex section](#openai-codex) instead. Codex uses a settings screen rather than a JSON file.
 
 #### Claude Code (CLI)
 
-**Option A: CLI command (quickest)**
+**Option A: one command**
 
 ```bash
-claude mcp add figma-console -s user -e FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE -e ENABLE_MCP_APPS=true -- npx -y figma-console-mcp@latest
+claude mcp add figma-console -s user -e FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE -- npx -y @muloka/figma-console-mcp@latest
 ```
 
-**Option B: Edit the config file**
-
-If you prefer editing the JSON config file directly:
+**Option B: edit the config file**
 
 - **macOS / Linux:** `~/.claude.json`
 - **Windows:** `%USERPROFILE%\.claude.json`
 
-Add the following to your `~/.claude.json` (create the file if it doesn't exist):
+Add this to the file, or create the file if it doesn't exist:
 
 ```json
 {
   "mcpServers": {
     "figma-console": {
       "command": "npx",
-      "args": ["-y", "figma-console-mcp@latest"],
+      "args": ["-y", "@muloka/figma-console-mcp@latest"],
       "env": {
-        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE",
-        "ENABLE_MCP_APPS": "true"
+        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
       }
     }
   }
 }
 ```
 
-> 💡 If `~/.claude.json` already exists with other MCP servers, just add the `"figma-console"` entry inside the existing `"mcpServers"` object.
+If the file already has other MCP servers, add the `"figma-console"` entry inside the existing `"mcpServers"` object.
 
-#### Cursor / Windsurf / Other MCP Clients
+#### Cursor, Windsurf and other MCP clients
 
 Find your client's MCP config file and add:
 
@@ -148,49 +93,53 @@ Find your client's MCP config file and add:
   "mcpServers": {
     "figma-console": {
       "command": "npx",
-      "args": ["-y", "figma-console-mcp@latest"],
+      "args": ["-y", "@muloka/figma-console-mcp@latest"],
       "env": {
-        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE",
-        "ENABLE_MCP_APPS": "true"
+        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
       }
     }
   }
 }
 ```
 
+| App | macOS | Windows |
+|---|---|---|
+| Cursor | `~/.cursor/mcp.json` | `%USERPROFILE%\.cursor\mcp.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | `%USERPROFILE%\.codeium\windsurf\mcp_config.json` |
+
 #### Claude Desktop
 
-1. Open Claude Desktop
-2. Go to **Settings** → **Developer** → **Edit Config** (or manually edit the config file)
+1. Open Claude Desktop.
+2. Go to **Settings → Developer → Edit Config**, or edit the config file directly:
    - **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
    - **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
+3. Add the same JSON as above.
+4. Save the file.
 
-3. Add the same JSON configuration shown above
-
-4. **Save the file**
-
-### Step 3: Connect to Figma Desktop (~2 min)
+### Step 3: Connect to Figma Desktop
 
 #### Install the plugin
 
-The plugin, the Desktop Bridge in these docs, is called **Toko Relay** in Figma's menus. It connects via WebSocket — no special Figma launch flags needed, and it persists across Figma restarts.
+The plugin, the Desktop Bridge in these docs, is called **Toko Relay** in Figma's menus. It connects over a local WebSocket, so Figma needs no special launch flags, and the plugin stays installed across Figma restarts.
 
-> **Import folder:** The MCP server automatically copies the plugin files to `~/.figma-console-mcp/toko-relay/` on startup. Import from this folder — it never changes between npm updates.
+**Import folder:** the MCP server copies the plugin files to `~/.figma-console-mcp/toko-relay/` every time it starts. Import from this folder. Its path doesn't change between updates.
 
-1. **Open Figma Desktop** (normal launch, no special flags)
-2. In Figma, go to **Plugins** → **Development** → **Import plugin from manifest...**
-3. Navigate to `~/.figma-console-mcp/toko-relay/manifest.json` and select it. On macOS the folder is hidden: press **Cmd+Shift+G** in the file dialog and paste the path.
-4. Click **"Open"** — the plugin appears in your Development plugins list as Toko Relay
-5. **Run the plugin** in your Figma file (Plugins → Development → Toko Relay)
-6. The plugin scans ports 9223–9232 on launch and connects to your MCP server. Its window shows a green check, **Connected**, and **Ready**.
+1. **Open Figma Desktop** the normal way.
+2. Go to **Plugins → Development → Import plugin from manifest…**
+3. Choose `~/.figma-console-mcp/toko-relay/manifest.json`. On macOS the folder is hidden: press **Cmd+Shift+G** in the file dialog and paste the path.
+4. Click **Open**. The plugin appears in your development plugins as Toko Relay.
+5. **Run the plugin** in your Figma file: **Plugins → Development → Toko Relay**.
+6. The plugin looks for your MCP server on ports 9223–9232 and connects on its own. Its window shows **Connected** and **Ready**.
 
-> **About plugin updates.** Figma caches plugin files (`code.js` and `ui.html`) at the application level. The MCP server keeps `~/.figma-console-mcp/toko-relay/` in sync with the running build on every startup, but Figma uses its cached copy until you re-import.
->
-> **Re-importing is _required_ only when the release notes call it out** (typically when the plugin adds a new method the server needs). When the server ships a newer plugin than yours, `figma_get_status` reports `pluginUpdateAvailable` and the plugin window shows **Plugin update available**. To re-import: Plugins → Development → Import plugin from manifest…, then choose `~/.figma-console-mcp/toko-relay/manifest.json` again.
+If `~/.figma-console-mcp/toko-relay/` doesn't exist yet, run `npx @muloka/figma-console-mcp --print-path`. It creates the folder and prints the path of its `manifest.json`. Once the server is running, `figma_get_status` reports the same path as `pluginPath`.
 
-> **Alternative path:** If `~/.figma-console-mcp/toko-relay/` doesn't exist yet (first run), you can find the path by running `npx @muloka/figma-console-mcp --print-path` or checking the `pluginPath` field in `figma_get_status`.
+**About plugin updates:** Figma caches plugin files (`code.js` and `ui.html`) and keeps using its cached copy until you import the manifest again, even though the server refreshes the files on disk at every start.
 
-**📖 [Plugin documentation](https://github.com/muloka/figma-console-mcp/tree/main/figma-desktop-bridge)**
+- Re-import when a release says the plugin changed. Otherwise the new server keeps working with the plugin you have.
+- When the server ships a newer plugin than yours, `figma_get_status` reports `pluginUpdateAvailable` and the plugin window shows **Plugin update available**.
+- To re-import: **Plugins → Development → Import plugin from manifest…**, then choose `~/.figma-console-mcp/toko-relay/manifest.json` again.
+
+More about the plugin's window, updates and troubleshooting: [the plugin's README](../figma-desktop-bridge/README.md).
 
 #### Moving from Figma Desktop Bridge
 
@@ -202,85 +151,85 @@ From 0.6.6 the plugin has its own name, **Toko Relay**, and its own plugin ID, s
 
 Until you switch, the old plugin keeps working with the new server. Its window shows an update notice, and `figma_get_status` reports `pluginUpdateAvailable` with these steps.
 
-#### Multi-Instance / Port Conflicts
+#### Several AI apps at once
 
-Multiple MCP clients (e.g., Claude Desktop Chat + Code tabs, Claude + Cursor) are handled automatically:
+You can run several MCP clients at once, such as Claude Desktop and Cursor, or several Claude Code terminals. Each one starts its own server.
 
-- Each MCP server claims the next available port in the range 9223–9232
-- The plugin connects to **all** active servers simultaneously
-- Orphaned server processes from closed tabs are automatically detected and terminated on startup
-- No manual port management needed (the plugin scans the whole range automatically)
+- Each server takes the next free port from 9223 to 9232.
+- The plugin connects to every running server at once.
+- Servers clear out stale servers when they start and every 5 minutes after. A server that still answers isn't treated as stale. The one exception: when all ten ports are taken, a new server stops the oldest one that has run for at least 2 minutes, to make room.
+- You don't need to manage ports by hand.
 
-### Step 4: Restart Your MCP Client (~1 min)
+### Step 4: Restart your MCP client
 
-1. **Restart your MCP client** (quit and reopen Claude Code, Cursor, Windsurf, Claude Desktop, etc.)
-2. Verify the MCP server is connected (e.g., in Claude Desktop look for the 🔌 icon showing "figma-console: connected")
+1. **Quit and reopen your MCP client** (Claude Code, Cursor, Windsurf, Claude Desktop…).
+2. Check that it lists the `figma-console` server and its tools.
 
-### Step 5: Test It! (~2 min)
+### Step 5: Test it
 
-Try these prompts to verify everything works:
+Try these prompts:
 
 ```
 Check Figma status
 ```
-→ Should show connection status with active WebSocket transport
+
+This should show that the server is connected to Figma Desktop through the WebSocket bridge.
 
 ```
 Search for button components
 ```
-→ Should return component results from your open Figma file
+
+This should list components from your open Figma file.
 
 ```
 Create a simple frame with a blue background
 ```
-→ Should create a frame in your Figma file (this confirms write access!)
 
-**🎉 You're all set!** You now have full AI-assisted design capabilities.
+This should create a frame in your Figma file, which confirms that writes work.
+
+You're all set.
 
 ---
 
-## 🔧 Local Git Setup (Alternative)
+## Local Git setup
 
-**Best for:** Users who want more control over when updates happen, or developers who want to contribute to the project.
+**Best for:** people who want to choose when to update, or who want to work on the code.
 
-**What you get:** Same 112 tools as NPX. Updates are manual — you pull and rebuild when you're ready.
+**What you get:** the same 112 tools as the NPX setup. You update by pulling and rebuilding.
 
-### Prerequisites
+### Before you start
 
-- [ ] Node.js 18+ installed
-- [ ] Git installed
-- [ ] Figma Desktop installed
-- [ ] An MCP client installed (Claude Desktop, Claude Code, Cursor, Windsurf, etc.)
+You need:
 
-### Step 1: Clone and Build
+- Node.js 22 or later
+- Git
+- Figma Desktop
+- An MCP client, such as Claude Code, Claude Desktop, Cursor or Windsurf
+
+### Step 1: Clone and build
 
 ```bash
-# Clone the repository
-git clone https://github.com/southleft/figma-console-mcp.git
+git clone https://github.com/muloka/figma-console-mcp.git
 cd figma-console-mcp
-
-# Install dependencies
-npm install
-
-# Build for local mode
+npm ci
 npm run build:local
 ```
 
-### Step 2: Get Figma Token
+### Step 2: Get a Figma token
 
-Same as [NPX Step 1](#step-1-get-your-figma-token-2-min) above.
+Same as [Step 1 of the NPX setup](#step-1-get-your-figma-token).
 
-### Step 3: Configure Your MCP Client
+### Step 3: Configure your MCP client
 
 #### Claude Code (CLI)
 
-**Option A: CLI command (quickest)**
+**Option A: one command**
 
 ```bash
-claude mcp add figma-console -s user -e FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE -e ENABLE_MCP_APPS=true -- node /absolute/path/to/figma-console-mcp/dist/local.js
+claude mcp add figma-console -s user -e FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE -- node /absolute/path/to/figma-console-mcp/dist/local.js
 ```
 
-**Option B: Edit the config file**
+**Option B: edit the config file**
 
 - **macOS / Linux:** `~/.claude.json`
 - **Windows:** `%USERPROFILE%\.claude.json`
@@ -292,15 +241,14 @@ claude mcp add figma-console -s user -e FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE 
       "command": "node",
       "args": ["/absolute/path/to/figma-console-mcp/dist/local.js"],
       "env": {
-        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE",
-        "ENABLE_MCP_APPS": "true"
+        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
       }
     }
   }
 }
 ```
 
-#### Other MCP Clients (Cursor, Windsurf, Claude Desktop, etc.)
+#### Other MCP clients (Cursor, Windsurf, Claude Desktop…)
 
 Edit your client's MCP config file:
 
@@ -311,62 +259,58 @@ Edit your client's MCP config file:
       "command": "node",
       "args": ["/absolute/path/to/figma-console-mcp/dist/local.js"],
       "env": {
-        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE",
-        "ENABLE_MCP_APPS": "true"
+        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
       }
     }
   }
 }
 ```
 
-**Important:**
-- Replace `/absolute/path/to/figma-console-mcp` with the actual path where you cloned the repo
-- Use forward slashes `/` even on Windows
+- Replace `/absolute/path/to/figma-console-mcp` with the folder you cloned into.
+- Use forward slashes `/`, even on Windows.
 
 ### Step 4: Connect to Figma Desktop
 
-Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min) above — install the plugin.
+Same as [Step 3 of the NPX setup](#step-3-connect-to-figma-desktop): install the plugin and run it.
 
-### Step 5: Restart Your MCP Client and Test
+### Step 5: Restart your MCP client and test
 
-Same as [NPX Steps 4 & 5](#step-4-restart-your-mcp-client-1-min) above.
+Same as [Steps 4 and 5 of the NPX setup](#step-4-restart-your-mcp-client).
 
 ### Updating
-
-To get the latest changes:
 
 ```bash
 cd figma-console-mcp
 git pull
-npm install
+npm ci
 npm run build:local
 ```
 
-Then restart Claude Desktop.
+Then restart your MCP client.
 
 ---
 
-## 🤖 GitHub Copilot (VS Code)
+## GitHub Copilot (VS Code)
 
-GitHub Copilot supports MCP servers as of VS Code 1.102+.
+GitHub Copilot supports MCP servers from VS Code 1.102.
 
-### Prerequisites
+### Before you start
 
 - VS Code 1.102 or later
-- GitHub Copilot extension installed and active
-- Node.js 18+ and Figma Personal Access Token
+- The GitHub Copilot extension, installed and active
+- Node.js 22 or later, and a Figma personal access token
 
-### Quick Setup (CLI)
+### Quick setup (CLI)
 
 ```bash
-# Create env file for your token
+# Put your token in an env file
 echo "FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE" > ~/.figma-console-mcp.env
 
 # Add the server
-code --add-mcp '{"name":"figma-console","command":"npx","args":["-y","figma-console-mcp@latest"],"envFile":"~/.figma-console-mcp.env"}'
+code --add-mcp '{"name":"figma-console","command":"npx","args":["-y","@muloka/figma-console-mcp@latest"],"envFile":"~/.figma-console-mcp.env"}'
 ```
 
-### Manual Configuration
+### Manual configuration
 
 Create `.vscode/mcp.json` in your project:
 
@@ -375,7 +319,7 @@ Create `.vscode/mcp.json` in your project:
   "servers": {
     "figma-console": {
       "command": "npx",
-      "args": ["-y", "figma-console-mcp@latest"],
+      "args": ["-y", "@muloka/figma-console-mcp@latest"],
       "env": {
         "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
       }
@@ -384,69 +328,56 @@ Create `.vscode/mcp.json` in your project:
 }
 ```
 
-> **Security Tip:** Use `envFile` instead of inline `env` to keep tokens out of version control.
+To keep your token out of version control, use `envFile` instead of `env`.
 
-### Starting the Server
+### Start the server
 
-1. Open Command Palette (**Cmd+Shift+P** / **Ctrl+Shift+P**)
-2. Run **"MCP: List Servers"**
-3. Click on **"figma-console"** to start it
-4. VS Code may prompt you to **trust the server** — click Allow
+1. Open the Command Palette (**Cmd+Shift+P** / **Ctrl+Shift+P**).
+2. Run **MCP: List Servers**.
+3. Click **figma-console** to start it.
+4. If VS Code asks whether to trust the server, click **Allow**.
 
 ---
 
-## 🧠 OpenAI Codex
+## OpenAI Codex
 
-OpenAI Codex uses a graphical interface for MCP server configuration instead of JSON files. This makes setup straightforward — just fill in the fields.
+OpenAI Codex sets up MCP servers in a settings screen instead of a JSON file. You fill in a few fields.
 
-<iframe
-  width="100%"
-  height="400"
-  src="https://www.youtube.com/embed/qY37qaowO5I"
-  title="Setting up Figma Console MCP with OpenAI Codex"
-  frameBorder="0"
-  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-  allowFullScreen
-></iframe>
+### Before you start
 
-### Prerequisites
+- The [OpenAI Codex desktop app](https://openai.com/codex/get-started/)
+- Node.js 22 or later
+- Figma Desktop
+- A Figma personal access token ([get one](#step-1-get-your-figma-token))
 
-- [OpenAI Codex desktop app](https://openai.com/codex/get-started/) installed
-- Node.js 18+ installed
-- Figma Desktop installed
-- Figma Personal Access Token ([get one](#step-1-get-your-figma-token-2-min))
+### Step 1: Add the MCP server
 
-### Step 1: Add the MCP Server (~2 min)
-
-1. Open Codex and go to **Settings** (gear icon in the sidebar)
-2. Click **Settings** again in the submenu
-3. Select **MCP servers** from the left sidebar
-4. Click **"Add MCP Server"** (or create a new server)
+1. Open Codex and go to **Settings** (the gear icon in the sidebar).
+2. Click **Settings** again in the submenu.
+3. Select **MCP servers** in the left sidebar.
+4. Click **Add MCP Server**.
 5. Fill in the fields:
 
 | Field | Value |
-|-------|-------|
-| **Server name** | `Figma Console MCP` (or any name you prefer) |
+|---|---|
+| **Server name** | `Figma Console MCP`, or any name you like |
 | **Command to launch** | `npx` |
-| **Arguments** | Add two arguments: `-y` and `figma-console-mcp@latest` |
+| **Arguments** | Two arguments: `-y` and `@muloka/figma-console-mcp@latest` |
 | **Environment variables** | `FIGMA_ACCESS_TOKEN` = `figd_YOUR_TOKEN_HERE` |
-| **Environment variables** | `ENABLE_MCP_APPS` = `true` |
 
-6. Click **Save**
+6. Click **Save**.
 
-Here's what the completed configuration looks like:
+The Codex screen adds arguments one at a time. Enter `-y`, click **+ Add argument**, then enter `@muloka/figma-console-mcp@latest`.
 
-<Frame>
-  <img src="/images/codex-mcp-setup.jpg" alt="OpenAI Codex MCP server configuration showing Command to launch: npx, Arguments: -y and figma-console-mcp@latest, and environment variables for FIGMA_ACCESS_TOKEN and ENABLE_MCP_APPS" />
-</Frame>
+The screenshot below shows where the fields are. It was taken with upstream's package, so it shows `figma-console-mcp@latest` and an extra `ENABLE_MCP_APPS` variable. Enter the values from the table above instead.
 
-> 💡 **Tip:** The Codex UI adds arguments one at a time. Click **"+ Add argument"** after entering `-y` to add the second argument `figma-console-mcp@latest`.
+![OpenAI Codex MCP server settings with fields for the command to launch, arguments and environment variables](images/codex-mcp-setup.jpg)
 
 ### Step 2: Connect to Figma Desktop
 
-Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min) above — install the plugin in Figma.
+Same as [Step 3 of the NPX setup](#step-3-connect-to-figma-desktop): install the plugin in Figma.
 
-### Step 3: Test It
+### Step 3: Test it
 
 Start a new thread in Codex and try:
 
@@ -454,51 +385,51 @@ Start a new thread in Codex and try:
 Use the Figma Console connector to check Figma status
 ```
 
-If the Desktop Bridge plugin isn't running yet, the server will connect but report that Figma Desktop isn't linked. Run the plugin in your Figma file (Plugins → Development → Toko Relay) and ask Codex to check again.
+If the plugin isn't running yet, the server answers but reports that Figma Desktop isn't connected. Run the plugin in your Figma file (**Plugins → Development → Toko Relay**) and ask Codex to check again.
 
-### Equivalent JSON Config
+### Equivalent JSON config
 
-For reference, the Codex GUI fields map directly to the [NPX JSON configuration](#step-2-configure-your-mcp-client-3-min) used by other MCP clients like Claude Desktop, Cursor, and Windsurf.
+The Codex fields match the [JSON config](#step-2-configure-your-mcp-client) that Claude Desktop, Cursor and Windsurf use.
 
 ---
 
-## 🛠️ Troubleshooting
+## Troubleshooting
 
-### Quick Fixes
+### Quick fixes
 
-| Symptom | Likely Cause | Fix |
-|---------|--------------|-----|
-| "Failed to connect to Figma Desktop" | No transport available | Install the plugin and run it in your Figma file |
-| "FIGMA_ACCESS_TOKEN not configured" | Missing or wrong token | Check token in config, must start with `figd_` |
-| "Command not found: node" | Node.js not installed | Install Node.js 18+ from nodejs.org |
-| Tools not appearing in MCP client | Config not loaded | Restart your MCP client completely |
-| "Port 9223 already in use" | Another MCP instance or orphaned process | Server auto-falls back to 9224–9232. Orphaned processes are auto-cleaned on startup (v1.14.0+). |
-| WebSocket unreachable from Docker host | Server bound to localhost | Set `FIGMA_WS_HOST=0.0.0.0` and expose port with `-p 9223:9223` |
-| Plugin shows "MCP scanning" | MCP server not running yet | Start/restart your MCP client so the server starts. The plugin retries every few seconds. |
-| Plugin shows "No MCP server found" | All retries exhausted | Ensure an MCP client is running. Check for stale processes: `lsof -i :9223-9232 \| grep LISTEN` |
-| NPX using old version | Cached package | Use `figma-console-mcp@latest` explicitly |
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| "Cannot connect to Figma Desktop" | The plugin isn't running | Install the plugin and run it in your Figma file |
+| "FIGMA_ACCESS_TOKEN not configured" | Missing or wrong token | Check the token in your config. It must start with `figd_` |
+| "Command not found: node" | Node.js isn't installed | Install Node.js 22 or later from nodejs.org |
+| Tools don't appear in the MCP client | Config not loaded | Quit and reopen your MCP client |
+| Port 9223 already in use | Another server, or a stale one | Nothing to do: the server takes the next free port up to 9232 and clears stale servers on start |
+| WebSocket unreachable from outside a Docker container | The server binds `localhost` inside the container | Set `FIGMA_WS_HOST=0.0.0.0` in the container and publish the port to loopback only: `-p 127.0.0.1:9223:9223` |
+| Plugin shows "Looking for your AI app" | The MCP server isn't running yet | Start or restart your MCP client. The plugin keeps looking every few seconds and connects on its own |
+| Plugin shows "Couldn't connect" | Nothing answered after you pressed Try again or Resume | Check that your MCP client is running. Look for stale servers: `lsof -i :9223-9232 \| grep LISTEN` |
+| NPX runs an old version | Cached package | Use `@muloka/figma-console-mcp@latest` |
 
-### Node.js Version Issues
+More fixes: [Troubleshooting](troubleshooting.md).
 
-**Symptom:** Cryptic errors like "parseArgs not exported from 'node:util'"
+### Node.js version
 
-**Fix:** You need Node.js 18 or higher.
+**Symptom:** the server won't start, or exits with an error as soon as it starts.
+
+**Fix:** you need Node.js 22 or later.
 
 ```bash
-# Check your version
 node --version
-
-# Should show v18.x.x or higher
+# should show v22.x.x or later
 ```
 
-If using **NVM** and having issues, try using the absolute path to Node:
+If you use **nvm**, your MCP client may not start the Node.js version nvm selects in your terminal, because it doesn't read your shell profile. Give the client the absolute path to Node.js 22 and run a [local build](#local-git-setup):
 
 ```json
 {
   "mcpServers": {
     "figma-console": {
-      "command": "/Users/yourname/.nvm/versions/node/v20.10.0/bin/node",
-      "args": ["-e", "require('figma-console-mcp')"],
+      "command": "/Users/yourname/.nvm/versions/node/v22.12.0/bin/node",
+      "args": ["/absolute/path/to/figma-console-mcp/dist/local.js"],
       "env": {
         "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
       }
@@ -507,49 +438,46 @@ If using **NVM** and having issues, try using the absolute path to Node:
 }
 ```
 
-### Config File Syntax Errors
+Replace the version in the path with the one you have installed (`ls ~/.nvm/versions/node`).
 
-If Claude Desktop doesn't see your MCP server:
+### Config file syntax errors
 
-1. **Validate your JSON:** Use a tool like [jsonlint.com](https://jsonlint.com)
+If your MCP client doesn't see the server:
+
+1. **Validate your JSON**, for example with [jsonlint.com](https://jsonlint.com).
 2. **Check for common mistakes:**
-   - Missing commas between properties
-   - Trailing commas (not allowed in JSON)
-   - Wrong quote characters (must be `"` not `'` or smart quotes)
-3. **Copy the exact config** from this guide — don't retype it
+   - missing commas between properties
+   - trailing commas, which JSON doesn't allow
+   - wrong quote characters: use `"`, not `'` or smart quotes
+3. **Copy the config from this guide** rather than retyping it.
 
-### Still Having Issues?
+### Still stuck?
 
-1. Check the [GitHub Issues](https://github.com/southleft/figma-console-mcp/issues)
-2. Ask in [Discussions](https://github.com/southleft/figma-console-mcp/discussions)
-3. Include:
-   - Your setup method (NPX or Local Git)
-   - The exact error message
-   - Output of `node --version`
-   - Your MCP client (Claude Desktop, Claude Code, etc.)
+1. Look through [this fork's issues](https://github.com/muloka/figma-console-mcp/issues).
+2. If nothing matches, open an issue with:
+   - your setup method (NPX or Local Git)
+   - the exact error message
+   - the output of `node --version`
+   - your MCP client (Claude Desktop, Claude Code…)
+   - the output of `figma_diagnose`, if the server starts
 
----
-
-## Optional: Enable MCP Apps
-
-MCP Apps provide interactive UI experiences like the Token Browser and Design System Dashboard. As of v1.10.0, `ENABLE_MCP_APPS=true` is included in the default configuration examples above.
-
-If you set up before v1.10.0, add `"ENABLE_MCP_APPS": "true"` to the `env` section of your MCP config.
-
-> **Note:** MCP Apps require a client with [ext-apps protocol](https://github.com/anthropics/anthropic-cookbook/tree/main/misc/model_context_protocol/ext-apps) support.
+Please report problems with this fork here, not upstream.
 
 ---
 
-## Next Steps
+## Optional: MCP Apps
 
-1. **Try example prompts:** See [Use Cases](use-cases) for workflow examples
-2. **Explore all tools:** See [Tools Reference](tools) for the complete tool list
-3. **Learn about the plugin:** See its [README](https://github.com/muloka/figma-console-mcp/tree/main/figma-desktop-bridge) for advanced configuration
+MCP Apps are two interactive views, a Token Browser and a Design System Dashboard, for clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps). They are off by default. To turn them on, add `"ENABLE_MCP_APPS": "true"` to the `env` of your config. See [MCP Apps](mcp-apps.md).
 
 ---
+
+## Next steps
+
+1. **Try example prompts:** [Use cases](use-cases.md)
+2. **Explore the tools:** [Tools reference](tools.md)
+3. **Learn about the plugin:** [the plugin's README](../figma-desktop-bridge/README.md)
+4. **Check what data goes where:** [Security and privacy](security.md)
 
 ## Support
 
-- 📖 [Full Documentation](/)
-- 🐛 [Report Issues](https://github.com/southleft/figma-console-mcp/issues)
-- 💬 [Discussions](https://github.com/southleft/figma-console-mcp/discussions)
+Report bugs and ask for features in [this fork's issue tracker](https://github.com/muloka/figma-console-mcp/issues).

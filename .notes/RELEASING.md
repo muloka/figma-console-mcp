@@ -27,6 +27,8 @@ docs/figma-mcp-vs-figma-console-mcp.md    src/index.ts
 src/core/tokens-tools.ts    figma-desktop-bridge/code.js    CHANGELOG.md
 ```
 
+*(Since 2026-12-03 the list is partly out of date. `docs/mint.json`, `docs/index.mdx` and `docs/figma-mcp-vs-figma-console-mcp.md` were deleted, along with the rest of upstream's docs-site files. The remaining user-facing docs now carry fork delta of their own. The script is still not to be run.)*
+
 That roughly doubles the fork's footprint, and the new entries are upstream's
 most-churned docs. `UPSTREAM-SYNC.md` states the fork's identity is a small legible
 delta; this is the second-most expensive thing that could be done to it, after the
@@ -230,7 +232,7 @@ What the script would do (steps numbered as in the script):
 | Step | Action |
 |---|---|
 | 1 | `package.json` version bump (`npm version --no-git-tag-version`) |
-| 2 | `docs/mint.json` version sync |
+| 2 | `docs/mint.json` version sync — the file was deleted on 2026-12-03 |
 | 3 | `src/index.ts` version strings (3 occurrences) — the file is gone since 0.6.0, so this step now fails outright |
 | 3c | `MCP_VERSION` in `src/core/tokens-tools.ts` — stamped into DTCG `$extensions.mcpVersion` on every token export |
 | 3b | `PLUGIN_VERSION` in `figma-desktop-bridge/code.js` — **see landmine 1** |

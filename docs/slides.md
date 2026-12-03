@@ -254,7 +254,7 @@ If a Slides tool is called while connected to a Figma Design file or FigJam boar
 </Steps>
 
 <Info>
-If you have not set up the Desktop Bridge plugin yet, follow the [Setup Guide](/setup) first. The same plugin installation works for Figma Design files, FigJam boards, and Slides presentations.
+If you have not set up the Desktop Bridge plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for Figma Design files, FigJam boards, and Slides presentations.
 </Info>
 
 ---
@@ -266,5 +266,5 @@ Figma Slides support was inspired by community contributions and merged into the
 - **Toni Haidamous** — Authored the original Slides tool design (PR #11) that laid the groundwork for this integration.
 
 <Note>
-Figma Console MCP is open source. If you want to contribute new tools or improvements, visit the [GitHub repository](https://github.com/southleft/figma-console-mcp).
+Figma Console MCP is open source. If you want to contribute new tools or improvements, visit [this fork's GitHub repository](https://github.com/muloka/figma-console-mcp).
 </Note>

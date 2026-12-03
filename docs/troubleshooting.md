@@ -1,74 +1,105 @@
----
-title: "Troubleshooting"
-description: "Solutions to common issues including browser connection, console logs, screenshots, and configuration problems."
----
+# Troubleshooting
 
-# Troubleshooting Guide
+Fixes for common problems with figma-console-mcp and its Figma plugin. The plugin, the Desktop Bridge in these docs, is called **Toko Relay** in Figma's menus. Its own [README](../figma-desktop-bridge/README.md) explains the plugin window in more detail.
 
-## Connection Drops or "Not Connected"? Start Here
+## Connection problems: start here
 
-> **This is the most common issue, and as of v1.31.0 it is fixed at the source.** If the bridge keeps dropping and only comes back when you close the plugin, restart your MCP client, or kill ports by hand, you were hitting **zombie MCP server processes** squatting the WebSocket port range (9223–9232) after a bad shutdown. Each fresh server got bumped to a port with no plugin attached, so status read "not connected." v1.31.0 makes those zombies impossible to create and reaps any that already exist — and the plugin now reconnects itself.
+Ask your AI app to run `figma_get_status` or `figma_diagnose`. Both say whether the plugin is connected, on which port, and which file is active.
 
-### Step 1 — Update and re-import the plugin (required, one time)
+### The connection recovers on its own
 
-The fix lives in **both** the server and the redesigned Desktop Bridge plugin, so you need both halves:
+- **The plugin keeps looking for servers.** With no connection, it checks ports 9223–9232 every 3 seconds. Once connected, it keeps checking every 10 seconds, so it also finds servers that start later. You don't need to restart the plugin, even if you opened it before your AI app started.
+- **Try again.** While the plugin is looking for your AI app, **Try again** starts a search straight away, between the automatic ones.
+- **Servers don't hang around.** A server shuts down when its AI app closes the connection, unless it also serves `MCP_HTTP_PORT`. If a clean shutdown takes longer than 5 seconds, it forces its own exit.
+- **Servers clear out stale ones.** A stale server holds a port in the range but has stopped answering. Servers stop stale ones with `SIGTERM`, then `SIGKILL` if needed. They do this when they start and every 5 minutes after. A server that answers its `/health` check is not cleared this way. Clearing a server that has no port file needs `lsof`, so that part runs on macOS and Linux only.
+- **All ten ports taken.** If every port from 9223 to 9232 is in use, a new server stops the oldest server that has run for at least 2 minutes, and takes its port.
 
-1. **Update the package** so your MCP client launches v1.31.0+ (NPX users get it automatically on next launch; pinned versions should bump to `figma-console-mcp@1.31.0` or later).
-2. **Re-import the plugin** — Figma caches plugin files at the application level, so restarting your MCP client alone will *not* pick up the new plugin UI:
-   - Figma Desktop → **Plugins → Development → Import plugin from manifest…**
-   - Select `~/.figma-console-mcp/toko-relay/manifest.json` (the folder the server maintains automatically)
-3. Run the plugin in your file (**Plugins → Development → Toko Relay**). It auto-connects.
+If the count after **Connected** in the plugin window is higher than the number of AI apps you run, look for a forgotten terminal or tab with an AI app still running.
 
-> **You only have to do this once.** After you're on v1.31.0+, future updates go back to *not* needing a re-import unless a release explicitly says so.
+### If ports stay taken
 
-### Step 2 — Let it reconnect itself (no more restart ritual)
-
-Once you're on v1.31.0+, you should rarely touch the connection again. Three things now keep it alive automatically:
-
-- **Server-side self-healing.** Stale/zombie MCP servers are force-killed (`SIGTERM` → `SIGKILL`) on startup *and* swept every 5 minutes, so the port range stays clean. A hung shutdown can no longer leave an orphan behind.
-- **Auto-reconnect watchdog.** If the plugin ever shows disconnected, it re-probes every ~12 seconds and reattaches the instant a server is available — **no restart needed**, even if you opened the plugin before your MCP client started.
-- **One-click Reconnect.** The plugin's main button becomes **Reconnect** when a connection drops unexpectedly (and **Pause/Resume** when connected). Click it for an instant retry instead of reopening the plugin.
-
-To confirm state at any time, ask your AI to run `figma_get_status` (or `figma_diagnose`). The plugin's log header also shows a live **`N server(s)`** badge — if that number is higher than the number of MCP clients you're running, you have stale processes (and the reaper will clear them).
-
-### Last resort — manually clear leftover zombies (rarely needed)
-
-You should only need this **once, right after upgrading**, to clear pre-v1.31.0 zombies that were already running before the new reaper existed (it cleans up on the *next* server start, but old processes from before the upgrade may still be holding ports). After that, the automatic reaper handles it.
+To see what holds the ports (macOS and Linux):
 
 ```bash
-# Kill any stale Figma Console MCP servers, then clear their port-advertisement files
-pkill -f figma-console-mcp
-rm -f "${TMPDIR:-/tmp}"/figma-console-mcp-*.json /tmp/figma-console-mcp-*.json
+lsof -i :9223-9232 | grep LISTEN
 ```
 
-Then reload the Desktop Bridge plugin in Figma — the watchdog reconnects to the clean server. (Port files live in the OS temp dir, which on macOS is `$TMPDIR` → `/var/folders/…`, not `/tmp`, so both paths are listed.) To inspect what's holding the range without killing anything: `lsof -i :9223-9232 | grep LISTEN`.
+As a last resort, stop every figma-console-mcp server on the machine:
+
+```bash
+pkill -f figma-console-mcp
+```
+
+`pkill -f` stops any process whose command line contains `figma-console-mcp`, so look at them first with `ps ax | grep figma-console-mcp`. It also stops servers your AI apps are using, so restart those apps afterwards. Each server leaves a port file, `figma-console-mcp-<port>.json`, in the system temp folder (`$TMPDIR` on macOS, usually `/tmp` on Linux). The next server to start removes the files of servers that no longer run.
 
 ---
 
-## Common Issues and Solutions
+## The plugin
 
-### Plugin Debugging: Simple Workflow ✅
+### The plugin isn't in the menu
 
-**For Plugin Developers in Local Mode:**
+- Use Figma Desktop. The browser version can't run development plugins.
+- Import the manifest: **Plugins → Development → Import plugin from manifest…**, then choose `~/.figma-console-mcp/toko-relay/manifest.json`. `npx @muloka/figma-console-mcp --print-path` prints the path. On macOS the folder is hidden: press **Cmd+Shift+G** in the file dialog and paste the path.
+- It's listed as **Toko Relay**. Still have the old "Figma Desktop Bridge" entry? See [Moving from Figma Desktop Bridge](setup.md#moving-from-figma-desktop-bridge).
 
-> **FIRST-TIME SETUP:**
->
-> 1. Open Figma Desktop normally (no special flags needed)
-> 2. Go to **Plugins → Development → Import plugin from manifest...**
-> 3. Select `~/.figma-console-mcp/toko-relay/manifest.json` (folder created automatically by the MCP server)
-> 4. Run the plugin in your Figma file — it auto-connects via WebSocket
->
-> ✅ Re-importing the manifest after a package update is **optional**. Most upgrades stay wire-compatible with the previous plugin — you'll still get all functional changes. Re-import only when release notes specifically call for it (typical for plugin-side method additions), or when you want the latest cosmetic touches (status-pill copy, `pluginVersion` reporting).
+### "Looking for your AI app"
 
-### How to Verify Setup is Working
+**Cause:** no MCP server is running yet, or the plugin can't reach one on ports 9223–9232.
 
-Before trying to get console logs, verify your setup:
+**Fix:**
+
+- Start your AI app (Claude Code, Cursor…) with figma-console-mcp enabled. The plugin connects on its own as soon as the server is up.
+- If you set `FIGMA_WS_PORT`, keep it between 9223 and 9232. The plugin only looks there.
+- Open Figma's console (**Plugins → Development → Open Console**) and look for messages starting with `[MCP Bridge]`.
+
+### "Couldn't connect"
+
+**Cause:** you pressed **Try again** or **Resume**, and no server answered within 10 seconds.
+
+**Fix:** check that your AI app is running with figma-console-mcp configured, then press **Try again**.
+
+### "Something went wrong"
+
+Close the plugin window and run the plugin again.
+
+### Port 9223 already in use
+
+**Cause:** another server, or a stale one, holds port 9223.
+
+**Fix:** nothing to do. The server takes the next free port up to 9232, and the plugin checks the whole range. See [The connection recovers on its own](#the-connection-recovers-on-its-own).
+
+### Running the server in Docker
+
+**Cause:** the WebSocket server binds `localhost` by default, which can't be reached from outside the container.
+
+**Fix:** set `FIGMA_WS_HOST=0.0.0.0` in the container and publish the port to your machine's loopback only, for example `-p 127.0.0.1:9223:9223`. The WebSocket has no authentication, so don't publish it on other interfaces.
+
+### Connected, but commands time out or land in the wrong file
+
+**Cause:** the plugin is running in a different file than the one you mean.
+
+**Fix:** the server sends commands to the active file. Run the plugin in the file you want to work in. `figma_get_status` shows the active file, and `figma_list_open_files` lists every connected file. Write tools also take a `fileKey` to target one file directly; see [`docs/tools.md`](tools.md#targeting-a-file-filekey).
+
+### Re-importing the plugin
+
+Figma caches plugin files and keeps using its cached copy until you import the manifest again, even though the server refreshes the files on disk at every start.
+
+- Re-import when a release says the plugin changed, or when the plugin window shows **Plugin update available**.
+- `figma_get_status` reports `pluginUpdateAvailable` when the server ships a newer plugin than yours.
+- To re-import: **Plugins → Development → Import plugin from manifest…**, then choose `~/.figma-console-mcp/toko-relay/manifest.json` again.
+
+---
+
+## Check that setup works
+
+Ask your AI app:
 
 ```
-"Check Figma status"
+Check Figma status
 ```
 
-You should see something like:
+The answer includes something like:
+
 ```json
 {
   "setup": {
@@ -78,162 +109,78 @@ You should see something like:
 }
 ```
 
-If you see `"valid": false`, the AI will provide step-by-step setup instructions.
+If `valid` is `false`, the answer includes steps to fix the setup.
 
 ---
 
-### WebSocket Bridge Troubleshooting
+## Console logs
 
-#### Plugin Shows "Disconnected"
-**Cause:** MCP server is not running (it hosts the WebSocket server on ports 9223–9232).
-**Fix:** Start or restart your MCP client (Claude Code, Cursor, etc.) so the MCP server process starts.
+`figma_get_console_logs` and `figma_watch_console` return what the plugin itself writes with `console.log`, `info`, `warn`, `error` and `debug`. That includes output from code run with `figma_execute`, which runs inside the plugin.
 
-#### Plugin Not Appearing in Development Plugins
-**Cause:** Plugin manifest not imported.
-**Fix:** Go to Figma → Plugins → Development → Import plugin from manifest... → select `~/.figma-console-mcp/toko-relay/manifest.json` (`npx @muloka/figma-console-mcp --print-path` prints the path). It's listed as **Toko Relay**.
+They can't read the console of another plugin. Figma gives each plugin its own console. To debug your own plugin, use Figma's developer tools alongside these tools.
 
-#### Port 9223 Already in Use
-**Cause:** Another MCP server instance or orphaned process is running on port 9223.
-**Fix:** The server automatically cleans up orphaned MCP processes on startup and falls back to the next available port in the range 9223–9232. The plugin scans the whole range on launch and picks up whichever port the server bound to.
+### No console logs captured
 
-#### Plugin Shows "Looking for your AI app"
-**Cause:** The MCP server is not running yet, or all ports 9223–9232 are occupied.
-**Fix:** Start your MCP client (Claude Code, Cursor, etc.) so the MCP server process starts. On v1.31.0+ the plugin's watchdog keeps probing and connects on its own the moment a server appears — you don't need to restart anything. If ports are jammed by stale processes from *before* you upgraded, see [Start Here → Last resort](#last-resort--manually-clear-leftover-zombies-rarely-needed); going forward the server's reaper clears orphans on startup and every 5 minutes automatically.
+**Symptoms:** `figma_get_console_logs` returns an empty list.
 
-#### Plugin Shows "Couldn't connect"
-**Cause:** You pressed Try again or Resume, and no MCP server answered on ports 9223–9232 within 10 seconds.
-**Fix:** Make sure an MCP client is running with figma-console-mcp configured. Check `figma_get_status` from your AI client.
+**Possible causes:**
 
-#### Orphaned MCP Processes Filling Port Range
-**Cause:** MCP clients can leave orphaned MCP server processes running after tabs/windows close (a known Claude Desktop issue, and the original root cause of the recurring "not connected until restart" reports).
-**Fix (v1.31.0+):** The server now force-kills orphans it finds — escalating `SIGTERM` → `SIGKILL` so even a hung process that ignores a graceful shutdown is cleared — on startup *and* on a 5-minute background sweep. A shutdown backstop also prevents a server from zombifying in the first place. In normal use you should never need to intervene. To inspect (not kill) what's holding ports: `lsof -i :9223-9232 | grep LISTEN`. To force-clear leftovers from before you upgraded, see [Start Here → Last resort](#last-resort--manually-clear-leftover-zombies-rarely-needed).
+1. The plugin isn't running in the file you expect.
+2. Nothing has written to the console yet.
+3. The `level` filter hides the logs.
 
-> **Plugin folder:** The MCP server automatically copies plugin files to `~/.figma-console-mcp/toko-relay/` on startup. Import from this path instead of the volatile npx cache path. Re-importing after a package update is optional — only required when the release notes call for it.
+**Fixes:**
 
-#### Running in Docker
-**Cause:** The WebSocket server binds to `localhost` by default, which is unreachable from the Docker host.
-**Fix:** Set `FIGMA_WS_HOST=0.0.0.0` in your container environment and expose the port with `-p 9223:9223`.
-
-#### Plugin Connected but Commands Timeout
-**Cause:** Plugin may be running in a different Figma file than expected.
-**Fix:** The MCP server routes commands to the active file. Make sure the Desktop Bridge Plugin is running in the file you want to work with. Use `figma_get_status` to see which file is connected.
-
----
-
-### The Simplest Workflow - No Navigation Needed!
-
-Once setup is complete, just ask your AI to check console logs:
+- Run `figma_get_status`. `transport.websocket.available` should be `true`, and `currentFileName` should be the file you're working in.
+- Check the level filter:
 
 ```
-"Check the last 20 console logs"
-```
-
-Then run your plugin in Figma Desktop, and ask again:
-
-```
-"Check the last 20 console logs"
-```
-
-You'll see all your `[Main]`, `[Swapper]`, `[Serializer]`, etc. plugin logs immediately:
-
-```json
-{
-  "logs": [
-    {
-      "timestamp": 1759747593482,
-      "level": "log",
-      "message": "[Main] ✓ Instance Swapping: 0 swapped, 20 unmatched",
-      "source": "figma"
-    },
-    {
-      "timestamp": 1759747593880,
-      "level": "log",
-      "message": "[Serializer] Collected 280 variables, 144 paint styles",
-      "source": "figma"
-    }
-  ]
-}
-```
-
-**That's it!** No navigation, no browser setup, no complex configuration.
-
----
-
-### Issue: No Console Logs Captured
-
-**Symptoms:**
-- `figma_get_console_logs()` returns empty array
-- Log count is 0
-
-**Possible Causes:**
-1. The Desktop Bridge plugin isn't running in the file you expect
-2. The plugin hasn't produced output yet
-3. Logs are being filtered out by level
-
-**Solutions:**
-
-#### Verify the plugin is connected
-```
-figma_get_status()
-```
-
-`bridge.connected` should be `true`, and `bridge.file.name` should match the file you're working in.
-
-#### Re-run the plugin in Figma
-The Desktop Bridge plugin captures `console.log/warn/error/info/debug` from its own QuickJS sandbox. Open the file, run **Plugins → Development → Toko Relay**, then trigger your work.
-
-#### Check log levels
-```
-figma_get_console_logs({ level: 'all' })     // Everything
-figma_get_console_logs({ level: 'error' })   // Only errors
-figma_get_console_logs({ level: 'log' })     // Only console.log
-figma_get_console_logs({ level: 'warn' })    // Only warnings
+figma_get_console_logs({ level: 'all' })     // everything
+figma_get_console_logs({ level: 'error' })   // errors only
+figma_get_console_logs({ level: 'log' })     // console.log only
+figma_get_console_logs({ level: 'warn' })    // warnings only
 ```
 
 ---
 
-### Issue: Screenshot Returns Empty Data
+## Screenshots
 
-**Symptoms:**
-- `figma_take_screenshot` succeeds but image is blank
-- Base64 data is present but doesn't render
+### Screenshot comes back blank
 
-**Possible Causes:**
-1. The target node ID is stale (node IDs are session-specific)
-2. The node is off-canvas or hidden
-3. The Desktop Bridge plugin isn't connected to the right file
+**Symptoms:** `figma_take_screenshot` succeeds, but the image is blank, or the base64 data doesn't render.
 
-**Solutions:**
+**Possible causes:**
 
-Re-search for the node before screenshotting:
-```javascript
+1. The node ID is out of date, for example because the node was deleted and recreated.
+2. The node is hidden or off the canvas.
+3. The plugin is connected to a different file.
+
+**Fix:** look the node up again before taking the screenshot:
+
+```
 figma_search_components({ query: 'YourComponent' })
 figma_take_screenshot({ nodeId: '<fresh-id>' })
 ```
 
-Verify the connected file with `figma_get_status` and make sure the node belongs to it.
+Check the connected file with `figma_get_status` and make sure the node belongs to it.
 
 ---
 
-### Issue: Claude Desktop Not Seeing Tools
+## Claude Desktop doesn't show the tools
 
-**Symptoms:**
-- MCP server connected but no tools visible
-- Tools list is empty
+**Symptoms:** the server is configured, but no tools appear.
 
-**Solutions:**
+### Check the configuration
 
-#### Check Configuration
-
-**macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
-**Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
+- **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
+- **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
 
 ```json
 {
   "mcpServers": {
     "figma-console": {
       "command": "npx",
-      "args": ["-y", "figma-console-mcp@latest"],
+      "args": ["-y", "@muloka/figma-console-mcp@latest"],
       "env": {
         "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE"
       }
@@ -242,112 +189,82 @@ Verify the connected file with `figma_get_status` and make sure the node belongs
 }
 ```
 
-#### Restart Claude Desktop
-After changing configuration:
-1. Quit Claude Desktop completely
-2. Restart it
-3. Check the tools menu
+The package name must be `@muloka/figma-console-mcp`. Without the `@muloka/` scope, npx installs upstream's package instead.
+
+### Restart Claude Desktop
+
+1. Quit Claude Desktop completely.
+2. Start it again.
+3. Check the tools menu.
 
 ---
 
-## Workflow Best Practices
+## Working practices
 
-### Recommended Workflow
+### A typical debugging loop
 
 ```
-# 1. Verify the Desktop Bridge plugin is connected
+# 1. Check that the plugin is connected
 figma_get_status()
 
-# 2. Pull the latest plugin console output
+# 2. Read the plugin's latest console output
 figma_get_console_logs({ level: 'error' })
 
-# 3. Screenshot a specific node (re-search node IDs each session)
+# 3. Screenshot a node (look its ID up first)
 figma_search_components({ query: 'YourComponent' })
 figma_take_screenshot({ nodeId: '<id-from-search>' })
 
-# 4. After plugin code changes, reload the plugin UI
+# 4. Reload the plugin and clear the console
 figma_reload_plugin({ clearConsole: true })
 
-# 5. Clear the server-side buffer between tests
+# 5. Clear the server's log buffer between tests
 figma_clear_console()
 ```
 
 ### Tips
 
-**1. Always Verify the Bridge First**
-- `figma_get_status` shows whether the Desktop Bridge plugin is connected and to which file
-- If `bridge.connected` is `false`, open the plugin in Figma Desktop
-
-**2. Re-search Node IDs Per Session**
-- Node IDs are session-specific and become stale across conversations
-- Run `figma_search_components` before screenshotting or instantiating
-
-**3. Clear Console Between Tests**
-- Prevents old logs from mixing with new ones
-- `figma_clear_console()` or `figma_reload_plugin({ clearConsole: true })`
-
-**4. Re-import the Manifest Only When Needed**
-- Figma Desktop caches plugin files at the application level
-- Re-importing is **optional for most updates** (wire-compatible upgrades) and only required when the release notes specifically say so (e.g. when the plugin adds new methods)
-- When required: re-import `~/.figma-console-mcp/toko-relay/manifest.json` (Plugins → Development → Import plugin from manifest…)
-
-**5. Check Error Messages**
-- Errors are prefixed `[figma-console-mcp]` so you can tell them apart from other MCPs
-- Most include the next step to try
+- **Check the connection first.** `figma_get_status` shows whether the plugin is connected, and to which file. If it isn't, run the plugin in Figma Desktop.
+- **Look node IDs up again.** An ID from an earlier conversation may belong to a node that has since been deleted. Run `figma_search_components` before taking screenshots or creating instances.
+- **Clear the console between tests**, so old logs don't mix with new ones: `figma_clear_console()` or `figma_reload_plugin({ clearConsole: true })`.
+- **Read the error message.** Errors from this server start with `[figma-console-mcp]`, so you can tell them apart from other MCP servers. Most say what to try next.
 
 ---
 
-## Getting Help
+## Getting help
 
-If you're still experiencing issues:
+1. **Read the error message.** Most include the next step to try.
+2. **Run `figma_diagnose`.** It reports the server version, the plugin connection, the active file and whether a token is set, in plain language.
+3. **Report an issue** in [this fork's issue tracker](https://github.com/muloka/figma-console-mcp/issues). Include:
+   - the error message
+   - the output of `figma_get_status` and `figma_diagnose`
+   - the plugin's Activity log: open **Activity** in the plugin window and press **Copy**
 
-1. **Check Error Message Details**
-   - Error messages include specific troubleshooting steps
-   - Follow the hints provided
-
-2. **Run `figma_diagnose`**
-   - Returns a structured report of mode, bridge state, token status, and likely causes for common failures
-
-3. **Report Issues**
-   - GitHub Issues: https://github.com/southleft/figma-console-mcp/issues
-   - Include error messages
-   - Include `figma_get_status` and `figma_diagnose` output
+Please report problems with this fork here, not upstream.
 
 ---
 
-## Technical Details
+## Technical details
 
-### Console Log Buffer
+### Console log buffer
 
-- **Size:** 1000 logs (circular buffer)
-- **Capture:** Real-time via WebSocket from the Desktop Bridge plugin's QuickJS sandbox
-- **Source Detection:** Plugin `console.log/warn/error/info/debug` calls are tagged with source: `figma`
+- **Size:** the latest 1000 entries for each connected file. Each message is cut to 1000 characters.
+- **Source:** the plugin's own sandbox. Entries are tagged `source: "plugin"`.
 
-### Screenshot Format
+### Screenshot formats
 
-- **Formats:** PNG (lossless), JPEG (with quality control)
-- **Encoding:** Base64 for easy transmission
-- **Targets:** Specific node IDs via the Plugin API (`figma.getNodeByIdAsync`)
+- `figma_take_screenshot`: PNG, JPG, SVG and PDF. It uses the plugin when it's connected, and the REST API otherwise. PDF always goes through the REST API.
+- `figma_capture_screenshot`: PNG, JPG and SVG, through the plugin.
+- Images come back base64-encoded.
 
 ---
 
-## Environment Variables
+## Environment variables
 
-For local development or custom deployments:
-
-```bash
-# Log level (trace, debug, info, warn, error, fatal)
-LOG_LEVEL=info
-
-# WebSocket bridge port range (defaults to 9223)
-FIGMA_WS_PORT=9223
-
-# WebSocket bind host (set to 0.0.0.0 when running in Docker)
-FIGMA_WS_HOST=localhost
-
-# Personal Access Token for the Figma REST API
-FIGMA_ACCESS_TOKEN=figd_xxx
-
-# Node environment
-NODE_ENV=production
-```
+| Variable | Default | What it does |
+|---|---|---|
+| `FIGMA_ACCESS_TOKEN` | — | Personal access token for Figma REST calls |
+| `MCP_HTTP_PORT` | off | Also serve MCP over Streamable HTTP on `127.0.0.1:<port>` (see the [README](../README.md#sharing-one-server-between-clients-mcp_http_port)) |
+| `FIGMA_WS_PORT` | `9223` | Preferred plugin WebSocket port. If it's taken, the server tries the next ports up to 9232 |
+| `FIGMA_WS_HOST` | `localhost` | Interface the WebSocket server binds. Set it to `0.0.0.0` only inside a container |
+| `ENABLE_MCP_APPS` | off | `true` registers the two [MCP Apps](mcp-apps.md) |
+| `LOG_LEVEL` | `info` | Server log level: `trace`, `debug`, `info`, `warn`, `error` or `fatal`. Logs go to stderr |

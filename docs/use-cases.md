@@ -1,8 +1,3 @@
----
-title: "Use Cases"
-description: "Real-world scenarios for design system extraction, component implementation, accessibility scanning, and AI-assisted design creation."
----
-
 # Use Cases & Scenarios
 
 This guide shows real-world scenarios for using Figma Console MCP in your workflow.
@@ -387,26 +382,9 @@ This workflow leverages the screenshot feedback loop for precise design control.
 
 ## 🔍 Visual Debugging Workflows
 
-### Scenario 20: Document Plugin State
+### Scenario 20: Monitor Visual Changes
 
-**Your situation:** You want to show someone what your plugin looks like at a specific point.
-
-**What to say:**
-
-```
-"Navigate to my plugin, take a full-page screenshot, and save it as 'plugin-error-state'"
-```
-
-**What happens:**
-1. AI takes full-page screenshot
-2. Saves with your custom filename
-3. You can share the visual state with your team
-
----
-
-### Scenario 21: Monitor Visual Changes
-
-**Your situation:** Testing if plugin UI updates correctly.
+**Your situation:** Checking that a change on the canvas looks right.
 
 **What to say:**
 
@@ -424,7 +402,7 @@ This workflow leverages the screenshot feedback loop for precise design control.
 
 ## 🚀 Advanced Workflows
 
-### Scenario 22: Full Design System Export
+### Scenario 21: Full Design System Export
 
 **Your situation:** Migrating from Figma to code.
 
@@ -445,7 +423,7 @@ This workflow leverages the screenshot feedback loop for precise design control.
 
 ---
 
-### Scenario 23: Plugin Development Sprint
+### Scenario 22: Plugin Development Sprint
 
 **Your situation:** Rapid plugin development with continuous debugging.
 
@@ -469,7 +447,7 @@ This workflow leverages the screenshot feedback loop for precise design control.
 
 ---
 
-### Scenario 24: Design Token Migration
+### Scenario 23: Design Token Migration
 
 **Your situation:** Moving from Figma Styles to Variables.
 
@@ -539,18 +517,16 @@ This workflow leverages the screenshot feedback loop for precise design control.
 ## 📚 More Examples
 
 See also:
-- [Tool Documentation](tools) - Complete API reference for all 112 tools
-- [Architecture Overview](architecture) - Understanding the architecture
-- [Example Prompts](../README.md#example-prompts) - Quick prompt examples
-- [Troubleshooting](troubleshooting) - Solutions to common issues
+- [Tool Documentation](tools.md) - Complete API reference for all 112 tools
+- [Architecture Overview](architecture.md) - Understanding the architecture
+- [Example Prompts](introduction.md#what-can-i-do-with-it) - Quick prompt examples
+- [Troubleshooting](troubleshooting.md) - Solutions to common issues
 
 ---
 
 ## 🐛 Plugin Development & Debugging
 
-<Warning>
-**Limited availability.** Console monitoring currently captures logs from the Desktop Bridge plugin sandbox only. Monitoring a separate plugin's console is not supported — Figma allows only one plugin to run at a time, and each plugin has an isolated console. This was possible in earlier versions using Chrome DevTools Protocol (CDP) but is not compatible with the current WebSocket bridge architecture. We're exploring workarounds and will update this section when a solution is available.
-</Warning>
+> **Limited availability.** Console monitoring captures logs from the Desktop Bridge plugin sandbox only. Monitoring a separate plugin's console is not supported — Figma allows only one plugin to run at a time, and each plugin has an isolated console. Upstream's earlier versions did this through the Chrome DevTools Protocol (CDP), which doesn't fit the current WebSocket bridge architecture.
 
 ### Scenario: Simple Plugin Debugging
 

@@ -1,8 +1,3 @@
----
-title: "What is Figma Console MCP?"
-description: "A beginner's guide to understanding MCP, Figma Console MCP, and how AI assistants can transform your design workflow."
----
-
 # Understanding Figma Console MCP
 
 New to AI-powered design tools? This guide explains everything you need to know—no technical background required.
@@ -28,20 +23,10 @@ Without MCP, AI assistants are limited to what they already know. With MCP, they
 
 ### What it enables:
 
-<Columns cols={2}>
-  <Card title="Extract" icon="download">
-    Pull design tokens, components, and styles as structured data
-  </Card>
-  <Card title="Sync" icon="arrows-rotate">
-    Bidirectional token sync between Figma and your codebase (DTCG + CSS)
-  </Card>
-  <Card title="Create" icon="wand-magic-sparkles">
-    Build UI components and layouts directly in Figma through conversation
-  </Card>
-  <Card title="Audit" icon="universal-access">
-    Accessibility scanning with WCAG checks, component scorecards, and code analysis
-  </Card>
-</Columns>
+- **Extract:** pull design tokens, components, and styles as structured data
+- **Sync:** bidirectional token sync between Figma and your codebase (DTCG + CSS)
+- **Create:** build UI components and layouts directly in Figma through conversation
+- **Audit:** accessibility scanning with WCAG checks, component scorecards, and code analysis
 
 ### In plain English:
 
@@ -96,72 +81,65 @@ Figma Console MCP makes this real. Your design system becomes:
 
 ## Who Is This For?
 
-<Tabs>
-  <Tab title="Designers">
-    ### Make Your Design System Programmable
+### Designers: make your design system programmable
 
-    Your design system is a product. Developers are your users. Give them an API.
+Your design system is a product. Developers are your users. Give them an API.
 
-    **With Figma Console MCP, you can:**
-    - Export design tokens in any format (CSS, Tailwind, Sass, JSON)
-    - Generate documentation automatically
-    - Let developers query component specs directly
-    - Create consistent UI through AI-assisted design
+**With Figma Console MCP, you can:**
+- Export design tokens in any format (CSS, Tailwind, Sass, JSON)
+- Generate documentation automatically
+- Let developers query component specs directly
+- Create consistent UI through AI-assisted design
 
-    **Example prompt:**
-    ```
-    "Generate a style guide from my color and typography variables"
-    ```
-  </Tab>
-  <Tab title="Developers">
-    ### Query Design Systems, Don't Guess
+**Example prompt:**
+```
+"Generate a style guide from my color and typography variables"
+```
 
-    Stop treating Figma as a screenshot machine.
+### Developers: query design systems, don't guess
 
-    **With Figma Console MCP, you can:**
-    - Get exact token values without opening Figma
-    - Implement components with accurate specs
-    - Auto-generate token files from source
-    - Stay in sync with design updates
+Stop treating Figma as a screenshot machine.
 
-    **Example prompt:**
-    ```
-    "Get the Button component specs and implement it in React using our design tokens"
-    ```
-  </Tab>
-  <Tab title="Accessibility">
-    ### Full-Spectrum Accessibility Scanning
+**With Figma Console MCP, you can:**
+- Get exact token values without opening Figma
+- Implement components with accurate specs
+- Auto-generate token files from source
+- Stay in sync with design updates
 
-    WCAG coverage across design and code, without maintaining a rule database.
+**Example prompt:**
+```
+"Get the Button component specs and implement it in React using our design tokens"
+```
 
-    **With Figma Console MCP, you can:**
-    - Lint designs for 14 WCAG checks with AA/best-practice level tagging
-    - Audit components for state coverage, focus quality, and color-blind safety
-    - Scan HTML code with axe-core (104 rules) for ARIA, labels, and semantics
-    - Compare design intent vs code implementation with parity checks
+### Accessibility: full-spectrum scanning
 
-    **Example prompt:**
-    ```
-    "Run an accessibility audit on the Button component and scan the code for issues"
-    ```
-  </Tab>
-  <Tab title="Design System Teams">
-    ### Manage Large Token Libraries Effortlessly
+WCAG coverage across design and code, without maintaining a rule database.
 
-    Scale your design system management with AI assistance.
+**With Figma Console MCP, you can:**
+- Lint designs for 14 WCAG checks with AA/best-practice level tagging
+- Audit components for state coverage, focus quality, and color-blind safety
+- Scan HTML code with axe-core (104 rules) for ARIA, labels, and semantics
+- Compare design intent vs code implementation with parity checks
 
-    **With Figma Console MCP, you can:**
-    - Audit token usage across components
-    - Batch create variables for new themes
-    - Document components automatically
-    - Ensure consistency across large libraries
+**Example prompt:**
+```
+"Run an accessibility audit on the Button component and scan the code for issues"
+```
 
-    **Example prompt:**
-    ```
-    "Add a Dark mode to all color variables with appropriate values"
-    ```
-  </Tab>
-</Tabs>
+### Design system teams: manage large token libraries
+
+Scale your design system management with AI assistance.
+
+**With Figma Console MCP, you can:**
+- Audit token usage across components
+- Batch create variables for new themes
+- Document components automatically
+- Ensure consistency across large libraries
+
+**Example prompt:**
+```
+"Add a Dark mode to all color variables with appropriate values"
+```
 
 ---
 
@@ -171,24 +149,12 @@ Figma Console MCP makes this real. Your design system becomes:
 
 Get all 112 tools including design creation, variable management, and component instantiation.
 
-<Steps>
-  <Step title="Get a Figma Token">
-    Visit [Figma Help](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) and create a Personal Access Token
-  </Step>
-  <Step title="Configure Your MCP Client">
-    Add the server config with your token to Claude Code, Cursor, Windsurf, Claude Desktop, or any MCP client
-  </Step>
-  <Step title="Connect to Figma Desktop">
-    Install the plugin — one-time import, no debug flags needed. Run it in your Figma file to connect.
-  </Step>
-  <Step title="Restart Your MCP Client">
-    Restart your MCP client to load the new config
-  </Step>
-</Steps>
+1. **Get a Figma token.** Visit [Figma Help](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) and create a personal access token.
+2. **Configure your MCP client.** Add the server, `npx -y @muloka/figma-console-mcp@latest`, with your token to Claude Code, Cursor, Windsurf, Claude Desktop, or any MCP client.
+3. **Connect to Figma Desktop.** Import the plugin once (no debug flags needed), then run it in your Figma file to connect. In Figma's menus it's called **Toko Relay**.
+4. **Restart your MCP client** to load the new config.
 
-<Card title="Full Setup Guide" icon="book-open" href="/setup">
-  Detailed step-by-step instructions for all setup methods and AI clients.
-</Card>
+The [setup guide](setup.md) has step-by-step instructions for all setup methods and AI clients. Install the scoped package, `@muloka/figma-console-mcp`: the unscoped `figma-console-mcp` on npm is upstream's.
 
 ---
 
@@ -244,50 +210,38 @@ Build a user profile card using the Avatar and Button components
 
 ## Frequently Asked Questions
 
-<AccordionGroup>
-  <Accordion title="Do I need to know how to code?">
-    No! You interact through natural language. Just describe what you want in plain English, and the AI handles the technical details.
-  </Accordion>
+### Do I need to know how to code?
 
-  <Accordion title="Is my Figma data secure?">
-    Yes. Local mode keeps everything on your machine.
-  </Accordion>
+No! You interact through natural language. Just describe what you want in plain English, and the AI handles the technical details.
 
-  <Accordion title="Does this replace Figma's official Dev Mode MCP?">
-    No—they're complementary! Figma's official MCP generates code from designs. Figma Console MCP extracts raw data, debugs plugins, and creates designs. Use both for the complete workflow.
-  </Accordion>
+### Is my Figma data secure?
 
-  <Accordion title="What AI assistants work with this?">
-    Any MCP-compatible client: Claude Desktop, Claude Code, GitHub Copilot (VS Code 1.102+), Cursor, Windsurf, Zed, and others. If your AI tool supports MCP servers, it works with Figma Console MCP.
-  </Accordion>
+The server runs on your machine. It talks to Figma's API with your own token, and to the plugin over `localhost`. What it reads goes to your AI app, which may send it to its model provider. See [Security and privacy](security.md).
 
-  <Accordion title="Do I need Node.js installed?">
-    Yes. Figma Console MCP runs locally (NPX/Git) and needs Node.js 18+, plus Figma Desktop with the Desktop Bridge plugin.
-  </Accordion>
+### Does this replace Figma's official Dev Mode MCP?
 
-  <Accordion title="Is this free?">
-    Yes! Figma Console MCP is open-source (MIT license).
-  </Accordion>
-</AccordionGroup>
+No—they're complementary! Figma's official MCP generates code from designs. Figma Console MCP extracts raw data, debugs plugins, and creates designs. Use both for the complete workflow.
+
+### What AI assistants work with this?
+
+Any MCP-compatible client: Claude Desktop, Claude Code, GitHub Copilot (VS Code 1.102+), Cursor, Windsurf, Zed, and others. If your AI tool supports MCP servers, it works with Figma Console MCP.
+
+### Do I need Node.js installed?
+
+Yes. Figma Console MCP runs locally (NPX/Git) and needs Node.js 22+, plus Figma Desktop with the Desktop Bridge plugin.
+
+### Is this free?
+
+Yes! Figma Console MCP is open-source (MIT license).
 
 ---
 
 ## Next Steps
 
-<Columns cols={3}>
-  <Card title="Setup Guide" icon="rocket" href="/setup">
-    Connect your AI assistant in minutes
-  </Card>
-  <Card title="Use Cases" icon="lightbulb" href="/use-cases">
-    Real-world examples and workflows
-  </Card>
-  <Card title="All Tools" icon="wrench" href="/tools">
-    Complete reference for 112 tools
-  </Card>
-</Columns>
+- [Setup guide](setup.md): connect your AI assistant in minutes
+- [Use cases](use-cases.md): real-world examples and workflows
+- [All tools](tools.md): complete reference for 112 tools
 
 ---
 
-<Note>
-**Open Source** — Figma Console MCP is MIT licensed. Contribute or customize it on [GitHub](https://github.com/southleft/figma-console-mcp).
-</Note>
+**Open source:** this fork of Figma Console MCP is MIT licensed. Contribute or customize it on [GitHub](https://github.com/muloka/figma-console-mcp). It is a fork of [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp).

@@ -1,144 +1,45 @@
-# Security
+# Security policy
 
-This document outlines the security architecture and practices for Figma Console MCP.
+figma-console-mcp (`@muloka/figma-console-mcp` on npm) is a personal fork of [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp), maintained by the GitHub account [muloka](https://github.com/muloka). There is no company behind it and no hosted service.
 
-## Overview
+## Reporting a vulnerability
 
-Figma Console MCP is designed with security as a priority. The project is **fully open source** (MIT licensed), allowing complete code auditing by security teams.
+Report it privately through GitHub: [open a security advisory](https://github.com/muloka/figma-console-mcp/security/advisories/new).
 
-## Architecture Security
+Please don't report vulnerabilities in public issues.
 
-### Deployment Modes
+Include:
 
-**Local Mode (Recommended for Security-Sensitive Environments)**
-- Runs entirely on `localhost` via stdio transport
-- Zero external network calls
-- All communication stays on the local machine
-- Figma API calls go directly from your machine to Figma's servers
+- the version you run (the plugin's **Activity** log shows it, for example `Server 0.6.6`)
+- your operating system and MCP client
+- the steps to reproduce it
+- what an attacker could do with it
 
-**Remote Mode (Cloudflare Workers)**
-- Uses SSE transport through Cloudflare Workers
-- OAuth tokens are handled server-side
-- Suitable for browser-based MCP clients
-- All traffic encrypted via HTTPS
+This is a personal project, so there is no fixed response time.
 
-### Data Handling
+## Versions
 
-| Aspect | Details |
-|--------|---------|
-| **Data Storage** | None. No design data is persisted or cached to disk. |
-| **Telemetry** | None. No analytics, tracking, or usage data collection. |
-| **Logging** | Local only. Logs stay on your machine and are not transmitted. |
-| **Credentials** | Stored in your local MCP client configuration, never transmitted to third parties. |
+Fixes ship in a new release of `@muloka/figma-console-mcp`. Please check that the problem still happens on the latest release.
 
-## Authentication
+## Scope
 
-Figma Console MCP uses **Figma's native authentication** mechanisms:
+In scope:
 
-### Personal Access Tokens (PATs)
-- Generated in Figma account settings
-- Stored locally in your MCP client config
-- Never transmitted except to Figma's API (`api.figma.com`)
-- Scoped permissions based on token configuration
+- the MCP server in this repository (`src/`)
+- the Toko Relay plugin (`figma-desktop-bridge/`)
+- the `@muloka/figma-console-mcp` package on npm
 
-### OAuth (Remote Mode)
-- Uses Figma's official OAuth 2.0 flow
-- Tokens managed via Figma's authorization servers
-- No custom credential handling
+Not in scope here:
 
-## Code Execution (`figma_execute`)
+- upstream's own package (`figma-console-mcp` on npm, without the `@muloka/` scope) and its Cloud Mode. Report those to upstream: [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp).
+- Figma itself, your AI app, or your AI app's model provider.
 
-The `figma_execute` tool allows running JavaScript in Figma's plugin context. Security considerations:
+## How it handles your data, in short
 
-### Sandboxed Environment
-- Code runs in Figma's **plugin sandbox**, not your system
-- No filesystem access
-- No network access outside Figma's plugin APIs
-- Cannot access other browser tabs or system resources
+- It runs only on your machine. Nothing in this fork is hosted, and there is no telemetry or analytics.
+- The server calls `api.figma.com` with your own token, and talks to the plugin over a WebSocket on `localhost`, ports 9223–9232. It connects to nothing else, apart from downloading images that Figma's API renders.
+- The WebSocket has no authentication. It relies on staying on `localhost`, so don't expose ports 9223–9232 to other machines.
+- What the tools return goes to your AI app, which may send it to its model provider.
+- `figma_execute` runs any Plugin API code in the file where the plugin runs.
 
-### Scope Limitations
-- Can only modify the currently open Figma file
-- Requires Desktop Bridge plugin to be explicitly running
-- Changes are made to your Figma file (covered by Figma's version history)
-
-### Mitigations
-- All code execution is logged
-- Desktop Bridge must be manually started by the user
-- No autonomous execution without user-initiated prompts
-
-## Data Access Scope
-
-Figma Console MCP can access:
-
-| Data Type | Access Level | Notes |
-|-----------|--------------|-------|
-| Variables/Tokens | Read | Requires Enterprise for REST API, or Desktop Bridge |
-| Components | Read | Component metadata and properties |
-| Styles | Read | Color, text, and effect styles |
-| File Structure | Read | Pages, frames, layers |
-| Console Logs | Read | From plugins you're debugging |
-| Design Modifications | Write | Only via `figma_execute` with Desktop Bridge |
-
-**Cannot access:**
-- Your filesystem
-- Other applications
-- Browser data
-- Network resources outside Figma
-- Other Figma files (only the currently open file)
-
-## Network Security
-
-### API Endpoints
-All network communication is limited to:
-- `api.figma.com` - Figma's official REST API (HTTPS)
-- `localhost:9223–9232` - Local Desktop Bridge WebSocket communication
-- `*.workers.dev` - Remote/Cloud mode only (HTTPS)
-
-### No External Dependencies at Runtime
-- No third-party analytics services
-- No CDN dependencies
-- No external API calls beyond Figma
-
-## Enterprise Considerations
-
-### Compliance
-- **SOC 2**: No data storage means minimal compliance surface
-- **GDPR**: No personal data collection or processing
-- **HIPAA**: Not applicable (no health data handling)
-
-### Deployment Options
-For maximum security, enterprises can:
-1. Use **Local Mode exclusively** (no external network calls)
-2. Self-host the Cloudflare Worker (see [Self-Hosting Guide](https://docs.figma-console-mcp.southleft.com/self-hosting))
-3. Audit the complete source code on GitHub
-4. Run behind corporate firewalls with only `api.figma.com` allowlisted
-
-### Access Control
-- Token permissions are controlled via Figma's account settings
-- Desktop Bridge requires manual activation per session
-- No persistent background processes
-
-## Vulnerability Reporting
-
-If you discover a security vulnerability, please report it responsibly:
-
-1. Open a [private security advisory](https://github.com/southleft/figma-console-mcp/security/advisories/new) on GitHub
-2. **Do not** open a public GitHub issue for security vulnerabilities
-3. Include steps to reproduce and potential impact
-4. We aim to respond within 48 hours
-
-## Security Checklist for Evaluators
-
-- [x] Open source and auditable (MIT license)
-- [x] No data persistence or storage
-- [x] No telemetry or analytics
-- [x] Uses platform-native authentication (Figma OAuth/PATs)
-- [x] Code execution sandboxed in Figma plugin environment
-- [x] Local-only deployment option available
-- [x] All network traffic encrypted (HTTPS)
-- [x] No third-party runtime dependencies
-- [x] Responsible disclosure process documented
-
-## Questions?
-
-For security-related inquiries, open a [GitHub Discussion](https://github.com/southleft/figma-console-mcp/discussions) or use the [private security advisory](https://github.com/southleft/figma-console-mcp/security/advisories/new) feature for sensitive matters.
+The full description, including the optional HTTP transport and the files the server writes, is in [docs/security.md](docs/security.md).

@@ -107,7 +107,7 @@ Each AI app starts its own server, and so does each Claude Desktop tab or termin
 **Stale servers:**
 - An AI app that quits can leave its server running, holding a port. To prevent this, servers force their own exit if a clean shutdown hangs.
 - Servers also clear out stale ones that hold a port without advertising themselves, first with `SIGTERM` and then `SIGKILL`. They do this when they start and every 5 minutes after.
-- A server that still answers is never cleared, even if you've forgotten about it.
+- A server that still answers isn't treated as stale, even if you've forgotten about it. The one exception: when all ten ports are taken, a new server stops the oldest one that has run for at least 2 minutes, to make room.
 - If the count after **Connected** is higher than you expect, look for a forgotten terminal or tab with an AI app still running. Servers that have stopped answering are cleared on the next server start, or within 5 minutes.
 
 ## How it works
