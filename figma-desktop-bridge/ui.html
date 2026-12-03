@@ -296,9 +296,10 @@
       max-height: 160px;
       overflow-y: auto;
     }
-    /* Outside macOS, Chromium draws a bright scrollbar with arrows. There the
-       log gets a thin one in the theme's colours; macOS keeps its overlay
-       scrollbar (body[data-scrollbars] is set from the platform at startup). Only
+    /* Where scrollbars take up room (Windows, Linux, a Mac set to always show
+       them), Chromium draws a bright one with arrows. There the log gets a thin
+       one in the theme's colours; macOS overlay scrollbars are left alone
+       (body[data-scrollbars] is set at startup by measuring one). Only
        ::-webkit-scrollbar: setting scrollbar-width or scrollbar-color would
        turn these rules off in Chromium. */
     body[data-scrollbars="thin"] .log-entries {
@@ -2016,11 +2017,15 @@
       window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
     }
 
-    // The thin log scrollbar (see the styles) is for platforms other than
-    // macOS, which keeps its own overlay scrollbar.
-    (function markScrollbarPlatform() {
-      var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
-      if (!/mac/i.test(platform)) document.body.dataset.scrollbars = 'thin';
+    // The thin log scrollbar (see the styles) replaces scrollbars that take up
+    // room; overlay scrollbars, which take none, are left alone.
+    (function markScrollbarKind() {
+      var probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;top:-200px;width:50px;height:50px;overflow:scroll;visibility:hidden';
+      document.body.appendChild(probe);
+      var takesRoom = probe.offsetWidth - probe.clientWidth > 0;
+      document.body.removeChild(probe);
+      if (takesRoom) document.body.dataset.scrollbars = 'thin';
     })();
 
 
