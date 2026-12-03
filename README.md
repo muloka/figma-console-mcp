@@ -16,7 +16,7 @@ AI app (stdio or HTTP) ⇄ @muloka/figma-console-mcp ⇄ localhost WebSocket ⇄
 
 ## Why this fork
 
-- **Local-only, zero cloud.** Upstream's Cloud Mode (Cloudflare Workers, remote SSE, OAuth, hosted relay) is gone. Everything runs on your machine, and the plugin's manifest allows network access to `localhost` only.
+- **Local-only, zero cloud.** Upstream's Cloud Mode (Cloudflare Workers, remote SSE, OAuth, hosted relay) is gone. Everything runs on your machine. The plugin's manifest allows network access to `localhost` only, and the server contacts only Figma, and only for the tools that use your optional token ([network connections](https://github.com/muloka/figma-console-mcp/blob/main/docs/security.md#network-connections)).
 - **Built for agentic reliability.** Live per-file variable reads, per-file cache invalidation on writes, rollbacks on partial failure, overwrite tools marked `destructiveHint: true` (so clients like Codex ask before mutating), and schemas accepted by both Claude and Gemini.
 - **Multi-client & multi-file.** Share one server across local clients over Streamable HTTP (`MCP_HTTP_PORT`), target specific open files with `fileKey`, and pin the active file with `figma_navigate`.
 - **Toko Relay plugin.** Renamed from Figma Desktop Bridge in `0.6.6` with its own plugin ID, a quiet window, one-row minimize, real Pause, an Activity log, and automatic update notices.
