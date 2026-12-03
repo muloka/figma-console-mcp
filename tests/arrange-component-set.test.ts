@@ -26,9 +26,18 @@ const tools: Record<string, { description: string; handler: (args: any) => Promi
 let sentScript: string | null = null;
 /** While figma_create_component_set runs: the fake its script runs against, and the set the bridge "created". */
 let creating: { fake: FakeFigma; set: FakeNode } | null = null;
+/** While set: the fake the arrange script runs against, with a throw reported as the plugin does. */
+let running: FakeFigma | null = null;
 const connector = {
 	executeCodeViaUI: async (code: string) => {
 		sentScript = code;
+		if (running) {
+			try {
+				return { success: true, result: await runScript(running, code) };
+			} catch (e: any) {
+				return { success: false, error: e.message };
+			}
+		}
 		if (creating) return { success: true, result: await runScript(creating.fake, code) };
 		return { success: true, result: { success: true } };
 	},
@@ -567,5 +576,145 @@ describe("figma_create_component_set with autoArrange", () => {
 			keptContainer: null,
 			setPage: { id: other.id, name: "Other" },
 		});
+	});
+});
+
+// ============================================================================
+// A failed arrange cleans up
+// ============================================================================
+
+/** Wraps createFrame and createText; returns the array of nodes they make. */
+function recordCreated(fake: FakeFigma): FakeNode[] {
+	const created: FakeNode[] = [];
+	const { createFrame, createText } = fake.figma;
+	fake.figma.createFrame = () => {
+		const node = createFrame();
+		created.push(node);
+		return node;
+	};
+	fake.figma.createText = () => {
+		const node = createText();
+		created.push(node);
+		return node;
+	};
+	return created;
+}
+
+/** Makes the n-th (1-based) createText call throw. */
+function failOnText(fake: FakeFigma, n: number, message: string): void {
+	const { createText } = fake.figma;
+	let calls = 0;
+	fake.figma.createText = () => {
+		if (++calls === n) throw new Error(message);
+		return createText();
+	};
+}
+
+describe("a failed arrange cleans up", () => {
+	async function firstRun() {
+		const fake = createFakeFigma();
+		const page = fake.figma.currentPage;
+		const a = componentSet(fake, page, "A", { x: 40, y: 60 });
+		return { fake, page, a };
+	}
+
+	function expectCleanFailure(
+		reason: unknown,
+		created: FakeNode[],
+		page: FakePage,
+		a: FakeNode,
+		before: { page: string[]; parent: FakeNode | null; x: number; y: number },
+	) {
+		expect(String(reason)).toContain("boom");
+		expect(String(reason)).toContain("layers this run created");
+		expect(created.length).toBeGreaterThan(0);
+		expect(created.every((n) => n.removed)).toBe(true);
+		expect(ids(page.children)).toEqual(before.page);
+		expect(a.parent).toBe(before.parent);
+		expect([a.x, a.y]).toEqual([before.x, before.y]);
+	}
+
+	const snapshot = (page: FakePage, a: FakeNode) => ({ page: ids(page.children), parent: a.parent, x: a.x, y: a.y });
+
+	it("a failure in the row-label loop removes what the run created", async () => {
+		const { fake, page, a } = await firstRun();
+		const before = snapshot(page, a);
+		const created = recordCreated(fake);
+		failOnText(fake, 2, "boom");
+
+		const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+		expectCleanFailure(reason, created, page, a, before);
+	});
+
+	it("a failure in the column-header loop removes what the run created", async () => {
+		const { fake, page, a } = await firstRun();
+		const before = snapshot(page, a);
+		const created = recordCreated(fake);
+		failOnText(fake, 4, "boom");
+
+		const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+		expectCleanFailure(reason, created, page, a, before);
+	});
+
+	it("a failure placing the container removes what the run created", async () => {
+		const { fake, page, a } = await firstRun();
+		const before = snapshot(page, a);
+		const created = recordCreated(fake);
+		const append = page.appendChild;
+		page.appendChild = (child: FakeNode) => {
+			if (child.name === "Component Container") throw new Error("boom");
+			append(child);
+		};
+
+		const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+		expectCleanFailure(reason, created, page, a, before);
+	});
+
+	it("a failure on a re-run keeps the old container and the set in it", async () => {
+		const { fake, a } = await firstRun();
+		await arrange(fake, { componentSetId: a.id });
+		const old = containerOf(a);
+		const wrapper = a.parent;
+		const created = recordCreated(fake);
+		failOnText(fake, 2, "boom");
+
+		const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+		expect(String(reason)).toContain("boom");
+		expect(containerOf(a)).toBe(old);
+		expect(old.removed).toBe(false);
+		expect(a.parent).toBe(wrapper);
+		expect(a.removed).toBe(false);
+		expect(created.length).toBeGreaterThan(0);
+		expect(created.every((n) => n.removed)).toBe(true);
+	});
+
+	it("the tool replies with an error after a cleaned-up failure", async () => {
+		const { fake, a } = await firstRun();
+		failOnText(fake, 2, "boom");
+		running = fake;
+		try {
+			const reply = await tools.figma_arrange_component_set.handler({ componentSetId: a.id });
+			expect(reply.isError).toBe(true);
+			expect(reply.content[0].text).toContain("boom");
+		} finally {
+			running = null;
+		}
+	});
+
+	it("a failing zoom still leaves a successful arrange", async () => {
+		const { fake, a } = await firstRun();
+		fake.figma.viewport.scrollAndZoomIntoView.mockImplementation(() => {
+			throw new Error("no viewport");
+		});
+
+		const result = await arrange(fake, { componentSetId: a.id });
+
+		expect(result.success).toBe(true);
+		expect(containerOf(a).id).toBe(result.containerId);
+		expect(a.removed).toBe(false);
 	});
 });

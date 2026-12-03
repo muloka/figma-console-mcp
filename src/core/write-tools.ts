@@ -2852,211 +2852,242 @@ componentSet.resize(csWidth, csHeight);
 // STEP 4: Create white container frame with proper structure
 // ============================================================================
 
-// Create the main container frame (white background)
-const containerFrame = figma.createFrame();
-containerFrame.name = "Component Container";
-containerFrame.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }];  // White
-containerFrame.cornerRadius = 8;
-containerFrame.layoutMode = 'VERTICAL';
-containerFrame.primaryAxisSizingMode = 'AUTO';
-containerFrame.counterAxisSizingMode = 'AUTO';
-containerFrame.paddingTop = CONTAINER_PADDING;
-containerFrame.paddingRight = CONTAINER_PADDING;
-containerFrame.paddingBottom = CONTAINER_PADDING;
-containerFrame.paddingLeft = CONTAINER_PADDING;
-containerFrame.itemSpacing = 24;
-
-// Add title
-const titleText = figma.createText();
-titleText.name = "Title";
-titleText.characters = csOriginalName;
-titleText.fontSize = TITLE_FONT_SIZE;
-titleText.fontName = { family: "Inter", style: "Semi Bold" };
-titleText.fills = [{ type: 'SOLID', color: TITLE_COLOR }];
-// Append to parent FIRST, then set layoutSizing
-containerFrame.appendChild(titleText);
-titleText.layoutSizingHorizontal = 'HUG';
-titleText.layoutSizingVertical = 'HUG';
-
-// Create content row (horizontal: row labels + grid column)
-const contentRow = figma.createFrame();
-contentRow.name = "Content Row";
-contentRow.fills = [];  // Transparent
-contentRow.layoutMode = 'HORIZONTAL';
-contentRow.primaryAxisSizingMode = 'AUTO';
-contentRow.counterAxisSizingMode = 'AUTO';
-contentRow.itemSpacing = LABEL_GAP;
-contentRow.counterAxisAlignItems = 'MIN';  // Align to top
-containerFrame.appendChild(contentRow);
-
-// ============================================================================
-// STEP 5: Create row labels column (left side)
-// ============================================================================
-const rowLabelsFrame = figma.createFrame();
-rowLabelsFrame.name = "Row Labels";
-rowLabelsFrame.fills = [];  // Transparent
-rowLabelsFrame.layoutMode = 'VERTICAL';
-rowLabelsFrame.primaryAxisSizingMode = 'AUTO';
-rowLabelsFrame.counterAxisSizingMode = 'AUTO';
-rowLabelsFrame.counterAxisAlignItems = 'MAX';  // Right-align text
-rowLabelsFrame.itemSpacing = 0;  // No spacing - we'll use fixed heights
-
-// Add spacer for column headers alignment
-// Must account for: column header height + gap + component set's internal edgePadding
-const rowLabelSpacer = figma.createFrame();
-rowLabelSpacer.name = "Spacer";
-rowLabelSpacer.fills = [];
-rowLabelSpacer.resize(10, COLUMN_HEADER_HEIGHT + gap + edgePadding);  // Align with first row inside component set
-rowLabelsFrame.appendChild(rowLabelSpacer);
-// IMPORTANT: Set layoutSizing AFTER appendChild (node must be in auto-layout parent first)
-rowLabelSpacer.layoutSizingVertical = 'FIXED';
-
-// Create row labels - each with VERTICAL layout for direct vertical centering
-// Using VERTICAL layout: primaryAxis = vertical, counterAxis = horizontal
-// So primaryAxisAlignItems = 'CENTER' directly controls vertical centering
-for (let i = 0; i < rowCombinations.length; i++) {
-	const combo = rowCombinations[i];
-	const labelText = rowProps.map(p => combo[p]).join(" / ");
-	const isLastRow = (i === rowCombinations.length - 1);
-
-	// Create a frame to hold the label with VERTICAL layout
-	const rowLabelContainer = figma.createFrame();
-	rowLabelContainer.name = "Row: " + labelText;
-	rowLabelContainer.fills = [];
-	rowLabelContainer.layoutMode = 'VERTICAL';  // VERTICAL so primaryAxis controls Y
-	rowLabelContainer.primaryAxisSizingMode = 'FIXED';  // CRITICAL: Don't hug content, maintain fixed height
-	rowLabelContainer.primaryAxisAlignItems = 'CENTER';  // CENTER = vertically centered within fixed height
-	rowLabelContainer.counterAxisAlignItems = 'MAX';  // MAX = right-aligned horizontally
-
-	// Fixed height = cellHeight only (gap handled separately below)
-	rowLabelContainer.resize(10, cellHeight);
-
-	const label = figma.createText();
-	label.characters = labelText;
-	label.fontSize = LABEL_FONT_SIZE;
-	label.fontName = { family: "Inter", style: "Regular" };
-	label.fills = [{ type: 'SOLID', color: LABEL_COLOR }];
-	label.textAlignHorizontal = 'RIGHT';
-	rowLabelContainer.appendChild(label);
-
-	// Append to parent FIRST, then set layoutSizing properties
-	rowLabelsFrame.appendChild(rowLabelContainer);
-	rowLabelContainer.layoutSizingHorizontal = 'HUG';
-	rowLabelContainer.layoutSizingVertical = 'FIXED';
-
-	// Add gap spacer AFTER the row label (except for the last row)
-	// This separates the gap from the centering calculation entirely
-	if (!isLastRow) {
-		const gapSpacer = figma.createFrame();
-		gapSpacer.name = "Row Gap";
-		gapSpacer.fills = [];
-		gapSpacer.resize(1, gap);
-		rowLabelsFrame.appendChild(gapSpacer);
-		// Plain frames can only use FIXED or FILL (not HUG)
-		gapSpacer.layoutSizingHorizontal = 'FIXED';
-		gapSpacer.layoutSizingVertical = 'FIXED';
-	}
+// Everything this run creates is tracked. If anything throws before the set has
+// moved into its wrapper, those layers are removed again and the file is left
+// as it was. Once the set is in the wrapper nothing is removed, because
+// removing the container would delete the person's component set.
+const created = [];
+function track(node) {
+	created.push(node);
+	return node;
 }
+let containerFrame = null;
+let componentSetWrapper = null;
 
-contentRow.appendChild(rowLabelsFrame);
+try {
+	// Create the main container frame (white background)
+	containerFrame = track(figma.createFrame());
+	containerFrame.name = "Component Container";
+	containerFrame.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }];  // White
+	containerFrame.cornerRadius = 8;
+	containerFrame.layoutMode = 'VERTICAL';
+	containerFrame.primaryAxisSizingMode = 'AUTO';
+	containerFrame.counterAxisSizingMode = 'AUTO';
+	containerFrame.paddingTop = CONTAINER_PADDING;
+	containerFrame.paddingRight = CONTAINER_PADDING;
+	containerFrame.paddingBottom = CONTAINER_PADDING;
+	containerFrame.paddingLeft = CONTAINER_PADDING;
+	containerFrame.itemSpacing = 24;
 
-// ============================================================================
-// STEP 6: Create grid column (column headers + component set)
-// ============================================================================
-const gridColumn = figma.createFrame();
-gridColumn.name = "Grid Column";
-gridColumn.fills = [];  // Transparent
-gridColumn.layoutMode = 'VERTICAL';
-gridColumn.primaryAxisSizingMode = 'AUTO';
-gridColumn.counterAxisSizingMode = 'AUTO';
-gridColumn.itemSpacing = gap;
+	// Add title
+	const titleText = track(figma.createText());
+	titleText.name = "Title";
+	titleText.characters = csOriginalName;
+	titleText.fontSize = TITLE_FONT_SIZE;
+	titleText.fontName = { family: "Inter", style: "Semi Bold" };
+	titleText.fills = [{ type: 'SOLID', color: TITLE_COLOR }];
+	// Append to parent FIRST, then set layoutSizing
+	containerFrame.appendChild(titleText);
+	titleText.layoutSizingHorizontal = 'HUG';
+	titleText.layoutSizingVertical = 'HUG';
 
-// Create column headers row
-const columnHeadersRow = figma.createFrame();
-columnHeadersRow.name = "Column Headers";
-columnHeadersRow.fills = [];
-columnHeadersRow.layoutMode = 'HORIZONTAL';
-columnHeadersRow.resize(csWidth, COLUMN_HEADER_HEIGHT);
-columnHeadersRow.itemSpacing = 0;  // No spacing - we control widths precisely
-columnHeadersRow.paddingLeft = edgePadding;  // Match component set edge padding
-columnHeadersRow.paddingRight = edgePadding;
+	// Create content row (horizontal: row labels + grid column)
+	const contentRow = track(figma.createFrame());
+	contentRow.name = "Content Row";
+	contentRow.fills = [];  // Transparent
+	contentRow.layoutMode = 'HORIZONTAL';
+	contentRow.primaryAxisSizingMode = 'AUTO';
+	contentRow.counterAxisSizingMode = 'AUTO';
+	contentRow.itemSpacing = LABEL_GAP;
+	contentRow.counterAxisAlignItems = 'MIN';  // Align to top
+	containerFrame.appendChild(contentRow);
 
-// Create column header labels - each with width matching cell + gap
-for (let i = 0; i < columnValues.length; i++) {
-	const colValue = columnValues[i];
-	const isLastCol = (i === columnValues.length - 1);
+	// ============================================================================
+	// STEP 5: Create row labels column (left side)
+	// ============================================================================
+	const rowLabelsFrame = track(figma.createFrame());
+	rowLabelsFrame.name = "Row Labels";
+	rowLabelsFrame.fills = [];  // Transparent
+	rowLabelsFrame.layoutMode = 'VERTICAL';
+	rowLabelsFrame.primaryAxisSizingMode = 'AUTO';
+	rowLabelsFrame.counterAxisSizingMode = 'AUTO';
+	rowLabelsFrame.counterAxisAlignItems = 'MAX';  // Right-align text
+	rowLabelsFrame.itemSpacing = 0;  // No spacing - we'll use fixed heights
 
-	const colHeaderContainer = figma.createFrame();
-	colHeaderContainer.name = "Col: " + colValue;
-	colHeaderContainer.fills = [];
-	colHeaderContainer.layoutMode = 'HORIZONTAL';
-	colHeaderContainer.primaryAxisAlignItems = 'CENTER';  // Center horizontally
-	colHeaderContainer.counterAxisAlignItems = 'MAX';  // Align to bottom
+	// Add spacer for column headers alignment
+	// Must account for: column header height + gap + component set's internal edgePadding
+	const rowLabelSpacer = track(figma.createFrame());
+	rowLabelSpacer.name = "Spacer";
+	rowLabelSpacer.fills = [];
+	rowLabelSpacer.resize(10, COLUMN_HEADER_HEIGHT + gap + edgePadding);  // Align with first row inside component set
+	rowLabelsFrame.appendChild(rowLabelSpacer);
+	// IMPORTANT: Set layoutSizing AFTER appendChild (node must be in auto-layout parent first)
+	rowLabelSpacer.layoutSizingVertical = 'FIXED';
 
-	// Set width to match cell + gap (except last column)
-	// Use paddingRight to push the gap to the RIGHT of the centered text area
-	const colWidth = isLastCol ? cellWidth : cellWidth + gap;
-	colHeaderContainer.resize(colWidth, COLUMN_HEADER_HEIGHT);
-	if (!isLastCol) {
-		colHeaderContainer.paddingRight = gap;  // Gap goes right, text centers in cellWidth
+	// Create row labels - each with VERTICAL layout for direct vertical centering
+	// Using VERTICAL layout: primaryAxis = vertical, counterAxis = horizontal
+	// So primaryAxisAlignItems = 'CENTER' directly controls vertical centering
+	for (let i = 0; i < rowCombinations.length; i++) {
+		const combo = rowCombinations[i];
+		const labelText = rowProps.map(p => combo[p]).join(" / ");
+		const isLastRow = (i === rowCombinations.length - 1);
+
+		// Create a frame to hold the label with VERTICAL layout
+		const rowLabelContainer = track(figma.createFrame());
+		rowLabelContainer.name = "Row: " + labelText;
+		rowLabelContainer.fills = [];
+		rowLabelContainer.layoutMode = 'VERTICAL';  // VERTICAL so primaryAxis controls Y
+		rowLabelContainer.primaryAxisSizingMode = 'FIXED';  // CRITICAL: Don't hug content, maintain fixed height
+		rowLabelContainer.primaryAxisAlignItems = 'CENTER';  // CENTER = vertically centered within fixed height
+		rowLabelContainer.counterAxisAlignItems = 'MAX';  // MAX = right-aligned horizontally
+
+		// Fixed height = cellHeight only (gap handled separately below)
+		rowLabelContainer.resize(10, cellHeight);
+
+		const label = track(figma.createText());
+		label.characters = labelText;
+		label.fontSize = LABEL_FONT_SIZE;
+		label.fontName = { family: "Inter", style: "Regular" };
+		label.fills = [{ type: 'SOLID', color: LABEL_COLOR }];
+		label.textAlignHorizontal = 'RIGHT';
+		rowLabelContainer.appendChild(label);
+
+		// Append to parent FIRST, then set layoutSizing properties
+		rowLabelsFrame.appendChild(rowLabelContainer);
+		rowLabelContainer.layoutSizingHorizontal = 'HUG';
+		rowLabelContainer.layoutSizingVertical = 'FIXED';
+
+		// Add gap spacer AFTER the row label (except for the last row)
+		// This separates the gap from the centering calculation entirely
+		if (!isLastRow) {
+			const gapSpacer = track(figma.createFrame());
+			gapSpacer.name = "Row Gap";
+			gapSpacer.fills = [];
+			gapSpacer.resize(1, gap);
+			rowLabelsFrame.appendChild(gapSpacer);
+			// Plain frames can only use FIXED or FILL (not HUG)
+			gapSpacer.layoutSizingHorizontal = 'FIXED';
+			gapSpacer.layoutSizingVertical = 'FIXED';
+		}
 	}
 
-	const label = figma.createText();
-	label.characters = colValue;
-	label.fontSize = LABEL_FONT_SIZE;
-	label.fontName = { family: "Inter", style: "Regular" };
-	label.fills = [{ type: 'SOLID', color: LABEL_COLOR }];
-	label.textAlignHorizontal = 'CENTER';
-	colHeaderContainer.appendChild(label);
+	contentRow.appendChild(rowLabelsFrame);
+
+	// ============================================================================
+	// STEP 6: Create grid column (column headers + component set)
+	// ============================================================================
+	const gridColumn = track(figma.createFrame());
+	gridColumn.name = "Grid Column";
+	gridColumn.fills = [];  // Transparent
+	gridColumn.layoutMode = 'VERTICAL';
+	gridColumn.primaryAxisSizingMode = 'AUTO';
+	gridColumn.counterAxisSizingMode = 'AUTO';
+	gridColumn.itemSpacing = gap;
+
+	// Create column headers row
+	const columnHeadersRow = track(figma.createFrame());
+	columnHeadersRow.name = "Column Headers";
+	columnHeadersRow.fills = [];
+	columnHeadersRow.layoutMode = 'HORIZONTAL';
+	columnHeadersRow.resize(csWidth, COLUMN_HEADER_HEIGHT);
+	columnHeadersRow.itemSpacing = 0;  // No spacing - we control widths precisely
+	columnHeadersRow.paddingLeft = edgePadding;  // Match component set edge padding
+	columnHeadersRow.paddingRight = edgePadding;
+
+	// Create column header labels - each with width matching cell + gap
+	for (let i = 0; i < columnValues.length; i++) {
+		const colValue = columnValues[i];
+		const isLastCol = (i === columnValues.length - 1);
+
+		const colHeaderContainer = track(figma.createFrame());
+		colHeaderContainer.name = "Col: " + colValue;
+		colHeaderContainer.fills = [];
+		colHeaderContainer.layoutMode = 'HORIZONTAL';
+		colHeaderContainer.primaryAxisAlignItems = 'CENTER';  // Center horizontally
+		colHeaderContainer.counterAxisAlignItems = 'MAX';  // Align to bottom
+
+		// Set width to match cell + gap (except last column)
+		// Use paddingRight to push the gap to the RIGHT of the centered text area
+		const colWidth = isLastCol ? cellWidth : cellWidth + gap;
+		colHeaderContainer.resize(colWidth, COLUMN_HEADER_HEIGHT);
+		if (!isLastCol) {
+			colHeaderContainer.paddingRight = gap;  // Gap goes right, text centers in cellWidth
+		}
+
+		const label = track(figma.createText());
+		label.characters = colValue;
+		label.fontSize = LABEL_FONT_SIZE;
+		label.fontName = { family: "Inter", style: "Regular" };
+		label.fills = [{ type: 'SOLID', color: LABEL_COLOR }];
+		label.textAlignHorizontal = 'CENTER';
+		colHeaderContainer.appendChild(label);
+
+		// Append to parent FIRST, then set layoutSizing
+		columnHeadersRow.appendChild(colHeaderContainer);
+		colHeaderContainer.layoutSizingHorizontal = 'FIXED';
+		colHeaderContainer.layoutSizingVertical = 'FILL';
+	}
 
 	// Append to parent FIRST, then set layoutSizing
-	columnHeadersRow.appendChild(colHeaderContainer);
-	colHeaderContainer.layoutSizingHorizontal = 'FIXED';
-	colHeaderContainer.layoutSizingVertical = 'FILL';
+	gridColumn.appendChild(columnHeadersRow);
+	columnHeadersRow.layoutSizingHorizontal = 'FIXED';
+	columnHeadersRow.layoutSizingVertical = 'FIXED';
+
+	// Create a wrapper frame to hold the component set (since component sets don't work well in auto-layout)
+	componentSetWrapper = track(figma.createFrame());
+	componentSetWrapper.name = "Component Set Wrapper";
+	componentSetWrapper.fills = [];
+	componentSetWrapper.resize(csWidth, csHeight);
+
+	// Append to parent FIRST, then set layoutSizing
+	gridColumn.appendChild(componentSetWrapper);
+	componentSetWrapper.layoutSizingHorizontal = 'FIXED';
+	componentSetWrapper.layoutSizingVertical = 'FIXED';
+
+	contentRow.appendChild(gridColumn);
+
+	// ============================================================================
+	// STEP 7: Place the container
+	// On a re-run it goes in the old container's parent, directly above it in the
+	// layer list (children[0] is the bottom layer): it takes the old one's index
+	// and x/y once the old one is removed. Beside a kept container it sits to the
+	// right of the width recorded before the set moved out.
+	// On a first run it goes on the set's own page, at the set's original location.
+	// ============================================================================
+	if (oldContainer) {
+		oldParent.insertChild(oldIndex + 1, containerFrame);
+		containerFrame.x = keptReason ? oldX + oldWidth + KEPT_CONTAINER_GAP : oldX;
+		containerFrame.y = oldY;
+	} else {
+		page.appendChild(containerFrame);
+		containerFrame.x = csAbsX - CONTAINER_PADDING - 120;  // Account for row labels width
+		containerFrame.y = csAbsY - CONTAINER_PADDING - TITLE_FONT_SIZE - 24 - COLUMN_HEADER_HEIGHT - gap;
+	}
+
+	// ============================================================================
+	// STEP 8: Move the set into its wrapper, then remove the old container
+	// ============================================================================
+
+	// Reparenting preserves the node ID — placed instances are unaffected
+	componentSetWrapper.appendChild(componentSet);
+} catch (e) {
+	if (componentSet.parent !== componentSetWrapper) {
+		let k = 0;
+		for (let i = created.length - 1; i >= 0; i--) {
+			const node = created[i];
+			try {
+				if (!node.removed) {
+					node.remove();
+					k++;
+				}
+			} catch (_) {}
+		}
+		const msg = (e && e.message) ? e.message : String(e);
+		throw new Error(msg + " (removed the " + k + " layers this run created)");
+	}
+	throw e;
 }
 
-// Append to parent FIRST, then set layoutSizing
-gridColumn.appendChild(columnHeadersRow);
-columnHeadersRow.layoutSizingHorizontal = 'FIXED';
-columnHeadersRow.layoutSizingVertical = 'FIXED';
-
-// Create a wrapper frame to hold the component set (since component sets don't work well in auto-layout)
-const componentSetWrapper = figma.createFrame();
-componentSetWrapper.name = "Component Set Wrapper";
-componentSetWrapper.fills = [];
-componentSetWrapper.resize(csWidth, csHeight);
-
-// Append to parent FIRST, then set layoutSizing
-gridColumn.appendChild(componentSetWrapper);
-componentSetWrapper.layoutSizingHorizontal = 'FIXED';
-componentSetWrapper.layoutSizingVertical = 'FIXED';
-
-contentRow.appendChild(gridColumn);
-
-// ============================================================================
-// STEP 7: Place the container
-// On a re-run it goes in the old container's parent, directly above it in the
-// layer list (children[0] is the bottom layer): it takes the old one's index
-// and x/y once the old one is removed. Beside a kept container it sits to the
-// right of the width recorded before the set moved out.
-// On a first run it goes on the set's own page, at the set's original location.
-// ============================================================================
-if (oldContainer) {
-	oldParent.insertChild(oldIndex + 1, containerFrame);
-	containerFrame.x = keptReason ? oldX + oldWidth + KEPT_CONTAINER_GAP : oldX;
-	containerFrame.y = oldY;
-} else {
-	page.appendChild(containerFrame);
-	containerFrame.x = csAbsX - CONTAINER_PADDING - 120;  // Account for row labels width
-	containerFrame.y = csAbsY - CONTAINER_PADDING - TITLE_FONT_SIZE - 24 - COLUMN_HEADER_HEIGHT - gap;
-}
-
-// ============================================================================
-// STEP 8: Move the set into its wrapper, then remove the old container
-// ============================================================================
-
-// Reparenting preserves the node ID — placed instances are unaffected
-componentSetWrapper.appendChild(componentSet);
 componentSet.x = 0;
 componentSet.y = 0;
 
@@ -3069,9 +3100,14 @@ if (oldContainer && !keptReason) {
 
 // Select on the set's own page (each page keeps its own selection); zoom only
 // when that page is the one in view
-page.selection = [containerFrame];
+// The arrange is done; a failure here must not undo or fail it
+try {
+	page.selection = [containerFrame];
+} catch (_) {}
 if (onCurrentPage) {
-	figma.viewport.scrollAndZoomIntoView([containerFrame]);
+	try {
+		figma.viewport.scrollAndZoomIntoView([containerFrame]);
+	} catch (_) {}
 }
 
 return {
