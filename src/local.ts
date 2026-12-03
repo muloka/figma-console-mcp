@@ -56,7 +56,13 @@ import {
 	heldPinStatusWarning,
 } from "./core/websocket-server.js";
 import { WebSocketConnector } from "./core/websocket-connector.js";
-import { DesignSystemManifestCache, invalidateAfterVariableWrite } from "./core/design-system-manifest.js";
+import {
+	DesignSystemManifestCache,
+	getCategories,
+	getTokenSummary,
+	invalidateAfterVariableWrite,
+	searchComponents,
+} from "./core/design-system-manifest.js";
 import { ensureManifest, type ManifestBuildResult } from "./core/manifest-build.js";
 import { VariablesCache, cacheGeneration, setCacheIfCurrent } from "./core/variables-cache.js";
 import {
@@ -1961,10 +1967,6 @@ class LocalFigmaConsoleMCP {
 			},
 			async ({ forceRefresh }) => {
 				try {
-					const { getCategories, getTokenSummary } = await import(
-						"./core/design-system-manifest.js"
-					);
-
 					const { cacheEntry, fileKey, wasLoaded, componentsError, variablesError } =
 						await ensureDesignSystemCache({ forceRefresh });
 					const categories = getCategories(cacheEntry.manifest);
@@ -2102,9 +2104,6 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					// Determine if this is a library search or local search
 					let resolvedLibraryKey = libraryFileKey;
 					if (!resolvedLibraryKey && libraryFileUrl) {
-						const { extractFileKey } = await import(
-							"./core/figma-api.js"
-						);
 						resolvedLibraryKey = extractFileKey(libraryFileUrl) ?? undefined;
 					}
 
@@ -2252,30 +2251,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					}
 
 					// LOCAL SEARCH PATH: Use cached design system manifest (existing behavior)
-					const { searchComponents } = await import(
-						"./core/design-system-manifest.js"
-					);
-
 					// Auto-load design system cache if needed (no error returned to user)
 					const { cacheEntry, warning: cacheWarning } =
 						await ensureDesignSystemCache();
-					if (!cacheEntry) {
-						return {
-							content: [
-								{
-									type: "text",
-									text: JSON.stringify(
-										{
-											error:
-												"Could not load design system data. Make sure the Desktop Bridge plugin is running.",
-											hint: "If you're trying to search a published library from another file, pass the libraryFileKey or libraryFileUrl parameter.",
-										},
-									),
-								},
-							],
-							isError: true,
-						};
-					}
 
 					const effectiveLimit = Math.min(limit || 10, 25);
 					const results = searchComponents(cacheEntry.manifest, query || "", {
@@ -2366,22 +2344,6 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 					// Auto-load design system cache if needed
 					const { cacheEntry, warning } = await ensureDesignSystemCache();
-					if (!cacheEntry) {
-						return {
-							content: [
-								{
-									type: "text",
-									text: JSON.stringify(
-										{
-											error:
-												"Could not load design system data. Make sure the Desktop Bridge plugin is running.",
-										},
-									),
-								},
-							],
-							isError: true,
-						};
-					}
 
 					// Search for the component
 					let component: any = null;
@@ -2503,22 +2465,6 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				try {
 					// Auto-load design system cache if needed
 					const { cacheEntry, warning } = await ensureDesignSystemCache();
-					if (!cacheEntry) {
-						return {
-							content: [
-								{
-									type: "text",
-									text: JSON.stringify(
-										{
-											error:
-												"Could not load design system data. Make sure the Desktop Bridge plugin is running.",
-										},
-									),
-								},
-							],
-							isError: true,
-						};
-					}
 
 					const tokens = cacheEntry.manifest.tokens;
 					const effectiveLimit = Math.min(limit || 50, 100);
@@ -2663,9 +2609,6 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					// Resolve file key from URL or direct key
 					let fileKey = libraryFileKey;
 					if (!fileKey && libraryFileUrl) {
-						const { extractFileKey } = await import(
-							"./core/figma-api.js"
-						);
 						fileKey = extractFileKey(libraryFileUrl) ?? undefined;
 						if (!fileKey) {
 							return {
