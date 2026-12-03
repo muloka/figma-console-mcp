@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Fixes for common problems with figma-console-mcp and its Figma plugin. The plugin, the Desktop Bridge in these docs, is called **Toko Relay** in Figma's menus. Its own [README](../figma-desktop-bridge/README.md) explains the plugin window in more detail.
+Fixes for common problems with figma-console-mcp and its Figma plugin, **Toko Relay**. The plugin's own [README](../figma-desktop-bridge/README.md) explains the plugin window in more detail.
 
 ## Connection problems: start here
 

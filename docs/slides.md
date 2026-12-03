@@ -225,13 +225,13 @@ The AI creates the slides with `figma_create_slide` and adds the section title w
 
 ### Editor Type Detection
 
-The Desktop Bridge plugin reports `figma.editorType` when it connects to the MCP server. When the plugin is running inside a Figma Slides presentation, the server automatically makes all 15 Slides tools available. When running in a Figma Design file or FigJam board, the Slides tools are hidden and runtime guards prevent accidental use.
+The Toko Relay plugin reports `figma.editorType` when it connects to the MCP server. When the plugin is running inside a Figma Slides presentation, the server automatically makes all 15 Slides tools available. When running in a Figma Design file or FigJam board, the Slides tools are hidden and runtime guards prevent accidental use.
 
 This means there is no configuration toggle or mode switch. The tools appear based on context.
 
 ### Same Plugin, New Canvas
 
-Slides support uses the **same Desktop Bridge plugin** you already have installed. There is no separate plugin for Slides. Open any Figma Slides presentation, run the Desktop Bridge plugin, and the Slides tools become available alongside the standard toolset.
+Slides support uses the **same Toko Relay plugin** you already have installed. There is no separate plugin for Slides. Open any Figma Slides presentation, run the Toko Relay plugin, and the Slides tools become available alongside the standard toolset.
 
 ### Runtime Safety
 
@@ -254,7 +254,7 @@ If a Slides tool is called while connected to a Figma Design file or FigJam boar
 </Steps>
 
 <Info>
-If you have not set up the Desktop Bridge plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for Figma Design files, FigJam boards, and Slides presentations.
+If you have not set up the Toko Relay plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for Figma Design files, FigJam boards, and Slides presentations.
 </Info>
 
 ---

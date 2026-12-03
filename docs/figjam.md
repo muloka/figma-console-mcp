@@ -188,13 +188,13 @@ The AI calls `figjam_get_connections` to return the complete edge list with star
 
 ### Editor Type Detection
 
-The Desktop Bridge plugin reports `figma.editorType` when it connects to the MCP server. When the plugin is running inside a FigJam board, the server automatically makes all 9 FigJam tools available. When running in a Figma Design file, the FigJam tools are hidden and runtime guards prevent accidental use.
+The Toko Relay plugin reports `figma.editorType` when it connects to the MCP server. When the plugin is running inside a FigJam board, the server automatically makes all 9 FigJam tools available. When running in a Figma Design file, the FigJam tools are hidden and runtime guards prevent accidental use.
 
 This means there is no configuration toggle or mode switch. The tools appear based on context.
 
 ### Same Plugin, New Canvas
 
-FigJam support uses the **same Desktop Bridge plugin** you already have installed. There is no separate plugin for FigJam. Open any FigJam board, run the Desktop Bridge plugin, and the FigJam tools become available alongside the standard toolset.
+FigJam support uses the **same Toko Relay plugin** you already have installed. There is no separate plugin for FigJam. Open any FigJam board, run the Toko Relay plugin, and the FigJam tools become available alongside the standard toolset.
 
 ### Runtime Safety
 
@@ -217,7 +217,7 @@ If a FigJam tool is called while connected to a Figma Design file, it returns a 
 </Steps>
 
 <Info>
-If you have not set up the Desktop Bridge plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for both Figma Design files and FigJam boards.
+If you have not set up the Toko Relay plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for both Figma Design files and FigJam boards.
 </Info>
 
 ---

@@ -118,7 +118,7 @@ figma_navigate({
 })
 ```
 
-**Local Mode:** Switches the active file among files that already have the Desktop Bridge plugin running. Does NOT launch a browser or open files — open the target file in Figma Desktop and run the Desktop Bridge plugin in it first.
+**Local Mode:** Switches the active file among files that already have the Toko Relay plugin running. Does NOT launch a browser or open files — open the target file in Figma Desktop and run the Toko Relay plugin in it first.
 
 **`lock` (optional, Local Mode):** Pass `lock: true` to pin the target file. Once pinned, new plugin connections, reconnects, and your own selection/page changes in *other* files will not move the command target — so an AI agent can work in one file while you work in another without writes routing to the wrong file. The pin auto-releases when the pinned file's plugin disconnects or navigates to a different file; switching to another file (or passing `lock: false`) also releases it. Use `figma_list_open_files` to check the current `targetLocked` state before a write batch.
 
@@ -178,7 +178,7 @@ figma_get_status()
 
 **Best Practice:**
 - Call this tool first when starting a session in local mode
-- If `setup.valid` is false, guide user to install and run the Desktop Bridge Plugin
+- If `setup.valid` is false, guide user to install and run the Toko Relay plugin
 
 ---
 
@@ -718,7 +718,7 @@ figma_get_file_for_plugin({
 
 ## ✏️ Design Creation Tools
 
-> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. The plugin connects via WebSocket.
+> **⚠️ Requires Toko Relay plugin**: These tools require the Toko Relay plugin running in Figma. The plugin connects via WebSocket.
 
 ### Targeting a file (`fileKey`)
 
@@ -828,7 +828,7 @@ frame.paddingRight = 16;
 
 ## 🔧 Variable Management Tools
 
-> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. The plugin connects via WebSocket.
+> **⚠️ Requires Toko Relay plugin**: These tools require the Toko Relay plugin running in Figma. The plugin connects via WebSocket.
 
 ### `figma_create_variable_collection`
 
@@ -1224,7 +1224,7 @@ figma_setup_design_tokens({
 
 ## 🧩 Component Tools
 
-> **⚠️ Requires Desktop Bridge Plugin**: These tools require the Desktop Bridge plugin running in Figma. The plugin connects via WebSocket.
+> **⚠️ Requires Toko Relay plugin**: These tools require the Toko Relay plugin running in Figma. The plugin connects via WebSocket.
 
 ### `figma_search_components`
 
@@ -1409,7 +1409,7 @@ figma_get_library_variables({
 - `filters`: echoed back so you can verify
 - `collections[]`: `[{ libraryName, collectionKey, collectionName, variableCount, variables: [{ key, name, resolvedType }] }]`
 
-**Plan requirements:** Works on **all Figma plans**. Requires the Desktop Bridge plugin to be running. Only libraries the user has explicitly enabled in the current file appear (subscribing libraries is UI-only — the Plugin API cannot subscribe libraries for you).
+**Plan requirements:** Works on **all Figma plans**. Requires the Toko Relay plugin to be running. Only libraries the user has explicitly enabled in the current file appear (subscribing libraries is UI-only — the Plugin API cannot subscribe libraries for you).
 
 ---
 
@@ -1451,7 +1451,7 @@ await figma_set_fills({
 **Errors:**
 - If the source library isn't subscribed by the current file, returns a specific hint pointing to **Figma > Assets panel > Libraries**. The Plugin API rejects with a generic message; this tool detects the pattern and explains it.
 
-**Plan requirements:** Works on **all Figma plans**. Requires the Desktop Bridge plugin.
+**Plan requirements:** Works on **all Figma plans**. Requires the Toko Relay plugin.
 
 ---
 
@@ -1625,7 +1625,7 @@ figma_arrange_component_set({
 
 Add a Figma Slot to a component via the GA `createSlot()` API. The linked SLOT component property is created automatically and named after the slot — renaming the slot later renames the property.
 
-**Mode:** Local (requires Desktop Bridge)
+**Mode:** Local (requires Toko Relay)
 
 ```javascript
 figma_create_slot({
@@ -1643,13 +1643,13 @@ For a COMPONENT_SET, call once per variant component — each variant gets its o
 
 List slots on a COMPONENT, COMPONENT_SET (aggregated across variants, each tagged with `variantId`/`variantName`), or INSTANCE. Returns ids, names, property keys, dimensions, layout mode, and current children. Use on an instance before `figma_append_to_slot` to discover slot names.
 
-**Mode:** Local (requires Desktop Bridge)
+**Mode:** Local (requires Toko Relay)
 
 ### `figma_append_to_slot`
 
 Populate a slot on a component instance. Slot content **cannot** be set through `figma_set_instance_properties` — Figma rejects slot values there by design; this tool is the population path.
 
-**Mode:** Local (requires Desktop Bridge)
+**Mode:** Local (requires Toko Relay)
 
 ```javascript
 // Clone an existing node into the slot
@@ -1673,13 +1673,13 @@ Notes: main components can't be appended (clone an instance instead); in NONE-la
 
 Clear all content from a slot on an instance. Takes `slotId` or `instanceId` + `slotName`.
 
-**Mode:** Local (requires Desktop Bridge)
+**Mode:** Local (requires Toko Relay)
 
 ### `figma_add_slot_property`
 
 Retrofit an existing frame as a slot: adds a SLOT component property and binds the frame to it via `componentPropertyReferences.slotContentId`. Prefer `figma_create_slot` for new slots. Supports `description` and `preferredValues` (the components the slot should accept). Works on standalone components and on component sets (bind a frame inside any variant). Existing property references on the frame are preserved.
 
-**Mode:** Local (requires Desktop Bridge)
+**Mode:** Local (requires Toko Relay)
 
 ---
 
@@ -2101,7 +2101,7 @@ figma_get_token_values({
 Before using write tools, ensure the following:
 
 1. ✅ Running in **Local Mode** (NPX/Git)
-2. ✅ **Desktop Bridge plugin** is running in your Figma file
+2. ✅ **Toko Relay plugin** is running in your Figma file
 3. ✅ `figma_get_status` returns `setup.valid: true`
 
 ---
@@ -2354,7 +2354,7 @@ figma_delete_comment({
 
 ## 📝 Annotation Tools
 
-Annotation tools require the Desktop Bridge plugin to be running in Figma. Annotations are distinct from comments: they are node-level design specs that can pin specific properties (fills, width, typography, etc.) and support markdown-formatted labels. Designers use them to communicate animation timings, accessibility requirements, interaction specs, and other implementation details.
+Annotation tools require the Toko Relay plugin to be running in Figma. Annotations are distinct from comments: they are node-level design specs that can pin specific properties (fills, width, typography, etc.) and support markdown-formatted labels. Designers use them to communicate animation timings, accessibility requirements, interaction specs, and other implementation details.
 
 ### `figma_get_annotations`
 
@@ -2748,7 +2748,7 @@ figma_scan_code_accessibility({
 
 ## 📌 FigJam Tools
 
-FigJam tools only work when the Desktop Bridge plugin is running in a FigJam board (`editorType === 'figjam'`). They return clear errors when used in Figma Design files.
+FigJam tools only work when the Toko Relay plugin is running in a FigJam board (`editorType === 'figjam'`). They return clear errors when used in Figma Design files.
 
 ### `figjam_create_sticky`
 

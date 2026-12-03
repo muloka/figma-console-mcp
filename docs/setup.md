@@ -122,7 +122,7 @@ Find your client's MCP config file and add:
 
 #### Install the plugin
 
-The plugin, the Desktop Bridge in these docs, is called **Toko Relay** in Figma's menus. It connects over a local WebSocket, so Figma needs no special launch flags, and the plugin stays installed across Figma restarts.
+The plugin, **Toko Relay**, connects over a local WebSocket, so Figma needs no special launch flags, and it stays installed across Figma restarts.
 
 **Import folder:** the MCP server copies the plugin files to `~/.figma-console-mcp/toko-relay/` every time it starts. Import from this folder. Its path doesn't change between updates.
 

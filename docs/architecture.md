@@ -2,7 +2,7 @@
 
 How `@muloka/figma-console-mcp` connects AI clients to Figma Desktop, routes commands across open files, manages caches and concurrent reads, and cleans up server processes.
 
-Figma's menus call the plugin **Toko Relay**; the codebase and this page still refer to the bridge layer as the **Desktop Bridge**. For data flow, threat model, and network boundaries, see [Security and privacy](security.md).
+The plugin is **Toko Relay**; its code lives in `figma-desktop-bridge/`. For data flow, threat model, and network boundaries, see [Security and privacy](security.md).
 
 ---
 

@@ -159,14 +159,14 @@ This guide shows real-world scenarios for using Figma Console MCP in your workfl
 
 ## ✏️ Design Creation
 
-These scenarios require the Desktop Bridge plugin. The plugin connects via WebSocket.
+These scenarios require the Toko Relay plugin. The plugin connects via WebSocket.
 
 ### Scenario 11: Create Component Variants with Variables
 
 **Your situation:** You want to create a complete button component set with multiple variants, sizes, and states—all bound to design system variables.
 
 **Prerequisites:**
-- Local mode with Desktop Bridge plugin running
+- Local mode with Toko Relay plugin running
 - Design system variables defined (colors, spacing, radius)
 
 **What to say:**
@@ -526,11 +526,11 @@ See also:
 
 ## 🐛 Plugin Development & Debugging
 
-> **Limited availability.** Console monitoring captures logs from the Desktop Bridge plugin sandbox only. Monitoring a separate plugin's console is not supported — Figma allows only one plugin to run at a time, and each plugin has an isolated console. Upstream's earlier versions did this through the Chrome DevTools Protocol (CDP), which doesn't fit the current WebSocket bridge architecture.
+> **Limited availability.** Console monitoring captures logs from the Toko Relay plugin sandbox only. Monitoring a separate plugin's console is not supported — Figma allows only one plugin to run at a time, and each plugin has an isolated console. Upstream's earlier versions did this through the Chrome DevTools Protocol (CDP), which doesn't fit the current WebSocket bridge architecture.
 
 ### Scenario: Simple Plugin Debugging
 
-**Your situation:** You're developing a Figma plugin and want to see console output from the Desktop Bridge plugin itself.
+**Your situation:** You're developing a Figma plugin and want to see console output from the Toko Relay plugin itself.
 
 **What to say to your AI assistant:**
 
@@ -539,7 +539,7 @@ See also:
 ```
 
 **What happens:**
-1. AI retrieves console logs from the Desktop Bridge plugin sandbox
+1. AI retrieves console logs from the Toko Relay plugin sandbox
 2. Shows errors, warnings, and log statements with timestamps
 
 **Follow-up prompts:**
@@ -547,4 +547,4 @@ See also:
 - "What does this stack trace mean?"
 - "Help me fix this error"
 
-**Note:** These console tools capture output from the Desktop Bridge plugin (code.js), not from other plugins running in Figma. To debug a separate plugin, you would need to use Figma's built-in DevTools (Help → Debugging → Open DevTools) alongside the MCP tools.
+**Note:** These console tools capture output from the Toko Relay plugin (code.js), not from other plugins running in Figma. To debug a separate plugin, you would need to use Figma's built-in DevTools (Help → Debugging → Open DevTools) alongside the MCP tools.

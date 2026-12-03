@@ -228,7 +228,7 @@ Any MCP-compatible client: Claude Desktop, Claude Code, GitHub Copilot (VS Code 
 
 ### Do I need Node.js installed?
 
-Yes. Figma Console MCP runs locally (NPX/Git) and needs Node.js 22+, plus Figma Desktop with the Desktop Bridge plugin.
+Yes. Figma Console MCP runs locally (NPX/Git) and needs Node.js 22+, plus Figma Desktop with the Toko Relay plugin.
 
 ### Is this free?
 
