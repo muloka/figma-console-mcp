@@ -7,7 +7,7 @@
 		"repository": "https://github.com/southleft/figma-console-mcp",
 		"note": "Fork tracking upstream. See .notes/UPSTREAM-SYNC.md for the delta and sync strategy (canonical source)."
 	},
-	"description": "The most comprehensive MCP server for Figma — design tokens, variables, components, write tools, version history diff, accessibility audits, FigJam, Slides, and more. Local Mode over a WebSocket Desktop Bridge plugin.",
+	"description": "Local-only MCP server connecting AI agents to Figma Desktop through the Toko Relay plugin: read and write variables and tokens, components, nodes, FigJam and Slides; diff versions; audit accessibility; run Plugin API code. No cloud; Figma token optional. Independently maintained fork.",
 	"type": "module",
 	"main": "dist/local.js",
 	"types": "dist/local.d.ts",
