@@ -43,7 +43,7 @@ import { registerDesignSystemTools } from "./core/design-system-tools.js";
 import { registerLibraryTools, registerLibraryVariableTools } from "./core/library-tools.js";
 import { registerAccessibilityTools } from "./core/accessibility-tools.js";
 import { registerDiagnoseTool } from "./core/diagnose-tool.js";
-import { PLUGIN_MENU_PATH, PLUGIN_NAME, pluginUpdateHint } from "./core/plugin-name.js";
+import { PLUGIN_MENU_PATH, PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, OLD_PLUGIN_NAME, pluginUpdateHint } from "./core/plugin-name.js";
 import { pluginImportDir, setupStablePluginDir } from "./core/plugin-import-dir.js";
 import { registerWriteTools } from "./core/write-tools.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
@@ -156,10 +156,10 @@ This MCP server enables AI-assisted design creation in Figma. Follow these manda
 ### SETUP (read first if any tool reports no Figma connection)
 Call figma_get_status and read its \`pluginPath\` field — never guess or hardcode that path.
 Then tell the user to run \`npx @muloka/figma-console-mcp --print-path\` and import the printed
-manifest.json in Figma: Plugins → Development → Import plugin from manifest. Then run it:
-Plugins → Development → ${PLUGIN_NAME}. On macOS that
+manifest.json in Figma: Plugins → Development → Import plugin from manifest. On macOS that
 folder is hidden, so the file dialog will not show it: tell them to press Cmd+Shift+G in the
 dialog and paste the path. (On Windows the folder is visible; navigate to it normally.)
+Then run it: Plugins → Development → ${PLUGIN_NAME}.
 
 ### VISUAL VALIDATION WORKFLOW (Required)
 After creating or modifying ANY visual design elements:
@@ -1444,7 +1444,7 @@ class LocalFigmaConsoleMCP {
 												: this.wsStartupError?.code === "EADDRINUSE"
 													? `❌ All WebSocket ports ${this.wsPreferredPort}-${this.wsPreferredPort + 9} are in use`
 													: this.wsActualPort !== null && this.wsActualPort !== this.wsPreferredPort
-													? `❌ WebSocket server running on port ${this.wsActualPort} (fallback) but no plugin connected. Restart the ${PLUGIN_NAME} plugin in Figma to reconnect.`
+													? `❌ WebSocket server running on port ${this.wsActualPort} (fallback) but no plugin connected. Restart the ${PLUGIN_NAME_WITH_OLD} plugin in Figma to reconnect.`
 													: "❌ No connection to Figma Desktop",
 											setupInstructions: !setupValid
 												? this.wsStartupError?.code === "EADDRINUSE"
@@ -1460,8 +1460,8 @@ class LocalFigmaConsoleMCP {
 												? this.wsStartupError?.code === "EADDRINUSE"
 													? `All WebSocket ports in range ${this.wsPreferredPort}-${this.wsPreferredPort + 9} are in use — most likely multiple Claude Desktop tabs or terminal sessions are running the Figma Console MCP server. Ask the user to close some sessions and restart.`
 													: this.wsActualPort !== null && this.wsActualPort !== this.wsPreferredPort
-														? `Server is running on fallback port ${this.wsActualPort} (port ${this.wsPreferredPort} was taken by another instance). The ${PLUGIN_NAME} plugin is not connected. TELL THE USER: Close and reopen the ${PLUGIN_NAME} plugin in Figma to reconnect. The plugin scans the whole port range (9223–9232) on launch and will pick up this server automatically.`
-														: `No connection to Figma Desktop. Open the ${PLUGIN_NAME} plugin in Figma to connect.${this.getPluginPath() ? ' Plugin manifest: ' + this.getPluginPath() : ''}`
+														? `Server is running on fallback port ${this.wsActualPort} (port ${this.wsPreferredPort} was taken by another instance). The ${PLUGIN_NAME_WITH_OLD} plugin is not connected. TELL THE USER: Close and reopen the ${PLUGIN_NAME_WITH_OLD} plugin in Figma to reconnect. The plugin scans the whole port range (9223–9232) on launch and will pick up this server automatically.`
+														: `No connection to Figma Desktop. Open the ${PLUGIN_NAME_WITH_OLD} plugin in Figma to connect.${this.getPluginPath() ? ' Plugin manifest: ' + this.getPluginPath() : ''}`
 												: activeTransport === "websocket"
 													? `Connected via WebSocket Bridge to "${currentFileName || "unknown file"}" on port ${this.wsActualPort}. All design tools and console monitoring tools are available. Console logs are captured from the plugin sandbox (code.js). IMPORTANT: Always verify the file name before destructive operations when multiple files have the plugin open.`
 													: "All tools are ready to use.",
@@ -3818,12 +3818,11 @@ if (currentFile === entryFile) {
 					"Import plugin from manifest). The MCP server refreshes the\n" +
 					"plugin files in this directory on every startup.\n" +
 					"\n" +
-					"Re-importing after a package update is OPTIONAL — most\n" +
-					"upgrades stay wire-compatible with the previous plugin.\n" +
-					"Re-import only when release notes call for it, or when you\n" +
-					"want the latest cosmetic touches (status-pill copy, plugin\n" +
-					"version reporting). Figma caches plugin files at the app\n" +
-					"level, so re-importing is what makes Figma pick up changes.\n"
+					"In 0.6.6 the plugin was renamed, so importing this manifest\n" +
+					"adds it as a new entry. Then remove the old \"" + OLD_PLUGIN_NAME + "\"\n" +
+					"entry: Plugins → Development → Manage plugins in development.\n" +
+					"Figma caches plugin files at the app level, so importing is\n" +
+					"what makes Figma pick up changes.\n"
 				);
 				process.exit(0);
 			}

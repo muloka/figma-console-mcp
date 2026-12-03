@@ -103,7 +103,8 @@ describe("where the hint appears", () => {
 		const result = await handler!({ verbose: false });
 		const report: string = JSON.parse(result.content[0].text).report;
 		expect(report).toContain(pluginUpdateHint(1, "/x/manifest.json"));
-		expect(report).toContain("Until then");
+		expect(report).toContain("Until you re-import, recently added or fixed plugin features may silently misbehave. " + pluginUpdateHint(1, "/x/manifest.json"));
+		expect(report).not.toContain("so re-import it");
 	});
 
 	it("figma_get_status hints only files that need an update", () => {

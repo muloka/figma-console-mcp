@@ -65,6 +65,20 @@ describe("Desktop Bridge plugin assets parse", () => {
 		}
 	});
 
+	it("ui.html's inline scripts contain nothing Figma's import-expression scanner rejects", () => {
+		const html = fs.readFileSync(path.join(PLUGIN_DIR, "ui.html"), "utf8");
+		const scanner = /^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/m;
+		extractScriptBlocks(html).forEach((block, i) => {
+			const m = scanner.exec(block);
+			if (m) {
+				const line = block.slice(0, m.index).split("\n").length;
+				throw new Error(
+					`Figma-loader bait in ui.html script block ${i}, line ${line}: ${JSON.stringify(m[0].slice(-90))}`,
+				);
+			}
+		});
+	});
+
 	it("ui.html contains at least one inline <script> block", () => {
 		const html = fs.readFileSync(path.join(PLUGIN_DIR, "ui.html"), "utf8");
 		expect(extractScriptBlocks(html).length).toBeGreaterThan(0);

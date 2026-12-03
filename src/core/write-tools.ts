@@ -2854,8 +2854,9 @@ componentSet.resize(csWidth, csHeight);
 // ============================================================================
 
 // Everything this run creates is tracked. If anything throws before the set has
-// moved into its wrapper, those layers are removed again and the file is left
-// as it was. Once the set is in the wrapper nothing is removed, because
+// moved into its wrapper, those layers are removed again; the component set keeps
+// the changes earlier steps made to it (layout, stroke, variant positions,
+// resize). Once the set is in the wrapper nothing is removed, because
 // removing the container would delete the person's component set.
 const created = [];
 function track(node) {

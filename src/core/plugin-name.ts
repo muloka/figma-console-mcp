@@ -13,6 +13,9 @@ export const PLUGIN_NAME = "Toko Relay";
 /** The name the plugin shipped under before it was renamed. */
 export const OLD_PLUGIN_NAME = "Figma Desktop Bridge";
 
+/** The plugin's name with the old one, for replies that send a person to open it mid-upgrade. */
+export const PLUGIN_NAME_WITH_OLD = `${PLUGIN_NAME} (formerly ${OLD_PLUGIN_NAME})`;
+
 /** Where a person finds the plugin in Figma, naming the old entry too. */
 export const PLUGIN_MENU_PATH = `Plugins → Development → ${PLUGIN_NAME} (formerly ${OLD_PLUGIN_NAME})`;
 

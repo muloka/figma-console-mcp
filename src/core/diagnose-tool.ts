@@ -11,7 +11,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MCP_NAME, withIdentity } from "./identity.js";
-import { PLUGIN_NAME, pluginUpdateHint } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, pluginUpdateHint } from "./plugin-name.js";
 
 export interface DiagnoseToolOptions {
 	/** Server build version (e.g. from package.json) */
@@ -82,12 +82,12 @@ function buildReport(opts: DiagnoseToolOptions): string {
 			const importedRevision = sameVersion ? `, revision ${plugin.forkPluginRevision ?? 0}` : "";
 			const bundledRevision = sameVersion ? `, revision ${opts.getBundledForkPluginRevision?.() ?? 0}` : "";
 			lines.push(
-				`- ⚠️ **Plugin update available**: the imported plugin${plugin.pluginVersion ? ` (v${plugin.pluginVersion}${importedRevision})` : " (version unknown — very old)"} is older than the plugin files this server ships (v${bundledVersion}${bundledRevision}). Figma caches plugin files, so re-import it. ${pluginUpdateHint(plugin.forkPluginRevision, opts.getPluginPath?.() ?? null)} Until then, recently added or fixed plugin features may silently misbehave.`,
+				`- ⚠️ **Plugin update available**: the imported plugin${plugin.pluginVersion ? ` (v${plugin.pluginVersion}${importedRevision})` : " (version unknown — very old)"} is older than the plugin files this server ships (v${bundledVersion}${bundledRevision}). Figma caches plugin files. Until you re-import, recently added or fixed plugin features may silently misbehave. ${pluginUpdateHint(plugin.forkPluginRevision, opts.getPluginPath?.() ?? null)}`,
 			);
 		}
 	} else {
-		lines.push(`- ⚠️ The ${PLUGIN_NAME} plugin not connected${plugin.port ? ` (server is listening on port ${plugin.port})` : ""}.`);
-		lines.push("- To fix: open the " + PLUGIN_NAME + " plugin in Figma Desktop. If it was already running, close and reopen it once.");
+		lines.push(`- ⚠️ The ${PLUGIN_NAME_WITH_OLD} plugin is not connected${plugin.port ? ` (server is listening on port ${plugin.port})` : ""}.`);
+		lines.push("- To fix: open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop. If it was already running, close and reopen it once.");
 	}
 	lines.push("");
 

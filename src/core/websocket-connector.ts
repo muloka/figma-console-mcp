@@ -8,7 +8,7 @@
  * Data flow: MCP Server ←WebSocket→ ui.html ←postMessage→ code.js ←figma.*→ Figma
  */
 
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { IFigmaConnector, VariablesSnapshot } from './figma-connector.js';
 import type { FigmaWebSocketServer } from './websocket-server.js';
 import { createChildLogger } from './logger.js';
@@ -97,7 +97,7 @@ export class WebSocketConnector implements IFigmaConnector {
   async initialize(): Promise<void> {
     if (!this.wsServer.isClientConnected()) {
       throw new Error(
-        'No WebSocket client connected. Make sure the ' + PLUGIN_NAME + ' plugin is open in Figma.'
+        'No WebSocket client connected. Make sure the ' + PLUGIN_NAME_WITH_OLD + ' plugin is open in Figma.'
       );
     }
     logger.info('WebSocket connector initialized');
