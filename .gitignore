@@ -219,7 +219,7 @@ Temporary Items
 # instructs reading them and an untracked copy does not survive a fresh clone —
 # RELEASING.md was lost exactly that way and had to be reconstructed.
 .notes/*
-!.notes/UPSTREAM-SYNC.md
+!.notes/UPSTREAM.md
 !.notes/RELEASING.md
 
 # Claude Code agent worktrees and Playwright CLI debug artifacts

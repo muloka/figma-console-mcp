@@ -26,7 +26,7 @@
  *    synced upstream base means a manual edit bypassed a real sync. (Before
  *    this became a scoped fork, the anchor was package.json `version`; the
  *    fork decoupled package versioning from the upstream plugin lineage —
- *    see .notes/UPSTREAM-SYNC.md.)
+ *    see .notes/UPSTREAM.md.)
  * 3. getBundledPluginVersion() returns exactly the constant from the shipped
  *    code.js — the handshake's comparison anchor.
  * 4. computePluginUpdateAvailable() ignores the server version entirely.

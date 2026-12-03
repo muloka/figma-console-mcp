@@ -1,9 +1,7 @@
 # CI for the @muloka fork. See docs/superpowers/specs/2026-07-20-ci-workflow-design.md
 #
-# The `push` trigger is what makes this cover post-sync verification for free:
-# UPSTREAM-SYNC.md step 6 force-pushes origin main after every rebase, so this
-# runs automatically on every sync. `workflow_dispatch` lets you verify a rebase
-# before pushing it.
+# The `push` trigger runs this on every push to main, upstream cherry-picks
+# included (see .notes/UPSTREAM.md). `workflow_dispatch` runs it on demand.
 name: CI
 
 on:
@@ -19,8 +17,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Cancel superseded PR runs, but never cancel a run on main — a cancelled
-  # post-sync run is exactly the signal this workflow exists to produce.
+  # Cancel superseded PR runs, but never cancel a run on main — a run on main
+  # is exactly the signal this workflow exists to produce.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

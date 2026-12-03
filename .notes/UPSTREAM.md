@@ -1,111 +1,86 @@
-# Upstream Sync Strategy
+# Upstream: frozen base, cherry-picks only
 
-How this fork (origin) stays current with upstream while keeping its own
-alterations.
+How this fork (origin) relates to upstream. The fork sits on upstream
+**v1.36.0**, frozen there, and takes upstream changes only as cherry-picks.
+There is no full sync, ever (decided 2026-11-29; see the v2.3.3 audit). The
+rest of this file records the fork's delta from that base and each upstream
+audit and intake since.
 
 ## The two remotes
 
 | Remote | Repo | Role |
 |---|---|---|
 | `origin` | muloka/figma-console-mcp | the fork — friendlier for agentic use |
-| `upstream` | southleft/figma-console-mcp | generic Figma use case; source of releases |
+| `upstream` | southleft/figma-console-mcp | generic Figma use case; source of cherry-picks |
 
 Never open PRs against upstream. Origin is a deliberately divergent fork,
 not a contribution staging area.
 
-## The model: rebased patch-stack
+## The model: frozen base + cherry-picks
 
-**origin `main` = upstream `main` + a small stack of fork-specific commits,
-rebased forward on every sync.**
+- **Hold the v1.36.0 base.** Never rebase onto a newer upstream release. The
+  fork's delta is `jj log -r 'v1.36.0..main'`.
+- **Cherry-pick when an upstream commit clears the used-10 bar** (see *Is an
+  upstream commit worth taking?* below), following the *Intake procedure*.
+- **A cherry-pick is permanent fork code.** No sync will ever replace it with
+  upstream's copy, so fix it like any other fork code; keeping it
+  byte-identical to upstream buys nothing.
+- **origin `main` only moves forward.** Nothing rebases it any more, so
+  pushes are fast-forward.
 
-- The fork's identity is its *delta* — keep that delta small and legible.
-- Rebase, don't merge: repeated merges bury the delta in topology and make
-  "what does the fork actually change?" unanswerable. A linear stack on top of
-  upstream keeps it one `jj log` away.
-- jj makes this cheap: conflicts don't halt a rebase — they're recorded in
-  the affected commits and resolved at leisure.
-- Consequence: origin `main` history rewrites on every sync (force-push).
-  Anything tracking origin must re-sync. Acceptable for this fork.
+### How the model got here
 
-### Default posture (decided 2026-08-25): frozen base + cherry-picks
-
-Full syncs are no longer the default. As of the v1.36.0 base the fork delta
-(31 commits) is about the size of one month of upstream output (30 commits,
-v1.37→v1.40), and almost all of that upstream work is feature surface the
-fork's consumer never calls. The standing posture is therefore:
-
-- **Hold the v1.36.0 base.** Do not rebase onto new upstream releases on a
-  cadence.
-- **Cherry-pick, don't sync**, when an upstream commit clears the used-10 bar:
-  `jj duplicate -r <upstream-commit> -d <stack-tip>` preserves authorship, and
-  a delta-table row records it with an "abandon as empty on next full sync"
-  note. First uses of this model: `ntsuwqqv` (v1.38.2 reaper) and `rnvmysps`
-  (v1.39.1 handshake direction) — see the table.
-- **No full sync, ever** (decided 2026-11-29 — see the v2.3.3 audit).
-  Cherry-picks are the only intake. This replaces the earlier "full sync only
-  on a trigger" rule; upstream 2.0.0's SDK v2 rewrite had turned a full sync
-  into a re-port anyway. The procedure below is kept for reference only, and
-  every "abandon on next full sync" note in this file now just records that an
+- **Until 2026-08-25: rebased patch-stack.** origin `main` was upstream `main`
+  plus a small stack of fork commits, rebased forward on every sync and
+  force-pushed. The last full sync put the fork on v1.36.0 on 2026-07-20.
+- **2026-08-25: frozen base + cherry-picks became the default.** The fork
+  delta (31 commits) was about one month of upstream output (30 commits,
+  v1.37→v1.40), and almost all of that upstream work was feature surface the
+  fork's consumer never calls. A full sync was still allowed on a trigger.
+  First cherry-picks: `ntsuwqqv` (v1.38.2 reaper) and `rnvmysps` (v1.39.1
+  handshake direction) — see the table.
+- **2026-11-29: no full sync, ever.** Upstream 2.0.0's SDK v2 rewrite had
+  turned a full sync into a re-port. The full-sync procedure was then kept for
+  reference until 2026-12-03, when this file (until then
+  `.notes/UPSTREAM-SYNC.md`) dropped it; commit `2a6bc29a` has the last copy.
+  Every "abandon on next full sync" note in this file now just records that an
   upstream equivalent exists.
 
-## Sync procedure
+## Intake procedure
 
 1. **Fetch:** `jj git fetch --remote upstream`
 
-2. **Triage before rebasing.** Compare the fork delta against what upstream
-   shipped since the last sync:
+2. **List what upstream shipped since the last intake.** Each intake section
+   below names the upstream release it checked:
 
    ```
-   jj log -r 'main@upstream..main'     # our delta
-   jj log -r 'main..main@upstream'     # what upstream added
+   jj log -r '<last-checked-tag>..main@upstream'
    ```
 
-   For each fork commit, decide: still unique (keep), superseded by an
-   upstream equivalent (abandon), or partially overlapping (expect
-   conflicts, plan to re-resolve on top of upstream's version).
+3. **Triage each commit** for value (see *Is an upstream commit worth taking?*)
+   and for cost: does it touch fork code, or anything under *Watch when
+   cherry-picking*? Upstream 1.x hunks also need the SDK v2 / Zod 4 rewrites
+   listed in the 0.6.0 section.
 
-   That decides the *cost* of the sync. Decide its *value* separately —
-   see "Is a sync worth pulling?" below — before committing to the rebase.
+4. **Take a commit:** `jj duplicate -r <upstream-commit> -o <stack-tip>` keeps
+   its author. Resolve conflicts with `jj new <conflicted-change>`, fix,
+   `jj squash`. A commit that needs heavy rewriting can be ported by hand
+   instead; say so in its delta-table row.
 
-3. **Rebase the stack:** `jj rebase -b main -d main@upstream`
-   Moves the whole delta onto the new upstream tip and carries the `main`
-   bookmark along. Conflicted commits get marked, not blocked.
+5. **Verify:** `command npm test && npx tsc --noEmit && command npm run build`.
+   A shell wrapper around `npm` can mask exit codes; `command npm` bypasses it.
 
-4. **Resolve or drop each commit:**
-   - Conflicts: `jj new <conflicted-change>`, fix, `jj squash`
-   - Superseded: `jj abandon <change>` — shrinking the delta is the point
-   - Emptied by rebase (upstream took the same fix): jj abandons these
-     automatically; verify with `jj log`
+6. **Push:** `jj bookmark set main -r <stack-tip>`, then
+   `jj git push --remote origin --bookmark main`. It's a fast-forward, and CI
+   runs on every push to `main`.
 
-5. **Verify:** `npm test && npm run build:local`
+7. **Record it:** a delta-table row for each change taken, and a dated intake
+   section listing what was taken, not taken and deferred, with reasons.
 
-   CI runs this plus a typecheck automatically — the force-push in
-   step 6 fires the `push` trigger, so post-sync verification needs no separate
-   discipline. To check a rebase *before* pushing, run the workflow manually via
-   `workflow_dispatch`.
+## Is an upstream commit worth taking?
 
-   > The previous instruction here was `npm run build && npm test`, which could
-   > not pass. `npm run build` chains `build:local && build:cloudflare &&
-   > build:apps`, and `build:cloudflare` exits 2 on a known upstream type defect
-   > — so `&&` short-circuited and **`npm test` never ran**. Use `build:local`;
-   > the cloudflare target's errors are covered by the ratchet instead.
-   > (Since 0.6.0 Cloud Mode is gone and `npm run build` is just
-   > `build:local && build:apps`.)
-   >
-   > Note if you are checking exit codes by hand: a shell wrapper around `npm`
-   > can mask them. Use `command npm` when the exit status is what you care
-   > about.
-
-6. **Push:** `jj git push --remote origin --bookmark main`
-   (Non-fast-forward — expected; see above.)
-
-7. **Update the delta list below.**
-
-## Is a sync worth pulling?
-
-The procedure above measures a sync's *cost* (conflicts against the fork
-delta). This measures its *value*, which is usually low — and the two are
-independent. A sync can be cheap and worthless, or expensive and mandatory.
+Cost (conflicts against fork code) and value are independent: a commit can be
+cheap and worthless, or expensive and necessary. Value is usually low.
 
 **The fork has one real consumer, and its usage exercises ~10 of upstream's
 ~111 tools.** Full map: `docs/superpowers/specs/2026-07-22-consumer-usage-footprint.md`.
@@ -118,8 +93,11 @@ figma_batch_create_variables  figma_batch_update_variables
 figma_setup_design_tokens
 ```
 
-So classify what upstream shipped since the last sync (`jj log -r 'main..main@upstream'`,
-and diff the files it touched). It is **high value** if it touches any of:
+Since the v2.5.1 intake the bar also counts agents that use the shared daemon
+directly, and macOS hosts, not only the consumer's call sites.
+
+So classify each commit upstream shipped since the last intake (step 2 above),
+and diff the files it touched. It is **high value** if it touches any of:
 
 - **the used-10 tools or their handlers** — `src/core/write-tools.ts`
   (variable ops), `src/core/figma-tools.ts` (`get_variables`/`get_styles`),
@@ -129,25 +107,24 @@ and diff the files it touched). It is **high value** if it touches any of:
 - **`figma-desktop-bridge/`** — the plugin commands `execute` + the writes
   depend on (also the plugin-version invariant, see Package identity);
 - **shared security / dependency** fixes;
-- **a fix to a carried fork patch** (e.g. #98 pagination → lets you abandon
-  `tkywkxyq`; #95 serverInfo.version → `ouvpoytt`).
+- **a fix for something a fork patch also fixes** (e.g. #98 pagination,
+  carried as `tkywkxyq`; #95 serverInfo.version, carried as `ouvpoytt`). Keep
+  one of the two, not both.
 
 It is **near-zero value** if upstream's changes are confined to the unused 101
 — new tools, or features on slides / FigJam / slots / annotations / token
 export-import / diff-version / enrichment / accessibility / design-system.
 `figma_execute` already covers anything the consumer might want from those, so
-the fork gains nothing but rebase overhead. **Defer** such a sync: stay on the
-current base and pull later, when upstream ships something on the used surface
-or fixes a carried patch. (The v1.36.0 target-lock feature is a textbook
-example — orthogonal to every used tool; pulled only because it was also
-cheap.)
+taking them adds only merge work. **Skip** such commits. (The v1.36.0
+target-lock feature was one: orthogonal to every used tool, and pulled in only
+because the v1.36.0 sync made it cheap.)
 
-Record the verdict in the per-sync notes either way — "deferred, upstream
-vX.Y touched only unused surface" is as useful to future-you as a sync log.
+Record the verdict in the intake section either way: "nothing taken, upstream
+vX.Y touched only unused surface" is as useful as a list of picks.
 
 ## Current fork delta
 
-As of 2026-07-20, synced onto upstream **v1.36.0**:
+On upstream **v1.36.0** (last full sync 2026-07-20; frozen since):
 
 | Change | What | Notes |
 |---|---|---|
@@ -205,7 +182,7 @@ As of 2026-07-20, synced onto upstream **v1.36.0**:
 Changes whose only content is maintaining *this file* are not listed above —
 they would add a row saying they added a row. `zlkukozk` is listed because it
 created the file; subsequent table-keeping changes are not. Check
-`jj log -r 'main@upstream..main'` if you need the literal stack.
+`jj log -r 'v1.36.0..main'` if you need the literal stack.
 
 ### v2.3.3 audit (2026-11-29) — nothing taken; full sync retired
 
@@ -216,7 +193,7 @@ adherence, SVG/image/asset import-export, FigJam diagrams, Code Connect, HTML
 import, lint accuracy.
 
 **Decision: no full sync, ever.** The fork stays on the v1.36.0 base and takes
-only cherry-picks (see Default posture). For scale: v2.0.0 is one squashed
+only cherry-picks (see The model). For scale: v2.0.0 is one squashed
 commit, `d1b831d0`. It moved the local server to MCP SDK v2
 (`@modelcontextprotocol/server` + `/node`) and zod 4, and it rewrote
 `server.tool` → `registerTool` with ~2.5k-line diffs in each of `local.ts`,
@@ -311,7 +288,7 @@ contract changes (`FIGMA_MCP_HTTP_PORT`, port-file `mcpHttpUrl`, sessions for
   from its allowlist. "Used-10" throughout this file now means those 9.
 - **The delta table is incomplete.** `olmpyolytzzy` (result.success guards in
   the eight single-op variable tools, 0.4.0) and most 0.4–0.5 changes have no
-  row; some appear only under "Watch for next sync". Those changes are the
+  row; some appear only under "Watch when cherry-picking". Those changes are the
   mode-limit/rollback set, the dispatch budget, orphan cleanup, `lmprykvqsnmu`
   and `qnkwuzovqwyp`.
 - **Four short IDs in the table are divergent.** `ouvpoytt`, `mnklvnvw`,
@@ -329,7 +306,7 @@ contract changes (`FIGMA_MCP_HTTP_PORT`, port-file `mcpHttpUrl`, sessions for
 ### 0.6.3 (2026-12-02) — one upstream cherry-pick, fork-local hints
 
 - **Taken:** `81d7e1a9` + `c8021719` as `pwkurtqq`, guarded on HTTP. See the delta
-  table and "Watch for next sync".
+  table and "Watch when cherry-picking".
 - **Diverged:** `update` tools are `destructiveHint: true`, plus `HINT_OVERRIDES`
   (`oqtvlmvw`). The reason is client behaviour: Codex's default `auto` approval
   runs tools that are neither destructive nor open-world without asking, and Claude Code retries idempotent
@@ -501,36 +478,34 @@ merged into upstream and deleted from origin during this sync.
 ### Where fork-only documents live
 
 Design specs go in **`docs/superpowers/specs/`** — a directory upstream does not have, so
-they rebase as clean file-adds indefinitely.
+no upstream commit ever conflicts with them.
 
-Not `.notes/`: `.gitignore:216` is `.notes/*` with a single exception for
-`UPSTREAM-SYNC.md`. That directory is deliberately untracked scratch space, so anything
+Not `.notes/`: `.gitignore` has `.notes/*` with exceptions only for `UPSTREAM.md`
+and `RELEASING.md`. That directory is deliberately untracked scratch space, so anything
 filed there disappears from the repo. Verified the hard way on 2026-07-20 — moving a spec
 into `.notes/specs/` silently emptied its change.
 
-### Watch for next sync
+### Watch when cherry-picking
 
 - **`81d7e1a9` (exit on stdin EOF, v1.41.0) is taken, guarded (`pwkurtqq`, 0.6.3).**
   Upstream calls `gracefulExit()` when stdin closes, unconditionally, and installs
   the hook before `start()`. The fork installs it after `start()` and only when
   HTTP isn't serving, so an `MCP_HTTP_PORT` daemon launched with stdin closed
-  (`nohup`, `</dev/null`, a service manager) keeps running. A full sync must keep
-  the fork's `main()` hunk. Its companion `c8021719` (sync stdio logging) is taken
+  (`nohup`, `</dev/null`, a service manager) keeps running. A cherry-pick touching
+  `main()` must keep the fork's version. Its companion `c8021719` (sync stdio logging) is taken
   too. Its trade-off: with stdout redirected, stderr writes are synchronous, so a
   daemon whose stderr is a pipe nobody reads blocks once the pipe fills. Send a
   daemon's stderr to a terminal, a file or `/dev/null`.
-- **More cherry-picks to abandon as empty on a full sync onto ≥ v1.43.0**:
-  `ppkxypkq`, `mplnqyxt`, `uyywqvok` (see the delta table and the v1.46.0 audit).
-  `ppkxypkq` is partial, so it empties only once upstream's whole `fe3af0b6` is in.
+- **Cherry-picks that upstream ≥ v1.43.0 also contains**: `ppkxypkq`,
+  `mplnqyxt`, `uyywqvok` (see the delta table and the v1.46.0 audit).
+  `ppkxypkq` is partial: it carries only part of upstream's `fe3af0b6`.
 - **Two upstream commits are cherry-picked, not synced** (`ntsuwqqv` = upstream
   `fbb1cb80` v1.38.2 reaper fix; `rnvmysps` = upstream `e5e2df87` v1.39.1
   handshake direction fix — see the delta table; NOT v1.39.0, whose release
-  commit is the fix's ancestor). A full sync onto anything ≥
-  v1.39.1 makes both empty — **abandon them** instead of resolving anything.
-  A sync onto exactly v1.39.0 empties only `ntsuwqqv`.
+  commit is the fix's ancestor).
   `tests/plugin-version-sync.test.ts` now blends fork identity (lineage anchor)
   with upstream's direction tests and imports `compareSemver` from
-  `websocket-server`; if a future sync conflicts there, that blend is the
+  `websocket-server`; if a cherry-pick conflicts there, that blend is the
   desired end state.
 - **code.js now carries fork-only orphan-cleanup deltas** in five handlers:
   CREATE_CONNECTOR (validate-before-create), CREATE_CHILD_NODE,
@@ -555,7 +530,7 @@ into `.notes/specs/` silently emptied its change.
   `tests/bridge-handler-dispatch.test.ts`, `tests/plugin-assets-parse.test.ts`,
   `tests/orphan-node-guards.test.ts`, `tests/websocket-server-timeout-field.test.ts`,
   `tests/write-tools-mode-limit.test.ts`, `tests/write-tools-result-guards.test.ts`.
-  These should rebase cleanly (new files) but will fail if upstream renames or
+  A cherry-pick never conflicts with them, but they fail if one renames or
   restructures `figma-desktop-bridge/` — the source guards assert specific
   strings in `ui.html` and specific `manifest.json` entry points.
 - **`src/core/figma-tools.ts` is now a conflict surface** (`tkywkxyq`), where it
@@ -563,8 +538,9 @@ into `.notes/specs/` silently emptied its change.
   to 2026-07 — the highest-churn file the fork touches. The patch is small and
   localized (two `if (page !== undefined || pageSize !== undefined)` blocks plus
   the zod schema losing its `.default()`s), but it is deliberately temporary:
-  - Re-check `southleft/figma-console-mcp#98` on every sync. If upstream has
-    fixed it, **abandon `tkywkxyq`** rather than reconciling.
+  - `southleft/figma-console-mcp#98` is closed upstream (see the v2.5.1
+    intake). Taking upstream's fix means **dropping `tkywkxyq`**, not running
+    both.
   - If the consumer's use case that motivated it concludes paging is not needed,
     abandon it then too. It was carried to make that evaluation possible, not
     because the fork independently needs it.
@@ -581,12 +557,13 @@ into `.notes/specs/` silently emptied its change.
   `e777225b`'s `applyHostContext` into `src/apps/shared/ui/host.ts`. A
   cherry-pick touching `src/apps/*/ui/mcp-app.ts` must keep them on that helper;
   upstream's later versions of those files are a full rewrite, not a patch.
-- **Upstream tickets** now track the fork deltas: HTTP transport → #48,
+- **Upstream tickets** tracked the fork deltas: HTTP transport → #48,
   VariableID aliases → #52, close-handler robustness → #94, hardcoded
-  serverInfo.version → #95. None are PR'd (fork implements locally); they flag
-  the divergence so upstream can adopt if it wants. If upstream fixes #95 in its
-  stdio constructor, reconcile with the fork's version wiring (which also covers
-  the fork-only HTTP constructor) during the next sync.
+  serverInfo.version → #95. None were PR'd (the fork implements locally), and
+  all are closed upstream (see the v2.5.1 intake). Upstream fixed #95 in
+  v1.40.5 (`30f974f2`), in its one stdio constructor; a cherry-pick of that fix
+  must keep the fork's version wiring, which also covers the fork-only HTTP
+  constructor.
 
 ## Package identity
 
@@ -594,43 +571,41 @@ Origin publishes as **`@muloka/figma-console-mcp`** (scoped), versioned
 **independently** of upstream starting at `0.1.0`. Upstream owns the unscoped
 `figma-console-mcp` on npm, so the fork cannot publish under that name; a scoped
 package also makes `npx @muloka/figma-console-mcp` resolve to the fork rather
-than upstream. This is the interim distribution path until upstream lands the
-fork's changes (#48/#52/#94) and closes its backlog — which, given the issue
-ages, may take a long time.
+than upstream.
 
 Versioning is plain semver on its own cadence (`0.1.0 → 0.1.1 → …`), NOT tied to
 upstream numbering — prerelease/build-metadata schemes were rejected because a
 prerelease version doesn't move npm's `latest` dist-tag, which would break
 `npx`. The upstream base is recorded out of band:
 
-- **This doc** (the delta table header: "synced onto upstream vX.Y.Z") is the
+- **This doc** (the delta table header: "On upstream vX.Y.Z") is the
   canonical source of the upstream base.
 - **`package.json` `forkedFrom`** carries a static machine-readable pointer.
-  Update `forkedFrom.version` on every sync — it is also the anchor for the
-  plugin-version invariant (see below).
+  With the base frozen, `forkedFrom.version` stays `1.36.0`; it is also the
+  anchor for the plugin-version invariant (see below).
 
 Derived caveats:
 
 - **`forkedFrom.version` is the plugin-lineage anchor.** `PLUGIN_VERSION` in
   `figma-desktop-bridge/code.js` is vendored from upstream, so
   `tests/plugin-version-sync.test.ts` asserts it never exceeds
-  `forkedFrom.version` (not the fork's `version`). Bump `forkedFrom.version`
-  when you sync, or that test goes stale.
+  `forkedFrom.version` (not the fork's `version`). A cherry-pick that carries
+  upstream's later `PLUGIN_VERSION` fails that test: keep the vendored value.
+  The fork counts its own plugin changes in `FORK_PLUGIN_REVISION`.
 - **`release.sh` stamps `PLUGIN_VERSION = --version`** when plugin files changed
   (line ~279). For a fork release that touches `figma-desktop-bridge/`, that
   would push the plugin version onto the fork's `0.x` scale and decouple it from
-  upstream's plugin lineage. Decide the intended behavior before cutting such a
-  release; a server-only fork release is unaffected.
+  upstream's plugin lineage. Moot while `RELEASING.md` rules the script out.
 
 ## Housekeeping
 
 - `.notes/` is gitignored upstream; this file is tracked via an explicit
-  `!.notes/UPSTREAM-SYNC.md` exception so the strategy travels with the fork.
-- Keep the delta table above current — it makes the next sync's triage step
-  trivial.
-- On every sync, update `package.json` `forkedFrom.version` to the new upstream
-  base (keeps the plugin-version test and the machine-readable pointer honest).
-- Also update the "currently tracking upstream vX.Y.Z" line in the README fork
-  notice on each sync — it's the human-facing twin of `forkedFrom.version`.
+  `!.notes/UPSTREAM.md` exception so the strategy travels with the fork.
+  Renaming it means changing that exception too, or the renamed file goes
+  untracked.
+- Keep the delta table above current — it makes each intake's triage quick.
+- Four places name the upstream base and must agree: the delta table header,
+  `package.json` `forkedFrom.version`, the README ("frozen at upstream
+  v1.36.0") and `docs/fork-changes.md`.
 - npm READMEs are frozen per published version. To get README/metadata changes
   onto the npm page, bump the version and republish (see Package identity).

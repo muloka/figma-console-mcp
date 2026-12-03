@@ -30,8 +30,8 @@ src/core/tokens-tools.ts    figma-desktop-bridge/code.js    CHANGELOG.md
 *(Since 2026-12-03 the list is partly out of date. `docs/mint.json`, `docs/index.mdx` and `docs/figma-mcp-vs-figma-console-mcp.md` were deleted, along with the rest of upstream's docs-site files. The remaining user-facing docs now carry fork delta of their own. The script is still not to be run.)*
 
 That roughly doubles the fork's footprint, and the new entries are upstream's
-most-churned docs. `UPSTREAM-SYNC.md` states the fork's identity is a small legible
-delta; this is the second-most expensive thing that could be done to it, after the
+most-churned docs. `UPSTREAM.md` (then `UPSTREAM-SYNC.md`) stated the fork's identity
+was a small legible delta; this was the second-most expensive thing that could be done to it, after the
 repo-wide biome reformat the CI spec already rejected.
 
 **What a publish actually needs is one line: the `version` field in `package.json`.**
@@ -261,7 +261,7 @@ The script prints these; they are its own list, adapted:
    `muloka/figma-console-mcp`.
 2. `README.md` — banner text, feature descriptions, if the release warrants it.
 3. `docs/` — only if tools were added. Prefer leaving upstream's docs alone.
-4. `.notes/UPSTREAM-SYNC.md` — the delta table, if this release added or dropped patches.
+4. `.notes/UPSTREAM.md` — the delta table, if this release added or dropped patches.
 
 ### Phase 4 — build and test
 
