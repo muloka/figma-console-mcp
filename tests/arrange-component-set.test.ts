@@ -718,6 +718,69 @@ describe("a failed arrange cleans up", () => {
 		expect(containerOf(a).removed).toBe(false);
 	});
 
+	describe("the failure's note counts the layers", () => {
+		let warn: jest.SpyInstance;
+		beforeEach(() => {
+			warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		});
+		afterEach(() => warn.mockRestore());
+
+		/** Makes the first createFrame's node refuse to be removed. */
+		function firstFrameStuck(fake: FakeFigma): void {
+			const { createFrame } = fake.figma;
+			let calls = 0;
+			fake.figma.createFrame = () => {
+				const node = createFrame();
+				if (++calls === 1) {
+					node.remove = () => {
+						throw new Error("locked");
+					};
+				}
+				return node;
+			};
+		}
+
+		it("one layer reads in the singular", async () => {
+			const { fake, a } = await firstRun();
+			failOnText(fake, 1, "boom"); // the title text: only the container exists yet
+
+			const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+			expect(String(reason)).toBe("Error: boom (removed the 1 layer this run created)");
+		});
+
+		it("a failure before any layer exists adds no note", async () => {
+			const { fake, a } = await firstRun();
+			fake.figma.createFrame = () => {
+				throw new Error("boom");
+			};
+
+			const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+			expect(String(reason)).toBe("Error: boom");
+		});
+
+		it("nothing removed, one stuck: says only what couldn't be removed", async () => {
+			const { fake, a } = await firstRun();
+			firstFrameStuck(fake);
+			failOnText(fake, 1, "boom");
+
+			const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+			expect(String(reason)).toBe("Error: boom (1 layer this run created could not be removed)");
+		});
+
+		it("some removed, one stuck: says both", async () => {
+			const { fake, a } = await firstRun();
+			firstFrameStuck(fake);
+			failOnText(fake, 2, "boom");
+
+			const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+			expect(String(reason)).toMatch(/^Error: boom \(removed the \d+ layers this run created; 1 could not be removed\)$/);
+		});
+	});
+
 	it("the tool replies with an error after a cleaned-up failure", async () => {
 		const { fake, a } = await firstRun();
 		failOnText(fake, 2, "boom");

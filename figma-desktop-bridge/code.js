@@ -3994,7 +3994,7 @@ figma.ui.onmessage = async (msg) => {
   // RESIZE_UI - Dynamically resize the plugin window (e.g., toggling the plugin's expanded panel)
   // ============================================================================
   else if (msg.type === 'RESIZE_UI') {
-    figma.ui.resize(msg.width || 120, msg.height || 36);
+    figma.ui.resize(msg.width || 240, msg.height || 68);
   }
 
   // ============================================================================

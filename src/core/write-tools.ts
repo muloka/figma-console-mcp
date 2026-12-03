@@ -3089,7 +3089,11 @@ try {
 			}
 		}
 		const msg = (e && e.message) ? e.message : String(e);
-		throw new Error(msg + " (removed the " + k + " layers this run created" + (n > 0 ? "; " + n + " could not be removed" : "") + ")");
+		const layers = (count) => count + (count === 1 ? " layer" : " layers");
+		let note = "";
+		if (k > 0) note = "removed the " + layers(k) + " this run created" + (n > 0 ? "; " + n + " could not be removed" : "");
+		else if (n > 0) note = layers(n) + " this run created could not be removed";
+		throw new Error(note ? msg + " (" + note + ")" : msg);
 	}
 	throw e;
 }

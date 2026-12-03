@@ -192,3 +192,227 @@ describe("plugin window action button focus", () => {
 		expect(doc.activeElement?.id).toBe("action-btn");
 	});
 });
+
+/** ui.html from `from` through the end of the 4-space-indented function `fn`. */
+function sliceThrough(from: string, fn: string): string {
+	const start = uiHtml.indexOf(from);
+	const fnAt = uiHtml.indexOf(fn, start);
+	const end = uiHtml.indexOf("\n    }\n", fnAt);
+	if (start < 0 || fnAt < 0 || end < 0) throw new Error(`ui.html has no ${fn}`);
+	return uiHtml.slice(start, end + "\n    }\n".length);
+}
+
+describe("the connection button", () => {
+	type Conn = { ws: { readyState: number } };
+
+	function load() {
+		const conns: Conn[] = [];
+		let paused = false;
+		const logged: Array<{ message: string; level: string }> = [];
+		const window = {
+			__wsGetActiveConnections: () => conns,
+			__wsIsPaused: () => paused,
+			__wsIsScanning: () => false,
+			__wsManualScan: jest.fn(() => {
+				paused = false;
+			}),
+			__wsDisconnectAll: jest.fn(() => {
+				conns.length = 0;
+				paused = true;
+			}),
+		};
+		const code =
+			"var _ctaState = null; var _retryFailed = false;\n" +
+			sliceThrough("    function countLive() {", "function countLive(") +
+			sliceThrough("    // Real Pause / Resume:", "function reconcileCta(") +
+			"\nreturn { toggle: toggleLocalConnection, reconcileCta: reconcileCta, state: function () { return { ctaState: _ctaState, retryFailed: _retryFailed }; } };";
+		const api = new Function("window", "deriveAndRenderStatus", "logWithHistory", code)(
+			window,
+			() => {},
+			(message: string, level: string) => logged.push({ message, level }),
+		);
+		return { api, window, conns, logged };
+	}
+
+	beforeEach(() => jest.useFakeTimers());
+	afterEach(() => {
+		jest.clearAllTimers();
+		jest.useRealTimers();
+	});
+
+	it("Pause right after Resume connects pauses at once, and stays paused", () => {
+		const { api, window, conns, logged } = load();
+		api.toggle("retry");
+		expect(api.state().ctaState).toBe("scanning");
+		conns.push({ ws: { readyState: 1 } }); // connected ~50ms later; Pause shows
+		jest.advanceTimersByTime(50);
+
+		api.toggle("pause");
+		expect(window.__wsDisconnectAll).toHaveBeenCalledTimes(1);
+		expect(api.state().ctaState).toBe("paused");
+
+		jest.advanceTimersByTime(15000); // the press's poller would have given up by now
+		expect(api.state()).toEqual({ ctaState: "paused", retryFailed: false });
+		expect(logged.filter((e) => e.level === "error")).toEqual([]);
+	});
+
+	it("Resume and Try again are still ignored while a press is polling", () => {
+		const { api, window } = load();
+		api.toggle("retry");
+		api.toggle("resume");
+		api.toggle("retry");
+		expect(window.__wsManualScan).toHaveBeenCalledTimes(1);
+	});
+
+	it("the press's poller counts only open connections", () => {
+		const { api, conns } = load();
+		api.toggle("retry");
+		conns.push({ ws: { readyState: 0 } }); // still connecting: not live
+		jest.advanceTimersByTime(11000);
+		expect(api.state()).toEqual({ ctaState: "reconnect", retryFailed: true });
+	});
+
+	it("the press's poller turns the button to Pause on a live connection", () => {
+		const { api, conns } = load();
+		api.toggle("retry");
+		conns.push({ ws: { readyState: 1 } });
+		jest.advanceTimersByTime(500);
+		expect(api.state().ctaState).toBe("on");
+	});
+
+	it("reconcileCta counts only open connections", () => {
+		const { api, conns } = load();
+		conns.push({ ws: { readyState: 2 } }); // closing
+		api.reconcileCta();
+		expect(api.state().ctaState).toBe("reconnect");
+		conns.push({ ws: { readyState: 1 } });
+		api.reconcileCta();
+		expect(api.state().ctaState).toBe("on");
+	});
+});
+
+describe("the minimized setting", () => {
+	function load() {
+		const body = { dataset: {} as Record<string, string> };
+		const parent = { postMessage: jest.fn() };
+		const setLogOpen = jest.fn();
+		const code =
+			"var _minimized = false; var _viewChosenByClick = false;\n" +
+			sliceThrough("    function setMinimized(on, persist) {", "function setMinimized(") +
+			"\nreturn setMinimized;";
+		const setMinimized = new Function("document", "parent", "setLogOpen", "deriveAndRenderStatus", "autoResize", code)(
+			{ body },
+			parent,
+			setLogOpen,
+			() => {},
+			() => {},
+		) as (on: boolean, persist: boolean) => void;
+		return { setMinimized, body, parent };
+	}
+
+	it("a click before the stored setting arrives wins", () => {
+		const { setMinimized, body, parent } = load();
+		setMinimized(true, true); // the person minimizes at once
+		setMinimized(false, false); // then UI_PREFS arrives: "not minimized"
+		expect(body.dataset.minimized).toBe("true");
+		expect(parent.postMessage).toHaveBeenCalledTimes(1);
+		expect(parent.postMessage).toHaveBeenCalledWith({ pluginMessage: { type: "SET_UI_PREFS", minimized: true } }, "*");
+	});
+
+	it("with no click yet, the stored setting applies and isn't written back", () => {
+		const { setMinimized, body, parent } = load();
+		setMinimized(true, false);
+		expect(body.dataset.minimized).toBe("true");
+		expect(parent.postMessage).not.toHaveBeenCalled();
+	});
+
+	it("later clicks still change the view", () => {
+		const { setMinimized, body } = load();
+		setMinimized(true, true);
+		setMinimized(false, true);
+		expect(body.dataset.minimized).toBe("false");
+	});
+});
+
+describe("focus after the update strip's × and Copy", () => {
+	function fakeEl(doc: { activeElement: unknown }, id: string) {
+		const el: Record<string, any> = {
+			id,
+			style: {},
+			focus: () => {
+				doc.activeElement = el;
+			},
+		};
+		return el;
+	}
+
+	it("dismissing the update strip from inside it moves focus to Activity", () => {
+		const doc: Record<string, any> = { activeElement: null };
+		const dismiss = fakeEl(doc, "dismiss");
+		const els: Record<string, any> = {
+			"activity-btn": fakeEl(doc, "activity-btn"),
+			"update-strip": { contains: (el: unknown) => el === dismiss },
+		};
+		doc.getElementById = (id: string) => els[id] ?? null;
+		doc.activeElement = dismiss;
+		const code =
+			"var _updateBannerDismissed = false;\n" +
+			sliceThrough("    function dismissUpdateBanner() {", "function dismissUpdateBanner(") +
+			"\nreturn dismissUpdateBanner;";
+		const dismissUpdateBanner = new Function("document", "renderUpdateNotice", "autoResize", code)(
+			doc,
+			() => {
+				doc.activeElement = { id: "body" }; // the strip hides; focus falls to body
+			},
+			() => {},
+		);
+		dismissUpdateBanner();
+		expect(doc.activeElement.id).toBe("activity-btn");
+	});
+
+	it("dismissing with focus elsewhere leaves focus alone", () => {
+		const doc: Record<string, any> = { activeElement: null };
+		const other = fakeEl(doc, "other");
+		const els: Record<string, any> = {
+			"activity-btn": fakeEl(doc, "activity-btn"),
+			"update-strip": { contains: () => false },
+		};
+		doc.getElementById = (id: string) => els[id] ?? null;
+		doc.activeElement = other;
+		const code =
+			"var _updateBannerDismissed = false;\n" +
+			sliceThrough("    function dismissUpdateBanner() {", "function dismissUpdateBanner(") +
+			"\nreturn dismissUpdateBanner;";
+		new Function("document", "renderUpdateNotice", "autoResize", code)(doc, () => {}, () => {})();
+		expect(doc.activeElement.id).toBe("other");
+	});
+
+	it("Copy gives focus back to the Copy button", () => {
+		const doc: Record<string, any> = { activeElement: null };
+		const copyBtn = fakeEl(doc, "log-copy-btn");
+		doc.activeElement = copyBtn;
+		doc.getElementById = (id: string) => (id === "log-copy-btn" ? copyBtn : null);
+		doc.createElement = () => {
+			const ta = fakeEl(doc, "textarea");
+			ta.select = () => {
+				doc.activeElement = ta;
+			};
+			return ta;
+		};
+		doc.body = {
+			appendChild: () => {},
+			removeChild: (el: unknown) => {
+				if (doc.activeElement === el) doc.activeElement = { id: "body" };
+			},
+		};
+		doc.execCommand = () => true;
+		const logged: string[] = [];
+		const code =
+			"var logHistory = [{ ts: 't', level: 'info', message: 'm' }]; var PLUGIN_REVISION = 2; var PLUGIN_VERSION = 'v1.35.0';\n" +
+			sliceThrough("    function copyLogToClipboard() {", "function copyLogToClipboard(") +
+			"\nreturn copyLogToClipboard;";
+		new Function("document", "logWithHistory", code)(doc, (m: string) => logged.push(m))();
+		expect(logged[0]).toMatch(/^Copied to clipboard/);
+		expect(doc.activeElement.id).toBe("log-copy-btn");
+	});
+});

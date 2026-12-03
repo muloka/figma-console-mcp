@@ -201,6 +201,64 @@ describe("plugin window size", () => {
 			expect(options).toContain("height: 68");
 		}
 	});
+
+	it("RESIZE_UI without a size falls back to the closed window, 240 x 68", () => {
+		const start = codeJs.indexOf("else if (msg.type === 'RESIZE_UI')");
+		const slice = codeJs.slice(start, codeJs.indexOf("else if (msg.type ===", start + 1));
+		const resize = jest.fn();
+		const run = new Function("msg", "figma", "if (false) {} " + slice);
+		run({ type: "RESIZE_UI" }, { ui: { resize } });
+		run({ type: "RESIZE_UI", width: 240, height: 169 }, { ui: { resize } });
+		expect(resize.mock.calls).toEqual([
+			[240, 68],
+			[240, 169],
+		]);
+	});
+
+	it("sendResize measures the fractional height, so the window never comes up 1px short", () => {
+		const start = uiHtml.indexOf("    function sendResize() {");
+		const end = uiHtml.indexOf("\n    }\n", start);
+		const postMessage = jest.fn();
+		const wrap = { offsetHeight: 67, getBoundingClientRect: () => ({ height: 67.4 }) };
+		new Function(
+			"document",
+			"window",
+			"parent",
+			"var PLUGIN_WIDTH = 240;\n" + uiHtml.slice(start, end + 6) + "\nsendResize();",
+		)(
+			{ body: { offsetHeight: 0 }, querySelector: () => wrap },
+			{ getComputedStyle: () => ({ paddingTop: "0px", paddingBottom: "0px" }) },
+			{ postMessage },
+		);
+		expect(postMessage).toHaveBeenCalledWith({ pluginMessage: { type: "RESIZE_UI", width: 240, height: 68 } }, "*");
+	});
+});
+
+describe("command summaries", () => {
+	function loadSummariser(): (type: string, params: Record<string, unknown>) => string {
+		const start = uiHtml.indexOf("    var COMMAND_LABELS = {");
+		const fn = uiHtml.indexOf("function summariseCommand(", start);
+		const end = uiHtml.indexOf("\n    }\n", fn);
+		if (start < 0 || fn < 0 || end < 0) throw new Error("ui.html has no summariser");
+		return new Function(uiHtml.slice(start, end + 6) + "\nreturn summariseCommand;")();
+	}
+	const summarise = (code: string) => loadSummariser()("EXECUTE_CODE", { code });
+
+	it("a leading comment names the command", () => {
+		expect(summarise("// Make a card\nfigma.createFrame()")).toBe("Make a card");
+	});
+
+	it("a bare // first line falls through to the Figma call", () => {
+		expect(summarise("//\nconst r = figma.createRectangle()")).toBe("Create rectangle");
+	});
+
+	it("a // with only spaces falls through to <Code>", () => {
+		expect(summarise("//   \nconst x = 1")).toBe("<Code> const x = 1");
+	});
+
+	it("a script that is only // still gets a summary", () => {
+		expect(summarise("//")).toBe("<Code>");
+	});
 });
 
 /**

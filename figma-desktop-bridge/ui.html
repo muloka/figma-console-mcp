@@ -405,7 +405,7 @@
       <div class="log-panel" id="log-panel" hidden>
         <div class="log-header">
           <span class="log-version" id="log-version">Plugin —</span>
-          <button class="log-copy" onclick="copyLogToClipboard()" title="Copy activity to clipboard">
+          <button class="log-copy" id="log-copy-btn" onclick="copyLogToClipboard()" title="Copy activity to clipboard">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
             Copy
           </button>
@@ -454,10 +454,13 @@
     //   _ctaState    what setCtaState() was last given: 'on' | 'paused' |
     //                'reconnect' | 'scanning', or null before the first one.
     //   _minimized   the one-row view, set through setMinimized().
+    //   _viewChosenByClick  set by a Minimize / Expand click; from then on
+    //                the stored setting (UI_PREFS at startup) is ignored.
     var _lastAction = null;
     var _retryFailed = false;
     var _ctaState = null;
     var _minimized = false;
+    var _viewChosenByClick = false;
 
     // window-model:begin
     // The window's status as a pure function of the facts: no DOM, window or
@@ -1366,8 +1369,11 @@
       // Set true only when the user clicks Pause. Suppresses the health
       // discovery loop so a deliberate pause is not undone automatically.
       var userPaused = false;
+      // The scan's pending retry, so Pause can cancel it.
+      var scanRetryTimer = null;
 
       function wsScanAndConnect() {
+        if (userPaused) return; // a deliberate pause holds until Resume
         if (isScanning) return;
         isScanning = true;
 
@@ -1395,6 +1401,8 @@
             testWs.onopen = function() {
               clearTimeout(timeout);
               clearConnecting(port, testWs);
+              // Opened after Pause: close it, and let its onclose count it.
+              if (userPaused) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
               foundAny = true;
               activeConnections.push({ port: port, ws: testWs });
               updateCompatState();
@@ -1419,7 +1427,7 @@
               if (pending <= 0) {
                 isScanning = false;
                 // Retry with backoff if no servers found, up to MAX_INITIAL_SCANS
-                if (!foundAny && activeConnections.length === 0) {
+                if (!userPaused && !foundAny && activeConnections.length === 0) {
                   // Fast burst on load: a couple of quick retries with backoff.
                   // Once the burst exhausts we STOP re-arming here — the HTTP
                   // /health discovery loop takes over and keeps probing quietly
@@ -1431,7 +1439,7 @@
                     if (initialScanAttempts < MAX_INITIAL_SCANS) {
                       var delay = 3000 * initialScanAttempts; // 3s, 6s
                       console.log('[MCP Bridge] No servers found, retry ' + initialScanAttempts + '/' + MAX_INITIAL_SCANS + ' in ' + (delay/1000) + 's');
-                      setTimeout(wsScanAndConnect, delay);
+                      scanRetryTimer = setTimeout(wsScanAndConnect, delay);
                     } else {
                       console.log('[MCP Bridge] No MCP server yet — health discovery keeps probing every ' + (DISCOVERY_IDLE_MS/1000) + 's until one appears (no restart needed).');
                     }
@@ -1462,6 +1470,7 @@
           testWs.onopen = function() {
             clearTimeout(timeout);
             clearConnecting(port, testWs);
+            if (userPaused) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
             activeConnections.push({ port: port, ws: testWs });
             updateCompatState();
             console.log('[MCP Bridge] Reconnected to port ' + port + ' (' + activeConnections.length + ' server(s) total)');
@@ -1500,6 +1509,7 @@
           testWs.onopen = function() {
             clearTimeout(timeout);
             clearConnecting(port, testWs);
+            if (userPaused) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
             var conn = { port: port, ws: testWs };
             if (serverVersion) conn.serverVersion = serverVersion;
             activeConnections.push(conn);
@@ -1539,6 +1549,8 @@
                 conn.serverInfo = message.data;
                 if (message.data.serverVersion) conn.serverVersion = message.data.serverVersion;
               }
+              // The server version is known from here: repaint the activity header.
+              if (typeof renderVersionLine === 'function') renderVersionLine();
               return;
             }
 
@@ -1712,6 +1724,7 @@
         // Reset scan state so a future Resume gets a clean retry budget.
         isScanning = false;
         initialScanAttempts = 0;
+        if (scanRetryTimer) { clearTimeout(scanRetryTimer); scanRetryTimer = null; }
         // Deliberate user pause — keep discovery quiet until Resume.
         userPaused = true;
       };
@@ -1846,7 +1859,10 @@
       var wrap = document.querySelector('.wrap');
       if (!wrap) return;
       var bs = window.getComputedStyle(document.body);
-      var h = wrap.offsetHeight
+      // getBoundingClientRect keeps the fraction that offsetHeight rounds
+      // away, so Math.ceil never leaves the window 1px short (a scrollbar at
+      // fractional display scaling).
+      var h = wrap.getBoundingClientRect().height
             + (parseFloat(bs.paddingTop) || 0)
             + (parseFloat(bs.paddingBottom) || 0);
       parent.postMessage({
@@ -1915,6 +1931,9 @@
     // file. Only a person's click persists; the stored value read back at
     // startup doesn't write it again.
     function setMinimized(on, persist) {
+      // The stored setting arrives shortly after startup; a click before it wins.
+      if (!persist && _viewChosenByClick) return;
+      if (persist) _viewChosenByClick = true;
       _minimized = on === true;
       document.body.dataset.minimized = _minimized ? 'true' : 'false';
       if (_minimized) setLogOpen(false);
@@ -2059,6 +2078,9 @@
       var ok = false;
       try { ok = document.execCommand('copy'); } catch (e) {}
       document.body.removeChild(ta);
+      // Selecting the textarea took focus; give it back to Copy.
+      var copyBtn = document.getElementById('log-copy-btn');
+      if (copyBtn) copyBtn.focus();
       if (ok) {
         logWithHistory('Copied to clipboard (' + logHistory.length + ' entries)', 'success');
       } else {
@@ -2115,7 +2137,9 @@
       if (type === 'EXECUTE_CODE' && params && params.code) {
         var firstLine = params.code.trim().split('\n')[0].trim();
         if (firstLine.indexOf('//') === 0) {
-          return truncate(firstLine.replace(/^\/\/\s*/, '').replace(/[—–]/g, '-'));
+          var comment = firstLine.replace(/^\/\/\s*/, '').replace(/[—–]/g, '-');
+          // A bare "//" names nothing: fall through to the pattern match.
+          if (comment) return truncate(comment);
         }
         var hits = [];
         for (var i = 0; i < FIGMA_API_PATTERNS.length; i++) {
@@ -2225,9 +2249,16 @@
     }
     function dismissUpdateBanner() {
       if (_updateBannerDismissed) return;
+      var strip = document.getElementById('update-strip');
+      var hadFocus = !!(strip && document.activeElement && strip.contains(document.activeElement));
       _updateBannerDismissed = true;
       renderUpdateNotice();
       autoResize();
+      // The × goes with the strip: keep keyboard users' place.
+      if (hadFocus) {
+        var activity = document.getElementById('activity-btn');
+        if (activity) activity.focus();
+      }
     }
 
     // Real Pause / Resume: toggles the local WebSocket bridge. The connection
@@ -2238,18 +2269,24 @@
       _ctaState = state;
     }
 
+    // A Resume / Try again press's poller, so Pause can stop it.
+    var _reconnectPoller = null;
+
     // `action` is the one windowStatus() gave the button: 'pause' runs the
     // pause path, 'resume' and 'retry' the resume path.
     function toggleLocalConnection(action) {
-      // A Resume / Try again press is still polling: the old button sat
-      // disabled ("Connecting…") until its poller settled.
-      if (_ctaState === 'scanning') return;
       if (action === 'pause') {
+        // Pause shows as soon as a server connects, before the press's poller
+        // has noticed; pausing then ends that press.
+        if (_reconnectPoller) { clearInterval(_reconnectPoller); _reconnectPoller = null; }
         if (typeof window.__wsDisconnectAll === 'function') window.__wsDisconnectAll();
         setCtaState('paused');
         deriveAndRenderStatus();
         logWithHistory('Paused', 'warn');
       } else if (action === 'resume' || action === 'retry') {
+        // A press is still polling: the old button sat disabled
+        // ("Connecting…") until its poller settled.
+        if (_ctaState === 'scanning') return;
         _retryFailed = false;
         setCtaState('scanning');
         logWithHistory('Looking for your AI app…', 'info');
@@ -2260,19 +2297,22 @@
         var attempts = 0;
         var poller = setInterval(function() {
           attempts++;
-          var n = window.__wsGetActiveConnections ? window.__wsGetActiveConnections().length : 0;
+          var n = countLive();
           if (n > 0) {
             clearInterval(poller);
+            if (_reconnectPoller === poller) _reconnectPoller = null;
             setCtaState('on');
             deriveAndRenderStatus();
           } else if (attempts > 20) { // ~10s max
             clearInterval(poller);
+            if (_reconnectPoller === poller) _reconnectPoller = null;
             _retryFailed = true;
             setCtaState('reconnect');
             deriveAndRenderStatus();
             logWithHistory('Couldn\'t find your AI app. Open Claude (or your AI assistant), then press Try again.', 'error');
           }
         }, 500);
+        _reconnectPoller = poller;
       }
     }
 
@@ -2283,7 +2323,7 @@
     function reconcileCta() {
       if (_ctaState === 'scanning') return;
       if (typeof window.__wsIsScanning === 'function' && window.__wsIsScanning()) return;
-      var n = (typeof window.__wsGetActiveConnections === 'function') ? window.__wsGetActiveConnections().length : 0;
+      var n = countLive();
       var paused = (typeof window.__wsIsPaused === 'function') ? window.__wsIsPaused() : false;
       if (paused) {
         if (_ctaState !== 'paused') setCtaState('paused');
