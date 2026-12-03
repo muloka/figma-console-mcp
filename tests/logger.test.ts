@@ -5,6 +5,7 @@
  * setup that, under Node, writes to stdout (fd 1).
  */
 import pino from "pino";
+import { LOG_SERIALIZERS } from "../src/core/logger";
 
 describe("createLogger in MCP stdio mode", () => {
 	const isTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
@@ -51,5 +52,84 @@ describe("createLogger in MCP stdio mode", () => {
 	// never exits.
 	it("writes to stderr synchronously", () => {
 		expect(stdioStream()?.sync).toBe(true);
+	});
+});
+
+describe("logged errors", () => {
+	function collect(): { lines: Array<Record<string, any>>; stream: { write(chunk: string): void } } {
+		const lines: Array<Record<string, any>> = [];
+		return { lines, stream: { write: (chunk: string) => void lines.push(JSON.parse(chunk)) } };
+	}
+
+	function logOne(key: string, value: unknown): Record<string, any> {
+		const { lines, stream } = collect();
+		pino({ serializers: LOG_SERIALIZERS }, stream).error({ [key]: value }, "msg");
+		return lines[0];
+	}
+
+	it("an Error under error keeps its message and stack", () => {
+		const line = logOne("error", new Error("boom"));
+		expect(line.error.message).toBe("boom");
+		expect(line.error.stack).toContain("boom");
+		expect(line.error.type).toBe("Error");
+	});
+
+	it("an Error under err keeps its message and stack", () => {
+		const line = logOne("err", new Error("boom"));
+		expect(line.err.message).toBe("boom");
+		expect(line.err.stack).toContain("boom");
+		expect(line.err.type).toBe("Error");
+	});
+
+	it("a string under error comes out unchanged", () => {
+		expect(logOne("error", "plain text").error).toBe("plain text");
+	});
+
+	it("a plain object under error comes out unchanged", () => {
+		expect(logOne("error", { code: "E1", detail: "d" }).error).toEqual({ code: "E1", detail: "d" });
+	});
+
+	it("a plain object with a message under error keeps its code and message", () => {
+		expect(logOne("error", { code: "E1", message: "m" }).error).toMatchObject({ code: "E1", message: "m" });
+	});
+
+	describe("createLogger wiring", () => {
+		const isTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+		const nodeEnv = process.env.NODE_ENV;
+
+		afterEach(() => {
+			if (isTTY) Object.defineProperty(process.stdout, "isTTY", isTTY);
+			else delete (process.stdout as unknown as Record<string, unknown>).isTTY;
+			if (nodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = nodeEnv;
+		});
+
+		function serializers(): Record<string, unknown> & { std: unknown } {
+			let result: any;
+			jest.isolateModules(() => {
+				const isolatedPino: typeof pino = require("pino");
+				const { createLogger } = require("../src/core/logger");
+				result = {
+					...(createLogger("info") as any)[isolatedPino.symbols.serializersSym],
+					std: isolatedPino.stdSerializers.err,
+				};
+			});
+			return result;
+		}
+
+		it("createLogger serializes error in stdio mode", () => {
+			Object.defineProperty(process.stdout, "isTTY", { value: undefined, configurable: true });
+			const s = serializers();
+			expect(s.error).toBe(s.std);
+			expect(s.err).toBe(s.std);
+		});
+
+		it("createLogger serializes error in terminal mode", () => {
+			Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+			process.env.NODE_ENV = "production";
+			const s = serializers();
+			expect(s.error).toBe(s.std);
+			expect(s.err).toBe(s.std);
+		});
 	});
 });

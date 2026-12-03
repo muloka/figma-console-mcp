@@ -10,6 +10,18 @@ import pino from 'pino';
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 /**
+ * Serializers for logged errors. pino serializes only the `err` key by
+ * default; a bare Error under `error` would otherwise be written as `{}`, with
+ * its message and stack lost. Values without a string `message` pass through
+ * unchanged; a plain object with one is written with `type` and `stack` added
+ * and its own fields (such as `code`) kept.
+ */
+export const LOG_SERIALIZERS: { err: pino.SerializerFn; error: pino.SerializerFn } = {
+  err: pino.stdSerializers.err,
+  error: pino.stdSerializers.err,
+};
+
+/**
  * Create logger instance
  */
 export function createLogger(level: LogLevel = 'info'): pino.Logger {
@@ -23,7 +35,7 @@ export function createLogger(level: LogLevel = 'info'): pino.Logger {
   // process never exits. Sync mode has no exit flush and stops logging on EPIPE.
   if (isMCPStdio) {
     return pino(
-      { level: process.env.LOG_LEVEL || level },
+      { level: process.env.LOG_LEVEL || level, serializers: LOG_SERIALIZERS },
       pino.destination({ dest: 2, sync: true })
     );
   }
@@ -32,6 +44,7 @@ export function createLogger(level: LogLevel = 'info'): pino.Logger {
   return pino(
     {
       level: process.env.LOG_LEVEL || level,
+      serializers: LOG_SERIALIZERS,
       transport:
         process.env.NODE_ENV !== 'production'
           ? {
