@@ -227,7 +227,7 @@
       height: 14px;
     }
 
-    /* ===== Row: cloud pairing (when cloud icon on) ===== */
+    /* ===== Rows (shown when toggled on) ===== */
     .row {
       display: none;
       width: 100%;
@@ -235,95 +235,6 @@
 
     .row.visible {
       display: flex;
-    }
-
-    .cloud-pair {
-      flex-direction: row;
-      gap: 4px;
-      align-items: stretch;
-    }
-
-    .cloud-pair input {
-      flex: 1;
-      min-width: 0;
-      background: var(--figma-color-bg, #2c2c2c);
-      border: 1px solid var(--figma-color-border, #4a4a4a);
-      border-radius: 3px;
-      color: var(--figma-color-text, rgba(255, 255, 255, 0.9));
-      font-family: monospace;
-      font-size: 11px;
-      padding: 3px 5px;
-      text-transform: uppercase;
-      letter-spacing: 2px;
-      text-align: center;
-      box-sizing: border-box;
-    }
-
-    .cloud-pair input::placeholder {
-      text-transform: none;
-      letter-spacing: normal;
-      font-family: inherit;
-      font-size: 10px;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.3));
-    }
-
-    /* Connect button only; icon-btn inside the row keeps its icon-btn styling */
-    .cloud-pair button:not(.icon-btn) {
-      flex-shrink: 0;
-      background: var(--figma-color-bg-brand, #0d99ff);
-      color: #fff;
-      border: none;
-      border-radius: 3px;
-      font-family: inherit;
-      font-size: 10px;
-      font-weight: 500;
-      padding: 4px 10px;
-      cursor: pointer;
-    }
-
-    .cloud-pair button:not(.icon-btn):disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
-
-    .cloud-help {
-      flex-direction: column;
-      gap: 4px;
-      padding: 6px 8px;
-      background: var(--figma-color-bg-secondary, #383838);
-      border-radius: 3px;
-      font-size: 10px;
-      line-height: 1.4;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.7));
-    }
-
-    .cloud-help p {
-      margin: 0;
-    }
-
-    body[data-theme="light"] .cloud-help {
-      background: #f0f0f0;
-      color: #555;
-    }
-
-    .cloud-status {
-      display: none;
-      font-size: 9px;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.5));
-      text-align: center;
-      padding: 2px 0;
-    }
-
-    .cloud-status:not(:empty) {
-      display: block;
-    }
-
-    .cloud-status.connected {
-      color: var(--color-connected);
-    }
-
-    .cloud-status.error {
-      color: var(--color-error);
     }
 
     /* ===== Row: sub-toolbar (when [+] on) ===== */
@@ -482,11 +393,6 @@
       </div>
       <!-- CTA starts hidden; the first state reconcile shows it with an honest label -->
       <button class="cta-btn" id="cta-btn" onclick="toggleLocalConnection()" style="display:none">Pause</button>
-      <button class="icon-btn" id="cloud-icon" onclick="toggleCloudPair()" title="Cloud pairing" aria-label="Cloud pairing" aria-expanded="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-          <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-        </svg>
-      </button>
       <button class="icon-btn" id="expand-btn" onclick="toggleSubToolbar()" title="Show options" aria-label="Show options" aria-expanded="false">+</button>
     </div>
 
@@ -507,24 +413,6 @@
       <span>Plugin update available — re-import it in Figma (Plugins → Development → Import from manifest).</span>
       <button class="icon-btn icon-btn--borderless" onclick="dismissUpdateBanner()" title="Dismiss" aria-label="Dismiss update notice">×</button>
     </div>
-
-    <!-- Cloud pairing (shown when cloud icon active) -->
-    <div class="row cloud-pair" id="cloud-pair">
-      <button class="icon-btn icon-btn--borderless cloud-info-btn" id="cloud-info-btn" onclick="toggleCloudHelp()" title="About pairing codes" aria-label="About pairing codes" aria-expanded="false" aria-controls="cloud-help">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-          <circle cx="12" cy="12" r="10"/>
-          <line x1="12" y1="16" x2="12" y2="12"/>
-          <line x1="12" y1="8" x2="12.01" y2="8"/>
-        </svg>
-      </button>
-      <input type="text" id="cloud-code" maxlength="6" placeholder="Pairing code" autocomplete="off" aria-label="Cloud pairing code" />
-      <button id="cloud-btn" onclick="cloudConnect()">Connect</button>
-    </div>
-    <div class="row cloud-help" id="cloud-help" role="region" aria-label="About pairing codes">
-      <p>Use this when Claude is on a different device from Figma.</p>
-      <p>Generate a 6-char code in Claude and paste it here.</p>
-    </div>
-    <div class="cloud-status" id="cloud-status"></div>
 
     <!-- Sub-toolbar (shown when [+] active) -->
     <div class="row sub-toolbar" id="sub-toolbar">
@@ -568,7 +456,7 @@
 
     // Single source of truth for the status pill. Derives the rendered state
     // from actual facts instead of trusting one-off events:
-    //   - live WS connections (local + cloud) from the connection pool
+    //   - live WS connections from the connection pool
     //   - userPaused (pool exposes __wsIsPaused)
     //   - scanning/discovery activity (__wsIsScanning / __wsIsDiscoveryActive)
     //   - bridgeError (ERROR message from code.js)
@@ -966,7 +854,7 @@
     // NEW: SCREENSHOT & INSTANCE PROPERTIES (Fix for visual validation loop)
     // ============================================================================
 
-    // Capture screenshot using plugin's exportAsync (reads current plugin state, not cloud)
+    // Capture screenshot using plugin's exportAsync (reads current plugin state)
     // This solves the race condition where REST API screenshots show stale state
     window.captureScreenshot = (nodeId, options) => {
       var params = { nodeId: nodeId };
@@ -1325,7 +1213,7 @@
 
       /**
        * Update backward-compat variables (ws, wsPort, wsConnected) and
-       * re-render the status pill so the Local/Cloud mode suffix reflects
+       * re-render the status pill so the connection count reflects
        * the new connection set.
        */
       function updateCompatState() {
@@ -1463,13 +1351,6 @@
        * slower is picked up by the /health discovery loop.
        */
       function wsReconnectPort(port) {
-        if (port === 'cloud') {
-          // The cloud connection is a wss:// relay, not a localhost port —
-          // 'ws://localhost:cloud' is an invalid URL. Re-dial through the
-          // cloud code (correct URL + its own bounded retry/give-up).
-          if (typeof window.__cloudReconnect === 'function') window.__cloudReconnect();
-          return;
-        }
         if (userPaused || isPortConnected(port)) return;
         try {
           var testWs = new WebSocket('ws://localhost:' + port);
@@ -1711,22 +1592,6 @@
         }
       };
 
-      // Expose functions for Cloud Mode to add connections to the same pool
-      window.__wsAddCloudConnection = function(cloudWs, label, onDisconnect) {
-        activeConnections.push({ port: label, ws: cloudWs });
-        updateCompatState();
-        attachWsHandlers(cloudWs, label);
-        // Chain cloud disconnect callback after attachWsHandlers' onclose
-        if (onDisconnect) {
-          var origOnClose = cloudWs.onclose;
-          cloudWs.onclose = function(event) {
-            if (origOnClose) origOnClose.call(cloudWs, event);
-            onDisconnect();
-          };
-        }
-        initializeConnection(cloudWs, label);
-      };
-
       window.__wsGetActiveConnections = function() { return activeConnections; };
 
       window.__wsDisconnectAll = function() {
@@ -1863,25 +1728,10 @@
     })();
 
     // ============================================================================
-    // CLOUD MODE — Connect to remote relay via pairing code
-    // ============================================================================
-    var cloudWs = null;
-    var CLOUD_RELAY_HOST = 'wss://figma-console-mcp.southleft.com';
-    var _lastCloudCode = null;              // most recent code that successfully paired
-    var _cloudUserDisconnected = false;     // user clicked Disconnect — suppress auto re-dial
-    var _cloudWasConnectedBeforePause = false; // restore cloud on Resume after Pause
-    var _cloudRetryCount = 0;               // bounded auto-reconnect budget
-    var CLOUD_MAX_RETRIES = 5;
-    var _cloudEverConnected = false;        // paired successfully THIS session — separates a real
-                                            // drop (worth telling the user) from a stale restored
-                                            // code that never connected (stay quiet)
-
-    // ============================================================================
     // 3-STAGE UI TOGGLES
     // Stage 1: row-top (always visible)
     // Stage 2: sub-toolbar (revealed by [+])
     // Stage 3: log panel (revealed by Show log)
-    // Cloud pairing is an independent row triggered by the cloud icon.
     // ============================================================================
 
     // Fixed 240px width matches Figma right-side nav min.
@@ -1950,38 +1800,7 @@
       return opening;
     }
 
-    function closeSubToolbarIfOpen() {
-      var sub = document.getElementById('sub-toolbar');
-      if (sub && sub.classList.contains('visible')) toggleSubToolbar();
-    }
-
-    function closeCloudPairIfOpen() {
-      var cp = document.getElementById('cloud-pair');
-      if (cp && cp.classList.contains('visible')) {
-        toggleRow('cloud-pair', 'cloud-icon');
-        // Close the help too if it was open
-        var ch = document.getElementById('cloud-help');
-        if (ch && ch.classList.contains('visible')) toggleRow('cloud-help', 'cloud-info-btn');
-      }
-    }
-
-    function toggleCloudPair() {
-      var opening = !document.getElementById('cloud-pair').classList.contains('visible');
-      if (opening) closeSubToolbarIfOpen();
-      toggleRow('cloud-pair', 'cloud-icon');
-      // Re-derive on both open and close: opening shows the current cloud
-      // state (previously it could open onto a stale blank), closing hides
-      // routine states while keeping actionable ones ("pairing lost") visible.
-      renderCloudStatus();
-    }
-
-    function toggleCloudHelp() {
-      toggleRow('cloud-help', 'cloud-info-btn');
-    }
-
     function toggleSubToolbar() {
-      var opening = !document.getElementById('sub-toolbar').classList.contains('visible');
-      if (opening) closeCloudPairIfOpen();
       var nowOpen = toggleRow('sub-toolbar', 'expand-btn');
       document.getElementById('expand-btn').textContent = nowOpen ? '−' : '+';
       if (!nowOpen) {
@@ -2275,12 +2094,6 @@
       }
     }
 
-    // True while a cloud relay connection is live in the shared pool.
-    function hasLiveCloudConnection() {
-      var conns = (typeof window.__wsGetActiveConnections === 'function') ? (window.__wsGetActiveConnections() || []) : [];
-      return conns.some(function(c) { return c && c.port === 'cloud' && c.ws && c.ws.readyState === 1; });
-    }
-
     // Real Pause / Resume: toggles the local WebSocket bridge.
     function setCtaState(state) {
       ensureLogRefs();
@@ -2297,8 +2110,6 @@
       if (!_ctaBtn) return;
       var label = _ctaBtn.textContent;
       if (label === 'Pause') {
-        // Remember a live cloud connection so Resume can restore it.
-        _cloudWasConnectedBeforePause = hasLiveCloudConnection();
         if (typeof window.__wsDisconnectAll === 'function') window.__wsDisconnectAll();
         setCtaState('paused');
         deriveAndRenderStatus();
@@ -2308,15 +2119,6 @@
         logWithHistory('Looking for your AI app…', 'info');
         if (typeof window.__wsManualScan === 'function') window.__wsManualScan();
         else if (typeof window.__wsScanAndConnect === 'function') window.__wsScanAndConnect();
-        // Re-establish the cloud connection if one existed before Pause
-        // (the scan above only covers localhost ports).
-        if (_cloudWasConnectedBeforePause) {
-          _cloudWasConnectedBeforePause = false;
-          if (_lastCloudCode && !_cloudUserDisconnected) {
-            _cloudRetryCount = 0;
-            cloudDial(_lastCloudCode, true);
-          }
-        }
         deriveAndRenderStatus();
         // Watch for connection success or scan timeout.
         var attempts = 0;
@@ -2386,187 +2188,6 @@
 
     // Size the plugin window to fit content on first paint.
     requestAnimationFrame(autoResize);
-
-    // Single source of truth for the cloud pairing status line — derives the
-    // text from actual state (same philosophy as deriveAndRenderStatus for the
-    // pill) instead of trusting one-off events. Every string is prefixed
-    // "Cloud" so it can never read as the plugin's overall status, and the
-    // line stays empty (hidden via :not(:empty)) unless it has something
-    // useful to say — a background failure like an expired pairing code
-    // restored from a previous session stays silent. Transient messages
-    // ("Cloud: connecting…", bad-code errors) are written directly by
-    // cloudDial/cloudConnect and survive until the next state change.
-    function renderCloudStatus() {
-      var statusEl = document.getElementById('cloud-status');
-      if (!statusEl) return;
-      var cp = document.getElementById('cloud-pair');
-      var panelOpen = !!(cp && cp.classList.contains('visible'));
-      var paused = (typeof window.__wsIsPaused === 'function') ? window.__wsIsPaused() : false;
-
-      if (paused) {
-        // Pause closes the cloud socket deliberately and Resume redials it —
-        // never present that as a lost pairing (retry is suppressed while
-        // paused, so "reconnecting…" would also be untrue).
-        statusEl.textContent = panelOpen ? 'Cloud: paused' : '';
-        statusEl.className = 'cloud-status';
-      } else if (hasLiveCloudConnection()) {
-        statusEl.textContent = panelOpen ? 'Cloud: connected' : '';
-        statusEl.className = 'cloud-status connected';
-      } else if (!_cloudUserDisconnected && _cloudEverConnected && _cloudRetryCount < CLOUD_MAX_RETRIES) {
-        // Paired earlier this session and dropped — actionable, so it shows
-        // even while the panel is collapsed.
-        statusEl.textContent = 'Cloud pairing lost — reconnecting…';
-        statusEl.className = 'cloud-status';
-      } else if (!_cloudUserDisconnected && _cloudEverConnected) {
-        statusEl.textContent = 'Cloud pairing lost. Generate a fresh code in Claude and reconnect.';
-        statusEl.className = 'cloud-status error';
-      } else {
-        statusEl.textContent = panelOpen ? 'Cloud: not connected' : '';
-        statusEl.className = 'cloud-status';
-      }
-      autoResize();
-    }
-
-    function resetCloudUI() {
-      var btn = document.getElementById('cloud-btn');
-      renderCloudStatus();
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Connect';
-        btn.onclick = cloudConnect;
-      }
-      cloudWs = null;
-    }
-
-    // Shared dialer used by manual Connect, auto-reconnect after a drop,
-    // restored-config auto-connect, and Resume-after-Pause. `isAuto` softens
-    // the error UX for background attempts and arms the bounded retry chain.
-    function cloudDial(code, isAuto) {
-      var btn = document.getElementById('cloud-btn');
-      var statusEl = document.getElementById('cloud-status');
-
-      // Close existing cloud connection if any (manual reason suppresses
-      // the pool's same-port retry for the old socket).
-      if (cloudWs && cloudWs.readyState <= 1) {
-        try { cloudWs.close(1000, 'Manual disconnect'); } catch (e) {}
-      }
-
-      if (btn) btn.disabled = true;
-      // Manual attempts show progress; auto re-dials render the derived state
-      // ("Cloud pairing lost — reconnecting…", or silence for a background
-      // restore) so an unlabeled transient never floats under the main pill.
-      if (isAuto) {
-        renderCloudStatus();
-      } else if (statusEl) {
-        statusEl.textContent = 'Cloud: connecting…';
-        statusEl.className = 'cloud-status';
-      }
-
-      try {
-        var opened = false;
-        var sawError = false;
-        cloudWs = new WebSocket(CLOUD_RELAY_HOST + '/ws/pair?code=' + code);
-
-        cloudWs.onopen = function() {
-          opened = true;
-          _lastCloudCode = code;
-          _cloudUserDisconnected = false;
-          _cloudRetryCount = 0;
-          _cloudEverConnected = true;
-          if (btn) { btn.disabled = false; btn.textContent = 'Disconnect'; btn.onclick = cloudDisconnect; }
-
-          // Add to the shared connection pool (uses same handlers as localhost).
-          // Pass resetCloudUI as disconnect callback — attachWsHandlers overwrites
-          // onclose, so this callback ensures cloud UI resets on server-initiated close.
-          if (window.__wsAddCloudConnection) {
-            window.__wsAddCloudConnection(cloudWs, 'cloud', resetCloudUI);
-          }
-
-          // After the pool add, so hasLiveCloudConnection() sees this socket.
-          renderCloudStatus();
-
-          // Persist cloud config via code.js clientStorage
-          parent.postMessage({ pluginMessage: {
-            type: 'STORE_CLOUD_CONFIG',
-            code: code
-          }}, '*');
-        };
-
-        cloudWs.onerror = function() {
-          sawError = true;
-          if (statusEl && !isAuto) {
-            statusEl.textContent = 'That code didn\'t work. Ask Claude for a fresh pairing code and try again.';
-            statusEl.className = 'cloud-status error';
-          }
-          if (btn) btn.disabled = false;
-        };
-
-        // Note: onclose here handles pre-connection close (e.g., bad code).
-        // After onopen, attachWsHandlers overwrites this — resetCloudUI callback
-        // handles post-connection close instead.
-        cloudWs.onclose = function(event) {
-          if (!opened && sawError && !isAuto) {
-            // Keep the visible error message (onclose fires right after
-            // onerror and would otherwise clobber it); restore the button.
-            if (btn) { btn.disabled = false; btn.textContent = 'Connect'; btn.onclick = cloudConnect; }
-            cloudWs = null;
-          } else {
-            resetCloudUI();
-          }
-          // Auto attempt that never opened → keep trying within the budget.
-          if (isAuto && !opened) scheduleCloudRetry();
-        };
-      } catch (e) {
-        if (statusEl) { statusEl.textContent = 'Failed: ' + e.message; statusEl.className = 'cloud-status error'; }
-        if (btn) btn.disabled = false;
-      }
-    }
-
-    // Bounded auto-reconnect with backoff. Gives up after CLOUD_MAX_RETRIES,
-    // never fires while paused or after a deliberate user Disconnect.
-    function scheduleCloudRetry() {
-      if (_cloudUserDisconnected || !_lastCloudCode) return;
-      if (typeof window.__wsIsPaused === 'function' && window.__wsIsPaused()) return;
-      if (_cloudRetryCount >= CLOUD_MAX_RETRIES) return;
-      _cloudRetryCount++;
-      setTimeout(function() {
-        if (_cloudUserDisconnected || hasLiveCloudConnection()) return;
-        if (typeof window.__wsIsPaused === 'function' && window.__wsIsPaused()) return;
-        cloudDial(_lastCloudCode, true);
-      }, Math.min(2000 * _cloudRetryCount, 10000));
-    }
-
-    // Called by the connection pool when the pooled cloud connection drops —
-    // re-dials the actual relay URL instead of 'ws://localhost:cloud'.
-    window.__cloudReconnect = function() {
-      scheduleCloudRetry();
-    };
-
-    function cloudConnect() {
-      var codeInput = document.getElementById('cloud-code');
-      var statusEl = document.getElementById('cloud-status');
-      var code = (codeInput.value || '').trim().toUpperCase();
-
-      if (!code || code.length < 4) {
-        statusEl.textContent = 'Enter pairing code';
-        statusEl.className = 'cloud-status error';
-        return;
-      }
-
-      _cloudUserDisconnected = false;
-      _cloudRetryCount = 0;
-      cloudDial(code, false);
-    }
-
-    function cloudDisconnect() {
-      _cloudUserDisconnected = true; // deliberate — suppress auto re-dial
-      _cloudEverConnected = false;   // a deliberate disconnect is not a "lost" pairing
-      if (cloudWs) {
-        try { cloudWs.close(1000, 'Manual disconnect'); } catch (e) {}
-      }
-      // Reset UI immediately — don't rely on onclose (may be overwritten)
-      resetCloudUI();
-    }
 
     // ============================================================================
     // MESSAGE HANDLER - Process responses from plugin worker
@@ -2859,21 +2480,6 @@
             if (typeof renderVersionLine === 'function') renderVersionLine();
           }
           handleResult('GET_FILE_INFO', 'fileInfo');
-          break;
-
-        // Cloud config restored from clientStorage by code.js — auto-fill the
-        // pairing input and reconnect without making the user re-pair.
-        case 'CLOUD_CONFIG_RESTORED':
-          if (msg.config && msg.config.code && !_cloudUserDisconnected) {
-            var restoredCode = String(msg.config.code).trim().toUpperCase();
-            var restoredInput = document.getElementById('cloud-code');
-            if (restoredInput) restoredInput.value = restoredCode;
-            if (restoredCode.length >= 4 && !hasLiveCloudConnection()) {
-              _lastCloudCode = restoredCode;
-              _cloudRetryCount = 0;
-              cloudDial(restoredCode, true);
-            }
-          }
           break;
 
         // Plugin UI reload

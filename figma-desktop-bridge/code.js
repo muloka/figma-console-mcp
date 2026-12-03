@@ -158,23 +158,6 @@ var __stickyColors = {
   }
 })();
 
-// Restore persisted cloud pairing config (stored via STORE_CLOUD_CONFIG) and
-// push it to the UI so cloud users don't lose their pairing on plugin reopen.
-// Fire-and-forget: never blocks the FILE_INFO/VARIABLES_DATA pushes above.
-(function() {
-  figma.clientStorage.getAsync('cloudConfig')
-    .then(function(stored) {
-      // Skip if nothing stored or the shape is unusable (e.g., cleared config)
-      if (!stored || !stored.code) return;
-      figma.ui.postMessage({ type: 'CLOUD_CONFIG_RESTORED', config: stored });
-      console.log('🌉 [Desktop Bridge] Restored cloud config from clientStorage');
-    })
-    .catch(function(error) {
-      // clientStorage can throw — non-critical, just log
-      console.warn('🌉 [Desktop Bridge] Could not restore cloud config:', error && error.message ? error.message : String(error));
-    });
-})();
-
 // Helper function to serialize a variable for response
 function serializeVariable(v) {
   return {
@@ -3804,7 +3787,7 @@ figma.ui.onmessage = async (msg) => {
 
   // ============================================================================
   // CAPTURE_SCREENSHOT - Capture node screenshot using plugin exportAsync
-  // This captures the CURRENT plugin runtime state (not cloud state like REST API)
+  // This captures the CURRENT plugin runtime state (not remote state like the REST API)
   // ============================================================================
   else if (msg.type === 'CAPTURE_SCREENSHOT') {
     try {
@@ -4006,18 +3989,10 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // ============================================================================
-  // RESIZE_UI - Dynamically resize the plugin window (e.g., Cloud Mode toggle)
+  // RESIZE_UI - Dynamically resize the plugin window (e.g., toggling the plugin's expanded panel)
   // ============================================================================
   else if (msg.type === 'RESIZE_UI') {
     figma.ui.resize(msg.width || 120, msg.height || 36);
-  }
-
-  // ============================================================================
-  // STORE_CLOUD_CONFIG - Persist cloud pairing config in clientStorage
-  // ============================================================================
-  else if (msg.type === 'STORE_CLOUD_CONFIG') {
-    figma.clientStorage.setAsync('cloudConfig', { code: msg.code, timestamp: Date.now() })
-      .catch(function() { /* non-critical */ });
   }
 
   // ============================================================================
