@@ -15,10 +15,10 @@
 
     /* ===== Colour tokens =====
        applyTheme() mirrors Figma's theme onto body[data-theme]. The window
-       background is Figma's own --figma-color-bg; the overrides below only
-       matter where Figma injects nothing. */
+       background is Figma's own --figma-color-bg (showUI themeColors);
+       --bg-fallback only applies where Figma injects nothing. */
     body[data-theme="dark"] {
-      --figma-color-bg: #2c2c2c;
+      --bg-fallback: #2c2c2c;
       --text-1: rgba(255, 255, 255, 0.92);
       --text-2: rgba(255, 255, 255, 0.7);
       --text-3: rgba(255, 255, 255, 0.55);
@@ -37,7 +37,7 @@
       --resume-icon: #3ccf7f;
     }
     body[data-theme="light"] {
-      --figma-color-bg: #ffffff;
+      --bg-fallback: #ffffff;
       --text-1: rgba(0, 0, 0, 0.9);
       --text-2: rgba(0, 0, 0, 0.62);
       --text-3: rgba(0, 0, 0, 0.58);
@@ -66,7 +66,7 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       font-size: 11px;
       line-height: 14px;
-      background: var(--figma-color-bg, #2c2c2c);
+      background: var(--figma-color-bg, var(--bg-fallback, #2c2c2c));
       color: var(--text-1);
       user-select: none;
     }
@@ -1133,7 +1133,7 @@
           if (window.__figmaVariablesReady && window.__figmaVariablesData) {
             return Promise.resolve(window.__figmaVariablesData);
           }
-          return Promise.reject(new Error('Variables data not ready. Make sure the Desktop Bridge plugin has loaded.'));
+          return Promise.reject(new Error('Variables data not ready. Make sure the plugin has loaded.'));
         },
         'GET_FILE_INFO': function() {
           return window.sendPluginCommand('GET_FILE_INFO', {});

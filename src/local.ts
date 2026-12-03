@@ -404,7 +404,7 @@ class LocalFigmaConsoleMCP {
 				type: 'BRIDGE_COMMAND_TIMEOUT',
 				canRetry: true,
 				recoverySteps: [
-					"The plugin may be unresponsive — close and reopen the " + PLUGIN_NAME + " plugin in Figma",
+					"The plugin may be unresponsive — close and reopen the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma",
 					"If the issue persists, restart Figma Desktop",
 					"Call figma_get_status with probe:true to verify the connection",
 				],
@@ -530,7 +530,7 @@ class LocalFigmaConsoleMCP {
 						source = "websocket";
 					} else {
 						throw new Error(
-							"No console monitoring available. Open the " + PLUGIN_NAME + " plugin in Figma for console capture.",
+							"No console monitoring available. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma for console capture.",
 						);
 					}
 
@@ -866,7 +866,7 @@ class LocalFigmaConsoleMCP {
 			async ({ duration, level }) => {
 				if (!this.wsServer?.isClientConnected()) {
 					throw new Error(
-						"No console monitoring available. Open the " + PLUGIN_NAME + " plugin in Figma for console capture.",
+						"No console monitoring available. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma for console capture.",
 					);
 				}
 
@@ -1013,7 +1013,7 @@ class LocalFigmaConsoleMCP {
 						transport = "websocket";
 					} else {
 						throw new Error(
-							"No console monitoring available. Open the " + PLUGIN_NAME + " plugin in Figma.",
+							"No console monitoring available. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma.",
 						);
 					}
 

@@ -3906,7 +3906,7 @@ export function registerFigmaAPITools(
 
 				if (!result) {
 					throw new Error(
-						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma Desktop."
+						"The " + PLUGIN_NAME + " plugin was not found. Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma Desktop."
 					);
 				}
 
@@ -4004,7 +4004,7 @@ export function registerFigmaAPITools(
 
 				if (!result) {
 					throw new Error(
-						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma Desktop."
+						"The " + PLUGIN_NAME + " plugin was not found. Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma Desktop."
 					);
 				}
 
