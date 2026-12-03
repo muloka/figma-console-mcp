@@ -600,8 +600,8 @@
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
 
-    window.updateVariable = (variableId, modeId, value) => {
-      return window.sendPluginCommand('UPDATE_VARIABLE', { variableId: variableId, modeId: modeId, value: value })
+    window.updateVariable = (variableId, modeId, value, literalStrings) => {
+      return window.sendPluginCommand('UPDATE_VARIABLE', { variableId: variableId, modeId: modeId, value: value, literalStrings: literalStrings === true })
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
 
@@ -978,7 +978,7 @@
       // Method-to-function mapping
       var methodMap = {
         'EXECUTE_CODE': function(params) { return window.executeCode(params.code, params.timeout); },
-        'UPDATE_VARIABLE': function(params) { return window.updateVariable(params.variableId, params.modeId, params.value); },
+        'UPDATE_VARIABLE': function(params) { return window.updateVariable(params.variableId, params.modeId, params.value, params.literalStrings === true); },
         'CREATE_VARIABLE': function(params) { return window.createVariable(params.name, params.collectionId, params.resolvedType, params); },
         'DELETE_VARIABLE': function(params) { return window.deleteVariable(params.variableId); },
         'DELETE_VARIABLE_COLLECTION': function(params) { return window.deleteVariableCollection(params.collectionId); },

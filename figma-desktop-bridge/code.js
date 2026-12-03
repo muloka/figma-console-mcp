@@ -619,8 +619,10 @@ figma.ui.onmessage = async (msg) => {
       // Convert value based on variable type
       var value = msg.value;
 
-      // Check if value is a variable alias (string starting with "VariableID:")
-      if (typeof value === 'string' && value.startsWith('VariableID:')) {
+      // A string starting with "VariableID:" is an alias, unless the caller set
+      // literalStrings and the variable is a STRING (then it is plain text).
+      if (typeof value === 'string' && value.startsWith('VariableID:') &&
+          !(msg.literalStrings === true && variable.resolvedType === 'STRING')) {
         // Convert to VARIABLE_ALIAS format
         value = {
           type: 'VARIABLE_ALIAS',
