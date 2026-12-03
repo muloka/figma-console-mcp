@@ -5,7 +5,7 @@
 		"name": "figma-console-mcp",
 		"version": "1.36.0",
 		"repository": "https://github.com/southleft/figma-console-mcp",
-		"note": "Fork tracking upstream. See .notes/UPSTREAM-SYNC.md for the delta and sync strategy (canonical source)."
+		"note": "Frozen at this upstream version, with no further syncs; upstream changes come in only as cherry-picks. See .notes/UPSTREAM-SYNC.md for the delta and cherry-pick log (canonical source)."
 	},
 	"description": "Local-only MCP server connecting AI agents to Figma Desktop through the Toko Relay plugin: read and write variables and tokens, components, nodes, FigJam and Slides; diff versions; audit accessibility; run Plugin API code. No cloud; Figma token optional. Independently maintained fork.",
 	"type": "module",

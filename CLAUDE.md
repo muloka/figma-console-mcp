@@ -45,7 +45,7 @@ SDD="$(jq -r '[.plugins | to_entries[] | select(.key | startswith("workspace-jj@
 
 # Figma Console MCP
 
-The most comprehensive MCP server for Figma — design tokens, components, variables, and programmatic design creation.
+A local-only MCP server that connects AI agents to Figma Desktop through its own plugin (the Desktop Bridge): variables and tokens, components, nodes, FigJam and Slides. It is an independently maintained fork of southleft/figma-console-mcp, frozen at v1.36.0; upstream changes come in only as cherry-picks.
 
 ## Build & Test
 
