@@ -3097,7 +3097,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 				if (localError) {
 					throw new Error(
-						`Could not fetch variables. the ${PLUGIN_NAME} plugin unavailable and REST API returned: ${localError}`,
+						`Could not fetch variables. The ${PLUGIN_NAME} plugin is unavailable, and the REST API returned: ${localError}`,
 					);
 				}
 
