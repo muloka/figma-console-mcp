@@ -310,7 +310,7 @@ GitHub Copilot supports MCP servers from VS Code 1.102.
 echo "FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE" > ~/.figma-console-mcp.env
 
 # Add the server
-code --add-mcp '{"name":"figma-console","command":"npx","args":["-y","@muloka/figma-console-mcp@latest"],"envFile":"~/.figma-console-mcp.env"}'
+code --add-mcp '{"name":"figma-console","command":"npx","args":["-y","@muloka/figma-console-mcp@latest"],"envFile":"${userHome}/.figma-console-mcp.env"}'
 ```
 
 ### Manual configuration

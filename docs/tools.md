@@ -83,9 +83,9 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_set_strokes` | Set stroke colors |
 | | `figma_create_child` | Create child node |
 | **🖼️ Image** | `figma_set_image_fill` | Set image fill on nodes |
-| **🔍 Accessibility** | `figma_lint_design` | 14 WCAG checks with AA/best-practice level tagging |
+| **🔍 Accessibility** | `figma_lint_design` | 10 WCAG checks, plus 4 opt-in best-practice readability hints |
 | | `figma_audit_component_accessibility` | Deep component scorecard: states, focus, color-blind simulation |
-| | `figma_scan_code_accessibility` | Scan HTML with axe-core (104 rules): ARIA, labels, landmarks, semantics |
+| | `figma_scan_code_accessibility` | Scan HTML with axe-core: ARIA, labels, landmarks, semantics (visual rules off) |
 | **📌 FigJam** | `figjam_create_sticky` | Create a sticky note |
 | | `figjam_create_stickies` | Batch create up to 200 stickies |
 | | `figjam_create_connector` | Connect two nodes with optional label |
