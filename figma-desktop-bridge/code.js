@@ -21,7 +21,7 @@ var FORK_PLUGIN_REVISION = 2;
 console.log('🌉 [Desktop Bridge] Plugin loaded (v' + PLUGIN_VERSION + ')');
 
 // Show minimal UI - compact status indicator
-figma.showUI(__html__, { width: 240, height: 40, visible: true, themeColors: true });
+figma.showUI(__html__, { width: 240, height: 68, visible: true, themeColors: true });
 
 // ============================================================================
 // CONSOLE CAPTURE — Intercept console.* in the QuickJS sandbox and forward
@@ -3998,6 +3998,31 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // ============================================================================
+  // GET_UI_PREFS / SET_UI_PREFS - Whether the window is minimized, kept in
+  // figma.clientStorage (per user, across files and restarts). 'uiMinimized'
+  // is the plugin's only stored key. A read error answers "not minimized";
+  // a write error is only logged. Neither message is a bridge command.
+  // ============================================================================
+  else if (msg.type === 'GET_UI_PREFS') {
+    var storedMinimized = false;
+    try {
+      storedMinimized = (await figma.clientStorage.getAsync('uiMinimized')) === true;
+    } catch (error) {
+      storedMinimized = false;
+      console.warn('🌉 [Desktop Bridge] Could not read the window setting:', error && error.message ? error.message : String(error));
+    }
+    figma.ui.postMessage({ type: 'UI_PREFS', minimized: storedMinimized });
+  }
+
+  else if (msg.type === 'SET_UI_PREFS') {
+    try {
+      await figma.clientStorage.setAsync('uiMinimized', msg.minimized === true);
+    } catch (error) {
+      console.warn('🌉 [Desktop Bridge] Could not save the window setting:', error && error.message ? error.message : String(error));
+    }
+  }
+
+  // ============================================================================
   // RELOAD_UI - Reload the plugin UI iframe (re-establishes WebSocket connection)
   // Uses figma.showUI(__html__) to reload without restarting code.js
   // ============================================================================
@@ -4011,7 +4036,7 @@ figma.ui.onmessage = async (msg) => {
       });
       // Short delay to let the response message be sent before reload
       setTimeout(function() {
-        figma.showUI(__html__, { width: 240, height: 40, visible: true, themeColors: true });
+        figma.showUI(__html__, { width: 240, height: 68, visible: true, themeColors: true });
       }, 100);
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);

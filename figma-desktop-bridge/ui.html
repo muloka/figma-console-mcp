@@ -9,318 +9,299 @@
       padding: 0;
     }
 
-    /* ===== Status + log colour tokens ===== */
-    /* Dark defaults — body[data-theme] overrides below keep light/dark correct. */
-    :root {
-      --color-connected:      #44FF88;
-      --color-connected-glow: rgba(68, 255, 136, 0.5);
-      --color-waiting:        #FFB700;
-      --color-error:          #FF455B;
-      --color-idle:           #737373;
-      --log-info:             #6cf;
-      --log-success:          #6f6;
-      --log-error:            #ff8080;
-      --log-warn:             #fc0;
+    [hidden] {
+      display: none !important;
+    }
+
+    /* ===== Colour tokens =====
+       applyTheme() mirrors Figma's theme onto body[data-theme]. The window
+       background is Figma's own --figma-color-bg; the overrides below only
+       matter where Figma injects nothing. */
+    body[data-theme="dark"] {
+      --figma-color-bg: #2c2c2c;
+      --text-1: rgba(255, 255, 255, 0.92);
+      --text-2: rgba(255, 255, 255, 0.7);
+      --text-3: rgba(255, 255, 255, 0.55);
+      --divider: #3a3a3a;
+      --link: #4db5ff;
+      --bad: #ff8f78;
+      --update-bg: rgba(13, 153, 255, 0.14);
+      --update-border: rgba(13, 153, 255, 0.4);
+      --update-dot: #0d99ff;
+      --status-ok: #3ccf7f;
+      --status-wait: #f7bd5c;
+      --status-pause: rgba(255, 255, 255, 0.75);
+      --status-err: #ff8f78;
+      --pressed-bg: rgba(255, 255, 255, 0.1);
+      --resume-bg: rgba(20, 174, 92, 0.2);
+      --resume-icon: #3ccf7f;
+    }
+    body[data-theme="light"] {
+      --figma-color-bg: #ffffff;
+      --text-1: rgba(0, 0, 0, 0.9);
+      --text-2: rgba(0, 0, 0, 0.62);
+      --text-3: rgba(0, 0, 0, 0.58);
+      --divider: #e6e6e6;
+      --link: #0a6dc2;
+      --bad: #c4320a;
+      --update-bg: rgba(13, 153, 255, 0.08);
+      --update-border: rgba(13, 153, 255, 0.35);
+      --update-dot: #0d99ff;
+      --status-ok: #0b8a47;
+      --status-wait: #9a5b00;
+      --status-pause: rgba(0, 0, 0, 0.6);
+      --status-err: #c4320a;
+      --pressed-bg: rgba(0, 0, 0, 0.06);
+      --resume-bg: rgba(20, 174, 92, 0.14);
+      --resume-icon: #0b8a47;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
     }
 
     body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       font-size: 11px;
+      line-height: 14px;
       background: var(--figma-color-bg, #2c2c2c);
-      color: var(--figma-color-text, rgba(255, 255, 255, 0.9));
-      padding: 4px 12px;
+      color: var(--text-1);
       user-select: none;
     }
 
     /* Visible keyboard focus for all interactive elements (WCAG 2.4.7) */
-    button:focus-visible,
-    input:focus-visible {
+    button:focus-visible {
       outline: 2px solid var(--figma-color-bg-brand, #0d99ff);
       outline-offset: 1px;
-      border-radius: 3px;
     }
     /* Hide outline when mouse-clicking but keep it for keyboard nav */
-    button:focus:not(:focus-visible),
-    input:focus:not(:focus-visible) {
+    button:focus:not(:focus-visible) {
       outline: none;
     }
 
-    .wrap {
+    .wrap,
+    .full {
       display: flex;
       flex-direction: column;
-      gap: 4px;
       width: 100%;
     }
 
-    /* ===== Row 1 — status + CTA + icons (always visible) ===== */
-    .row-top {
+    /* ===== Status text: two one-line rows, 40px in all ===== */
+    .status {
+      height: 40px;
+      padding: 8px 12px 2px;
+    }
+
+    .status-line {
       display: flex;
       align-items: center;
       gap: 6px;
-      white-space: nowrap;
-      padding-left: 4px; /* visual offset to align with Figma title bar icon */
-    }
-
-    .status-pill {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      margin-right: 3px;
-      /* Take the free space so long status sentences ellipsize gracefully
-         instead of pushing the CTA/icons off the 240px canvas. */
-      flex: 1;
-      min-width: 0;
-    }
-
-    .status-indicator {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      flex-shrink: 0;
-      background: var(--color-idle);
-    }
-
-    .status-indicator.loading {
-      background: var(--color-waiting);
-      animation: pulse 1.5s ease-in-out infinite;
-    }
-
-    .status-indicator.active {
-      background: var(--color-connected);
-      box-shadow: 0 0 6px var(--color-connected-glow);
-    }
-
-    .status-indicator.error {
-      background: var(--color-error);
-    }
-
-    /* Deliberate user pause — static grey dot, NOT the pulsing loading
-       animation, so a pause never reads as "trying to connect". */
-    .status-indicator.paused {
-      background: var(--color-idle);
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 0.4; }
-      50% { opacity: 1; }
-    }
-
-    #status-state {
-      font-weight: 600;
-      font-size: 10px;
-      letter-spacing: -0.2px;
-      font-stretch: 75%;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.6));
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
-    }
-
-    .status-indicator.active + #status-state {
-      color: var(--color-connected);
-    }
-
-    .status-indicator.error + #status-state {
-      color: var(--color-error);
-    }
-
-    .cta-btn {
-      background: transparent;
-      color: var(--figma-color-text, rgba(255, 255, 255, 0.9));
-      border: 1px solid var(--figma-color-border, #4a4a4a);
-      border-radius: 3px;
-      font-family: inherit;
-      font-size: 10px;
-      font-weight: 500;
-      padding: 4px;
-      cursor: pointer;
-      line-height: 1.4;
-    }
-
-    .cta-btn:disabled {
-      opacity: 0.6;
-      cursor: default;
-    }
-
-    .cta-btn:hover {
-      background: var(--figma-color-bg-secondary, #383838);
-    }
-
-    /* ===== Status meta line — connection count + proof of life ===== */
-    .status-meta {
-      display: none; /* toggled to flex from JS when there's something to show */
-      align-items: center;
-      gap: 8px;
-      padding-left: 17px; /* aligns with the pill text (4px row offset + 8px dot + 5px gap) */
-      font-size: 9px;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.5));
-      white-space: nowrap;
-    }
-
-    /* ===== Build version line — plugin files + server, always visible =====
-       Deliberately NOT gated on connection state: "is my imported plugin
-       stale?" is asked precisely when nothing is connected. */
-    .status-version {
-      display: flex;
-      align-items: center;
-      padding-left: 17px; /* same optical alignment as .status-meta */
-      font-size: 9px;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.5));
-      white-space: nowrap;
-    }
-
-    /* Visible recovery instruction for the ERROR state */
-    .status-error-hint {
-      display: none; /* shown from JS while in the error state */
-      padding-left: 17px;
-      font-size: 10px;
-      line-height: 1.4;
-      color: var(--color-error);
-    }
-
-    .icon-btn {
-      background: transparent;
-      border: 1px solid transparent;
-      border-radius: 3px;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.6));
-      width: 24px;
-      height: 24px;
-      padding: 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      font-family: inherit;
-      font-size: 14px;
-      line-height: 1;
-    }
-
-    .icon-btn:hover {
-      color: var(--figma-color-text, rgba(255, 255, 255, 0.9));
-      border-color: var(--figma-color-border, #4a4a4a);
-    }
-
-    /* Borderless icon variant — hover/active change colour only, never border.
-       Applied via .icon-btn--borderless modifier class. */
-    .icon-btn--borderless,
-    .icon-btn--borderless:hover,
-    .icon-btn--borderless.active {
-      border-color: transparent !important;
-    }
-
-    /* Expand [+] / [−] glyph is text, not SVG. Bump to match visual weight of SVG siblings. */
-    #expand-btn {
-      font-size: 18px;
-      font-weight: 400;
-      line-height: 1;
-    }
-
-    .icon-btn.active,
-    .icon-btn.active:hover {
-      color: var(--figma-color-bg-brand, #0d99ff);
-      border-color: var(--figma-color-bg-brand, #0d99ff);
-    }
-
-    .icon-btn svg {
-      width: 14px;
       height: 14px;
     }
 
-    /* ===== Rows (shown when toggled on) ===== */
-    .row {
-      display: none;
-      width: 100%;
-    }
-
-    .row.visible {
-      display: flex;
-    }
-
-    /* ===== Row: sub-toolbar (when [+] on) ===== */
-    .sub-toolbar {
-      align-items: center;
-      gap: 8px;
-      flex-wrap: nowrap;
-      padding-left: 4px; /* match row-top alignment with Figma title bar icon */
-    }
-
-    .sub-btn {
-      background: transparent;
-      border: none;
-      padding: 2px 0;
-      color: var(--figma-color-text-secondary, rgba(255, 255, 255, 0.6));
-      font-family: inherit;
-      font-size: 10px;
-      cursor: pointer;
+    .status-icon {
       display: inline-flex;
-      align-items: center;
-      gap: 3px;
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+    .status-icon svg {
+      display: block;
+      width: 14px;
+      height: 14px;
+    }
+    .status-icon[data-badge="ok"]    { color: var(--status-ok); }
+    .status-icon[data-badge="wait"]  { color: var(--status-wait); }
+    .status-icon[data-badge="pause"] { color: var(--status-pause); }
+    .status-icon[data-badge="err"]   { color: var(--status-err); }
+
+    /* The wait icon's track is a full circle, so turning the whole icon
+       spins only the arc. */
+    .status-icon[data-badge="wait"] svg {
+      animation: status-spin 1s linear infinite;
+    }
+    @keyframes status-spin {
+      to { transform: rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .status-icon[data-badge="wait"] svg { animation-duration: 4s; }
+    }
+
+    .status-title {
+      min-width: 0;
+      font-weight: 500;
+      color: var(--text-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    .sub-btn:hover {
-      color: var(--figma-color-text, rgba(255, 255, 255, 0.9));
+    .status-count {
+      flex-shrink: 0;
+      color: var(--text-3);
+      white-space: nowrap;
     }
 
-    .sub-btn.active {
-      color: var(--figma-color-bg-brand, #0d99ff);
+    .status-sub {
+      height: 14px;
+      margin-top: 2px;
+      padding-left: 20px; /* 14px icon + 6px gap: lines up under the title */
+      color: var(--text-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .status-sub.is-bad {
+      color: var(--bad);
     }
 
-    .sub-btn svg {
-      width: 11px;
-      height: 11px;
-    }
-
-    /* ===== Row: plugin update banner ===== */
-    .update-banner {
+    /* ===== Icon buttons ===== */
+    .btn {
+      position: relative;
+      display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 6px;
-      background: var(--figma-color-bg-secondary, #383838);
-      border: 1px solid var(--figma-color-border, #4a4a4a);
-      border-radius: 3px;
-      font-size: 10px;
-      line-height: 1.4;
-      color: var(--figma-color-text, rgba(255, 255, 255, 0.9));
+      justify-content: center;
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-2);
+      font: inherit;
+      cursor: pointer;
+    }
+    .btn svg {
+      display: block;
+      width: 14px;
+      height: 14px;
+    }
+    .btn:hover {
+      background: var(--pressed-bg);
+      color: var(--text-1);
+    }
+    .btn[aria-expanded="true"] {
+      background: var(--pressed-bg);
+      color: var(--text-1);
+    }
+    .btn.is-resume,
+    .btn.is-resume:hover {
+      background: var(--resume-bg);
+      color: var(--resume-icon);
+    }
+    .btn-small {
+      width: 20px;
+      height: 20px;
+    }
+    .btn-small svg {
+      width: 12px;
+      height: 12px;
     }
 
-    .update-banner span {
+    /* ===== Controls row: 28px ===== */
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 28px;
+      padding: 0 6px 4px;
+    }
+    .controls-left {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    /* ===== Plugin update strip ===== */
+    .update-strip {
+      display: flex;
+      align-items: flex-start;
+      gap: 4px;
+      margin: 6px 12px 4px;
+      padding: 8px 6px 8px 10px;
+      border: 1px solid var(--update-border);
+      border-radius: 8px;
+      background: var(--update-bg);
+    }
+    .update-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
       flex: 1;
       min-width: 0;
     }
+    .update-title {
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .update-body {
+      color: var(--text-2);
+    }
 
-    /* ===== Row: log panel ===== */
+    /* ===== Activity log ===== */
     .log-panel {
+      display: flex;
       flex-direction: column;
-      gap: 0;
-      border: 1px solid var(--figma-color-border, #4a4a4a);
-      border-radius: 3px;
+      gap: 6px;
+      padding: 6px 12px 10px;
+      border-top: 1px solid var(--divider);
+    }
+
+    .log-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .log-version {
+      min-width: 0;
+      font-size: 10px;
+      color: var(--text-3);
       overflow: hidden;
-      background: var(--figma-color-bg, #1e1e1e);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .log-copy {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--link);
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .log-copy svg {
+      display: block;
+      width: 12px;
+      height: 12px;
+    }
+    .log-copy:hover {
+      text-decoration: underline;
     }
 
     .log-entries {
       max-height: 160px;
       overflow-y: auto;
-      padding: 4px 6px;
-      font-family: 'SF Mono', 'Menlo', Consolas, monospace;
-      font-size: 10px;
-      line-height: 1.4;
     }
-
     .log-entry {
       display: flex;
       align-items: baseline;
-      gap: 5px;
-      color: var(--figma-color-text, rgba(255, 255, 255, 0.8));
-      line-height: 1.5;
+      gap: 6px;
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-2);
     }
     .log-ts {
       flex-shrink: 0;
-      opacity: 0.45;
-      font-size: 9px;
-      user-select: none;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
     }
     .log-msg {
       flex: 1;
@@ -329,111 +310,121 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .log-dur {
-      display: none;
-    }
     .log-count {
       flex-shrink: 0;
-      opacity: 0.5;
-      font-size: 9px;
-      min-width: 18px;
-      text-align: right;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+    }
+    .log-count:empty {
+      display: none;
+    }
+    .log-entry.error .log-msg,
+    .log-entry.error .log-count {
+      color: var(--bad);
     }
 
-    .log-entry.info   { color: var(--log-info); }
-    .log-entry.success{ color: var(--log-success); }
-    .log-entry.error  { color: var(--log-error); }
-    .log-entry.warn   { color: var(--log-warn); }
-
-    /* ===== Light theme ===== */
-    /* Theme manual override redefines the Figma-injected vars so all token
-       consumers cascade automatically. When no data-theme attribute is set,
-       Figma's themeColors:true (in code.js) controls the values natively. */
-    body[data-theme="light"] {
-      --figma-color-bg:            #ffffff;
-      --figma-color-bg-secondary:  #f5f5f5;
-      --figma-color-border:        #e5e5e5;
-      --figma-color-text:          #333333;
-      --figma-color-text-secondary: #777777;
-      --color-connected:      #16a34a;
-      --color-connected-glow: rgba(22, 163, 74, 0.45);
-      --color-waiting:        #d97706;
-      --color-error:          #ef4444;
-      --color-idle:           #6b7280;
-      --log-info:             #00639e;
-      --log-success:          #167016;
-      --log-error:            #b81e2c;
-      --log-warn:             #7a5c00;
+    /* ===== Minimized: one 32px row instead of everything above ===== */
+    .mini {
+      display: none;
+      align-items: center;
+      gap: 2px;
+      height: 32px;
+      padding: 4px 6px;
     }
-    body[data-theme="dark"] {
-      --figma-color-bg:            #2c2c2c;
-      --figma-color-bg-secondary:  #383838;
-      --figma-color-border:        #4a4a4a;
-      --figma-color-text:          rgba(255, 255, 255, 0.9);
-      --figma-color-text-secondary: rgba(255, 255, 255, 0.55);
-      --color-connected:      #44FF88;
-      --color-connected-glow: rgba(68, 255, 136, 0.5);
-      --color-waiting:        #FFB700;
-      --color-error:          #FF455B;
-      --color-idle:           #737373;
-      --log-info:             #6cf;
-      --log-success:          #6f6;
-      --log-error:            #ff8080;
-      --log-warn:             #fc0;
+    body[data-minimized="true"] .mini {
+      display: flex;
+    }
+    body[data-minimized="true"] .full {
+      display: none;
+    }
+    .mini-icon-cell {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+    }
+    .mini-word {
+      flex: 1;
+      min-width: 0;
+      font-weight: 500;
+      color: var(--text-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .expand-dot {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--update-dot);
     }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <!-- Row 1 — always visible -->
-    <div class="row-top">
-      <div class="status-pill">
-        <div class="status-indicator loading" id="status-dot" aria-hidden="true"></div>
-        <span id="status-state" role="status" aria-live="polite">Looking for your AI app…</span>
+    <!-- The full window: status text, update strip, controls, activity log -->
+    <div class="full">
+      <div class="status">
+        <div class="status-line">
+          <span class="status-icon" id="status-icon" data-badge="wait" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0" opacity="0.3"/><path d="M12 3a9 9 0 0 1 9 9"/></svg></span>
+          <span class="status-title" id="status-title" role="status" aria-live="polite">Looking for your AI app</span>
+          <span class="status-count" id="status-count"></span>
+        </div>
+        <div class="status-sub" id="status-sub">Start it, or check it's running</div>
       </div>
-      <!-- CTA starts hidden; the first state reconcile shows it with an honest label -->
-      <button class="cta-btn" id="cta-btn" onclick="toggleLocalConnection()" style="display:none">Pause</button>
-      <button class="icon-btn" id="expand-btn" onclick="toggleSubToolbar()" title="Show options" aria-label="Show options" aria-expanded="false">+</button>
+
+      <!-- Shown when the server reports a newer plugin; dismiss lasts for the session -->
+      <div class="update-strip" id="update-strip" hidden>
+        <div class="update-text">
+          <div class="update-title">Plugin update available</div>
+          <div class="update-body">Re-import it: Plugins → Development → Import plugin from manifest…</div>
+        </div>
+        <button class="btn btn-small" onclick="dismissUpdateBanner()" aria-label="Dismiss update notice" title="Dismiss update notice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 7l10 10M17 7L7 17"/></svg>
+        </button>
+      </div>
+
+      <div class="controls">
+        <div class="controls-left">
+          <!-- Pause / Resume / Try again: drawn by deriveAndRenderStatus() -->
+          <button class="btn" id="action-btn" data-action="" onclick="toggleLocalConnection(this.dataset.action)" hidden></button>
+          <button class="btn" id="activity-btn" onclick="toggleLog()" aria-label="Activity" title="Activity" aria-expanded="false" aria-controls="log-panel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>
+          </button>
+        </div>
+        <button class="btn" id="minimize-btn" onclick="onMinimizeClick()" aria-label="Minimize" title="Minimize">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 12h12"/></svg>
+        </button>
+      </div>
+
+      <div class="log-panel" id="log-panel" hidden>
+        <div class="log-header">
+          <span class="log-version" id="log-version">Plugin —</span>
+          <button class="log-copy" onclick="copyLogToClipboard()" title="Copy activity to clipboard">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+        </div>
+        <div class="log-entries" id="log-entries"></div>
+      </div>
     </div>
 
-    <!-- Status meta — connection count + proof of life (shown when connected) -->
-    <div class="status-meta" id="status-meta">
-      <span id="status-conn-count"></span>
-      <span id="status-last-action"></span>
-    </div>
-
-    <!-- Build versions — imported plugin files + the sidecar they talk to -->
-    <div class="status-version" id="status-version" title="Plugin = the files imported into Figma. Server = the npx sidecar this plugin is connected to."></div>
-
-    <!-- Visible recovery instruction, shown only in the error state -->
-    <div class="status-error-hint" id="status-error-hint">Close this window and reopen the plugin.</div>
-
-    <!-- Plugin update banner (shown when the server reports a newer plugin) -->
-    <div class="row update-banner" id="update-banner">
-      <span>Plugin update available — re-import it in Figma (Plugins → Development → Import from manifest).</span>
-      <button class="icon-btn icon-btn--borderless" onclick="dismissUpdateBanner()" title="Dismiss" aria-label="Dismiss update notice">×</button>
-    </div>
-
-    <!-- Sub-toolbar (shown when [+] active) -->
-    <div class="row sub-toolbar" id="sub-toolbar">
-      <button class="sub-btn" id="log-toggle" onclick="toggleLog()" aria-expanded="false" aria-controls="log-panel">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-          <circle cx="12" cy="12" r="3"/>
-        </svg>
-        Activity
+    <!-- The minimized window: one row -->
+    <div class="mini">
+      <span class="mini-icon-cell">
+        <span class="status-icon" id="mini-icon" data-badge="wait" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0" opacity="0.3"/><path d="M12 3a9 9 0 0 1 9 9"/></svg></span>
+      </span>
+      <span class="mini-word" id="mini-word" role="status" aria-live="polite">Looking for your AI app</span>
+      <button class="btn" id="mini-action-btn" data-action="" onclick="toggleLocalConnection(this.dataset.action)" hidden></button>
+      <button class="btn" id="mini-expand-btn" onclick="onExpandClick()" aria-label="Expand" title="Expand">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 20H4v-6"/></svg>
+        <span class="expand-dot" id="expand-dot" hidden></span>
       </button>
-      <button class="icon-btn" id="copy-log-btn" onclick="copyLogToClipboard()" title="Copy activity to clipboard" aria-label="Copy activity to clipboard" style="display:none">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-        </svg>
-      </button>
-    </div>
-
-    <!-- Activity panel (shown when Activity active) -->
-    <div class="row log-panel" id="log-panel">
-      <div class="log-entries" id="log-entries"></div>
     </div>
   </div>
 
@@ -454,103 +445,71 @@
     // VARIABLES_DATA clears it (the plugin recovered).
     var bridgeError = false;
 
-    // Single source of truth for the status pill. Derives the rendered state
-    // from actual facts instead of trusting one-off events:
-    //   - live WS connections from the connection pool
-    //   - userPaused (pool exposes __wsIsPaused)
-    //   - scanning/discovery activity (__wsIsScanning / __wsIsDiscoveryActive)
-    //   - bridgeError (ERROR message from code.js)
-    // window.__figmaVariablesReady is also an input (set by VARIABLES_DATA);
-    // it no longer drives the pill green on its own — a Figma-side data event
-    // says nothing about whether an AI app is actually connected.
-    function deriveAndRenderStatus() {
-      var dot = document.getElementById('status-dot');
-      var stateText = document.getElementById('status-state');
-      if (!dot || !stateText) return;
+    // The window's own state, read by deriveAndRenderStatus():
+    //   _lastAction  { summary, failed, at } for the newest command the
+    //                wrapper logged; failed turns true if that command fails.
+    //   _retryFailed set when a Resume / Try again press found no server
+    //                within its poll; cleared on the next press, or whenever
+    //                a server is connected.
+    //   _ctaState    what setCtaState() was last given: 'on' | 'paused' |
+    //                'reconnect' | 'scanning', or null before the first one.
+    //   _minimized   the one-row view, set through setMinimized().
+    var _lastAction = null;
+    var _retryFailed = false;
+    var _ctaState = null;
+    var _minimized = false;
 
-      var conns = (typeof window.__wsGetActiveConnections === 'function') ? (window.__wsGetActiveConnections() || []) : [];
-      var live = 0;
-      for (var i = 0; i < conns.length; i++) {
-        if (conns[i] && conns[i].ws && conns[i].ws.readyState === 1) live++;
+    // window-model:begin
+    // The window's status as a pure function of the facts: no DOM, window or
+    // globals, so tests/plugin-window-status.test.ts evaluates this block alone.
+    //
+    // f: { bridgeError: boolean, paused: boolean, live: number, retryFailed: boolean,
+    //      ctaState: 'on'|'paused'|'reconnect'|'scanning'|null,
+    //      lastAction: { summary: string, failed: boolean, at: number } | null, now: number }
+    // returns { badge: 'err'|'pause'|'ok'|'wait', title: string, count: string, sub: string,
+    //           subTone: 'muted'|'bad', button: 'pause'|'resume'|'retry'|null }
+    function windowStatus(f) {
+      if (f.bridgeError) {
+        return { badge: 'err', title: 'Something went wrong', count: '',
+                 sub: 'Close this window and run the plugin again', subTone: 'muted', button: null };
       }
-      var paused = (typeof window.__wsIsPaused === 'function') ? window.__wsIsPaused() : false;
-      var scanning = (typeof window.__wsIsScanning === 'function' && window.__wsIsScanning()) ||
-                     (typeof window.__wsIsDiscoveryActive === 'function' && window.__wsIsDiscoveryActive());
-
-      var dotClass, text;
-      if (bridgeError) {
-        dotClass = 'error';
-        text = 'Something broke';
-      } else if (paused) {
-        dotClass = 'paused';
-        text = 'Paused — AI can\'t make changes';
-      } else if (live >= 1) {
-        dotClass = 'active';
-        text = 'Connected — AI can work in this file';
-      } else if (scanning) {
-        dotClass = 'loading';
-        text = 'Looking for your AI app…';
-      } else {
-        // Defensive fallback: discovery is always on unless paused, so this
-        // only renders if the discovery loop is somehow disabled.
-        dotClass = '';
-        text = 'Not connected';
+      if (f.paused) {
+        return { badge: 'pause', title: 'Paused', count: '',
+                 sub: 'AI can\'t make changes', subTone: 'muted', button: 'resume' };
       }
-      dot.className = 'status-indicator' + (dotClass ? ' ' + dotClass : '');
-      stateText.textContent = text;
-      stateText.title = text; // full sentence survives ellipsis truncation
-
-      var hint = document.getElementById('status-error-hint');
-      if (hint) hint.style.display = bridgeError ? 'block' : 'none';
-
-      renderStatusMeta(live);
-      renderVersionLine();
+      if (f.live >= 1) {
+        var count = '· ' + f.live + ' AI app' + (f.live === 1 ? '' : 's');
+        if (!f.lastAction) {
+          return { badge: 'ok', title: 'Connected', count: count,
+                   sub: 'Ready', subTone: 'muted', button: 'pause' };
+        }
+        return { badge: 'ok', title: 'Connected', count: count,
+                 sub: formatAgo(f.now - f.lastAction.at) + ': ' + actionLabel(f.lastAction.summary, f.lastAction.failed),
+                 subTone: f.lastAction.failed ? 'bad' : 'muted', button: 'pause' };
+      }
+      if (f.retryFailed) {
+        return { badge: 'err', title: 'Couldn\'t connect', count: '',
+                 sub: 'Is your AI app open?', subTone: 'muted', button: 'retry' };
+      }
+      return { badge: 'wait', title: 'Looking for your AI app', count: '',
+               sub: 'Start it, or check it\'s running', subTone: 'muted',
+               button: f.ctaState === 'reconnect' ? 'retry' : null };
     }
 
-    // Build-version line under the meta row. Two independently-versioned
-    // halves, so both are labelled rather than merged into one number:
-    //   Plugin — figma-desktop-bridge/code.js, cached by Figma at import time
-    //            and only bumped on releases that actually touch plugin files
-    //   Server — the npx sidecar's package version, learned over the wire
-    // Either can be unknown: the plugin version arrives from code.js ~500ms
-    // after open, the server version only once a connection lands. An unknown
-    // half renders "—" rather than a stale or guessed number.
-    function renderVersionLine() {
-      var el = document.getElementById('status-version');
-      if (!el) return;
-      var server = (typeof window.__wsServerVersion === 'function')
-        ? window.__wsServerVersion()
-        : null;
-      el.textContent = 'Plugin ' + (PLUGIN_VERSION || '—') +
-                       ' · Server ' + (server ? 'v' + server : '—');
+    // The activity header's version: "Plugin r2 · Server 0.6.6". The server
+    // half shows only while one is connected; the revision reads "—" until
+    // code.js reports it.
+    function footerText(revision, serverVersion, live) {
+      var text = 'Plugin ' + (revision === null || revision === undefined ? '—' : 'r' + revision);
+      if (live >= 1 && serverVersion) text += ' · Server ' + serverVersion;
+      return text;
     }
 
-    // Small always-visible line under the pill: "Connected to N AI app(s)"
-    // plus proof of life ("Last action: Xs ago"). Hidden entirely when there
-    // is nothing to show (zero connections).
-    function renderStatusMeta(liveCount) {
-      var meta = document.getElementById('status-meta');
-      var countEl = document.getElementById('status-conn-count');
-      var lastEl = document.getElementById('status-last-action');
-      if (!meta || !countEl || !lastEl) return;
-      var anything = false;
-      if (liveCount >= 1) {
-        countEl.textContent = 'Connected to ' + liveCount + ' AI app' + (liveCount === 1 ? '' : 's');
-        countEl.style.display = '';
-        anything = true;
-      } else {
-        countEl.textContent = '';
-        countEl.style.display = 'none';
-      }
-      if (liveCount >= 1 && _lastActionAt) {
-        lastEl.textContent = 'Last action: ' + formatAgo(Date.now() - _lastActionAt);
-        lastEl.style.display = '';
-        anything = true;
-      } else {
-        lastEl.textContent = '';
-        lastEl.style.display = 'none';
-      }
-      meta.style.display = anything ? 'flex' : 'none';
+    // The status line's name for the last command. A summary starting with
+    // <Code> is a script with no recognised Figma call and no leading comment.
+    function actionLabel(summary, failed) {
+      if (summary.indexOf('<Code>') === 0) return failed ? 'Script failed' : 'Ran a script';
+      return failed ? summary + ' failed' : summary;
     }
 
     function formatAgo(ms) {
@@ -560,6 +519,127 @@
       if (m < 60) return m + 'm ago';
       var h = Math.floor(m / 60);
       return h + 'h ago';
+    }
+    // window-model:end
+
+    // Open WebSocket connections, the "live" count the status reads.
+    function countLive() {
+      var conns = (typeof window.__wsGetActiveConnections === 'function') ? (window.__wsGetActiveConnections() || []) : [];
+      var live = 0;
+      for (var i = 0; i < conns.length; i++) {
+        if (conns[i] && conns[i].ws && conns[i].ws.readyState === 1) live++;
+      }
+      return live;
+    }
+
+    // Sets an element's text, and optionally its tooltip, only when they
+    // change, so the 2s repaint doesn't churn the DOM or the live regions.
+    function setText(id, text, tooltip) {
+      var el = document.getElementById(id);
+      if (!el) return null;
+      if (el.textContent !== text) el.textContent = text;
+      if (tooltip !== undefined && el.title !== tooltip) el.title = tooltip;
+      return el;
+    }
+
+    var SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" ';
+    var STATUS_CIRCLE = 'M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0';
+    var STATUS_GLYPHS = {
+      ok: 'M8.5 12.5l2.5 2.5 4.5-5',
+      pause: 'M10 9v6M14 9v6',
+      err: 'M12 8v4.5M12 16v.01'
+    };
+
+    function statusIconSvg(badge) {
+      if (badge === 'wait') {
+        return SVG_OPEN + 'stroke-width="2.4"><path d="' + STATUS_CIRCLE + '" opacity="0.3"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>';
+      }
+      return SVG_OPEN + 'stroke-width="2.4"><path d="' + STATUS_CIRCLE + '"/><path d="' + STATUS_GLYPHS[badge] + '"/></svg>';
+    }
+
+    // Redraws only on a change, so the wait icon's spin never restarts.
+    function renderStatusIcon(id, badge) {
+      var el = document.getElementById(id);
+      if (!el || el.getAttribute('data-badge') === badge) return;
+      el.setAttribute('data-badge', badge);
+      el.innerHTML = statusIconSvg(badge);
+    }
+
+    var ACTION_BUTTONS = {
+      pause:  { label: 'Pause',     svg: SVG_OPEN + 'stroke-width="2.4"><path d="M9 7v10M15 7v10"/></svg>' },
+      resume: { label: 'Resume',    svg: SVG_OPEN + 'stroke-width="2.2" fill="currentColor"><path d="M8.5 5.5v13l10.5-6.5z"/></svg>' },
+      retry:  { label: 'Try again', svg: SVG_OPEN + 'stroke-width="2.2"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>' }
+    };
+
+    // The action button carries the action windowStatus() chose, in
+    // data-action; its click handler reads it from there.
+    function renderActionButton(id, action) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var next = action || '';
+      if (el.getAttribute('data-action') === next) return;
+      el.setAttribute('data-action', next);
+      el.classList.toggle('is-resume', action === 'resume');
+      if (!action) {
+        el.hidden = true;
+        el.innerHTML = '';
+        return;
+      }
+      var b = ACTION_BUTTONS[action];
+      el.innerHTML = b.svg;
+      el.setAttribute('aria-label', b.label);
+      el.title = b.label;
+      el.hidden = false;
+    }
+
+    // Single source of truth for the window's status. Gathers the facts:
+    //   - live WS connections from the connection pool
+    //   - userPaused (pool exposes __wsIsPaused)
+    //   - bridgeError (ERROR message from code.js)
+    //   - _retryFailed, _ctaState and _lastAction (this file's own state)
+    // then draws the full and the minimized view from windowStatus().
+    // window.__figmaVariablesReady (set by VARIABLES_DATA) deliberately isn't
+    // an input: a Figma-side data event says nothing about whether an AI app
+    // is actually connected.
+    function deriveAndRenderStatus() {
+      var live = countLive();
+      var paused = (typeof window.__wsIsPaused === 'function') ? window.__wsIsPaused() : false;
+      if (live >= 1) _retryFailed = false;
+
+      var s = windowStatus({
+        bridgeError: bridgeError,
+        paused: paused,
+        live: live,
+        retryFailed: _retryFailed,
+        ctaState: _ctaState,
+        lastAction: _lastAction,
+        now: Date.now()
+      });
+
+      renderStatusIcon('status-icon', s.badge);
+      renderStatusIcon('mini-icon', s.badge);
+      setText('status-title', s.title, s.title);
+      setText('status-count', s.count);
+      var sub = setText('status-sub', s.sub, s.sub);
+      if (sub) sub.classList.toggle('is-bad', s.subTone === 'bad');
+      // Minimized: the status word only; hovering it shows the full status.
+      setText('mini-word', s.title, s.title + (s.count ? ' ' + s.count : '') + '\n' + s.sub);
+      renderActionButton('action-btn', s.button);
+      renderActionButton('mini-action-btn', s.button);
+
+      renderVersionLine(live);
+    }
+
+    // The activity header's version. The revision comes from code.js's
+    // GET_FILE_INFO_RESULT (sent ~500ms after open, connected or not); the
+    // server version from the first live connection. `live` is optional.
+    function renderVersionLine(live) {
+      if (typeof live !== 'number') live = countLive();
+      var server = (typeof window.__wsServerVersion === 'function')
+        ? window.__wsServerVersion()
+        : null;
+      var text = footerText(PLUGIN_REVISION, server, live);
+      setText('log-version', text, text);
     }
 
     // ============================================================================
@@ -1728,10 +1808,9 @@
     })();
 
     // ============================================================================
-    // 3-STAGE UI TOGGLES
-    // Stage 1: row-top (always visible)
-    // Stage 2: sub-toolbar (revealed by [+])
-    // Stage 3: log panel (revealed by Show log)
+    // WINDOW LAYOUT
+    // Full: status text, update strip, controls row, activity log (by Activity).
+    // Minimized: one row, through setMinimized().
     // ============================================================================
 
     // Fixed 240px width matches Figma right-side nav min.
@@ -1784,39 +1863,60 @@
       setTimeout(sendResize, 600);
     });
 
-    function toggleRow(id, buttonId) {
-      var row = document.getElementById(id);
-      var btn = buttonId ? document.getElementById(buttonId) : null;
-      var opening = !row.classList.contains('visible');
-      row.classList.toggle('visible', opening);
-      if (btn) {
-        btn.classList.toggle('active', opening);
-        // Keep aria-expanded in sync for screen readers.
-        if (btn.hasAttribute('aria-expanded')) {
-          btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-        }
-      }
-      autoResize();
-      return opening;
+    function isLogOpen() {
+      var panel = document.getElementById('log-panel');
+      return !!panel && !panel.hidden;
     }
 
-    function toggleSubToolbar() {
-      var nowOpen = toggleRow('sub-toolbar', 'expand-btn');
-      document.getElementById('expand-btn').textContent = nowOpen ? '−' : '+';
-      if (!nowOpen) {
-        // Collapse the Activity panel if sub-toolbar closes
-        var log = document.getElementById('log-panel');
-        if (log.classList.contains('visible')) toggleLog();
+    // Opens or closes the activity log under the controls. The Activity
+    // button shows a pressed background while it's open (aria-expanded).
+    function setLogOpen(open) {
+      var panel = document.getElementById('log-panel');
+      var btn = document.getElementById('activity-btn');
+      if (!panel) return;
+      panel.hidden = !open;
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) {
+        renderVersionLine();
+        ensureLogRefs();
+        // Newest entry at the bottom: rows appended while closed didn't scroll.
+        if (logEntriesEl) logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
       }
+      autoResize();
     }
 
     function toggleLog() {
-      var logVisible = document.getElementById('log-panel').classList.contains('visible');
-      var opening = !logVisible;
-      toggleRow('log-panel', 'log-toggle');
-      // Reveal the Copy button only when the Activity panel is open
-      document.getElementById('copy-log-btn').style.display = opening ? '' : 'none';
+      setLogOpen(!isLogOpen());
+    }
+
+    // The one-row view. Minimizing closes the activity log; Expand brings
+    // the full window back with it closed. `persist` stores the choice in
+    // code.js (clientStorage), so the plugin reopens the same way in every
+    // file. Only a person's click persists; the stored value read back at
+    // startup doesn't write it again.
+    function setMinimized(on, persist) {
+      _minimized = on === true;
+      document.body.dataset.minimized = _minimized ? 'true' : 'false';
+      if (_minimized) setLogOpen(false);
+      deriveAndRenderStatus();
       autoResize();
+      if (persist) {
+        parent.postMessage({ pluginMessage: { type: 'SET_UI_PREFS', minimized: _minimized } }, '*');
+      }
+    }
+
+    // The clicked button disappears with its view, so keyboard focus moves
+    // to its counterpart in the other view.
+    function onMinimizeClick() {
+      setMinimized(true, true);
+      var expand = document.getElementById('mini-expand-btn');
+      if (expand) expand.focus();
+    }
+
+    function onExpandClick() {
+      setMinimized(false, true);
+      var minimize = document.getElementById('minimize-btn');
+      if (minimize) minimize.focus();
     }
 
     // Follow Figma's theme. With themeColors:true, Figma adds a "figma-light" /
@@ -1844,7 +1944,7 @@
 
 
     // ============================================================================
-    // STAGE 2 — LOG PANEL, INFO PANEL, CONNECTION, CLIPBOARD EXPORT
+    // ACTIVITY LOG, CONNECTION BUTTON, CLIPBOARD EXPORT
     // ============================================================================
 
     // Populated from code.js's own PLUGIN_VERSION via GET_FILE_INFO_RESULT
@@ -1854,16 +1954,14 @@
     // drifted to the package version (0.3.0) while code.js reported the
     // plugin version (1.35.0) — two different numbers for the same field.
     var PLUGIN_VERSION = null;
+    // code.js's FORK_PLUGIN_REVISION, from the same GET_FILE_INFO_RESULT, or
+    // null until it arrives. Shown in the activity header and the copied log.
+    var PLUGIN_REVISION = null;
     var logHistory = [];
     var logEntriesEl = null;
-    var _ctaBtn = null;
-    // Timestamp of the most recent command sent through the bridge (the same
-    // event that appends to logHistory) — drives "Last action: Xs ago".
-    var _lastActionAt = null;
 
     function ensureLogRefs() {
       if (!logEntriesEl) logEntriesEl = document.getElementById('log-entries');
-      if (!_ctaBtn) _ctaBtn = document.getElementById('cta-btn');
     }
 
     function escHtml(s) {
@@ -1900,7 +1998,6 @@
       entry.innerHTML =
         '<span class="log-ts">' + escHtml(ts || '') + '</span>' +
         '<span class="log-msg" title="' + escHtml(message) + '">' + escHtml(message) + '</span>' +
-        '<span class="log-dur"></span>' +
         '<span class="log-count"></span>';
       logEntriesEl.appendChild(entry);
       logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
@@ -1919,14 +2016,18 @@
       log(message, level, ts);
     }
 
+    // Failed entries get their one "[!]" here, from their level; the on-screen
+    // row shows failure by colour instead.
     function copyLogToClipboard() {
       var lines = logHistory.map(function(e) {
         var prefix = e.level === 'error' ? '[!]  ' : e.level === 'warn' ? '[WARN]  ' : '';
         return e.ts + '  ' + prefix + e.message;
       });
-      var text = 'Figma Desktop Bridge - Session Log\n'
+      var pluginLine = (PLUGIN_REVISION !== null ? 'r' + PLUGIN_REVISION : 'r—')
+        + (PLUGIN_VERSION ? ' (' + PLUGIN_VERSION + ')' : '');
+      var text = 'Toko Relay - Session Log\n'
         + 'Exported: ' + new Date().toISOString() + '\n'
-        + 'Plugin: ' + (PLUGIN_VERSION || 'unknown') + '\n'
+        + 'Plugin: ' + pluginLine + '\n'
         + '------------------------------------------------\n'
         + lines.join('\n') + '\n';
       var ta = document.createElement('textarea');
@@ -2024,97 +2125,112 @@
       return type.replace(/_/g, ' ').toLowerCase().replace(/^\w/, function(c) { return c.toUpperCase(); });
     }
 
-    // Wrap sendPluginCommand so every sent command is logged with a human summary and duration.
+    // Wrap sendPluginCommand so every sent command is logged with a human
+    // summary, and becomes the window's last action.
     var _origSendPluginCommand = window.sendPluginCommand;
     window.sendPluginCommand = function(type, params, timeoutMs) {
       var summary = summariseCommand(type, params);
-      var durEntry = null;
+      var logRow = null;
       var histIdx = -1;
+      var action = null;
       if (summary) {
-        _lastActionAt = Date.now();
+        action = { summary: summary, failed: false, at: Date.now() };
+        _lastAction = action;
         logWithHistory(summary, 'info');
         histIdx = logHistory.length - 1;
         ensureLogRefs();
-        durEntry = logEntriesEl ? logEntriesEl.lastElementChild : null;
+        logRow = logEntriesEl ? logEntriesEl.lastElementChild : null;
+        deriveAndRenderStatus();
       }
-      var t0 = Date.now();
+      // Only this command's own action turns red: a newer command has
+      // replaced _lastAction by the time an older one fails.
+      function markActionFailed() {
+        if (action && _lastAction === action) {
+          action.failed = true;
+          deriveAndRenderStatus();
+        }
+      }
       return _origSendPluginCommand(type, params, timeoutMs).then(
         function(result) {
-          if (durEntry) {
-            var d = durEntry.querySelector('.log-dur');
-            if (d) d.textContent = (Date.now() - t0) + 'ms';
-            if (result && result.success === false) {
-              durEntry.className = durEntry.className.replace(/\b(info|success|warn)\b/, 'error');
-              durEntry.dataset.logLevel = 'error';
-              var m = durEntry.querySelector('.log-msg');
-              if (m && m.textContent.indexOf('[!]') !== 0) m.textContent = '[!] ' + m.textContent;
+          if (result && result.success === false) {
+            if (logRow) {
+              logRow.className = logRow.className.replace(/\b(info|success|warn)\b/, 'error');
+              logRow.dataset.logLevel = 'error';
               if (histIdx >= 0 && logHistory[histIdx]) {
                 logHistory[histIdx].level = 'error';
               }
             }
+            markActionFailed();
           }
           return result;
         },
         function(err) {
-          if (durEntry) {
-            var d = durEntry.querySelector('.log-dur');
-            if (d) d.textContent = (Date.now() - t0) + 'ms';
-            durEntry.className = durEntry.className.replace(/\b(info|success|warn)\b/, 'error');
-            durEntry.dataset.logLevel = 'error';
-            var m = durEntry.querySelector('.log-msg');
-            if (m && m.textContent.indexOf('[!]') !== 0) m.textContent = '[!] ' + m.textContent;
+          if (logRow) {
+            logRow.className = logRow.className.replace(/\b(info|success|warn)\b/, 'error');
+            logRow.dataset.logLevel = 'error';
             if (histIdx >= 0 && logHistory[histIdx]) {
               logHistory[histIdx].level = 'error';
-              logHistory[histIdx].message = '[!] ' + logHistory[histIdx].message;
             }
           }
+          markActionFailed();
           throw err;
         }
       );
     };
 
-    // Plugin update banner — shown when the server pushes
+    // Plugin update strip — shown when the server pushes
     // PLUGIN_UPDATE_AVAILABLE over the WebSocket. Dismiss sticks for the
-    // session so repeated pushes don't nag.
+    // session so repeated pushes don't nag. While an update is waiting, the
+    // minimized window's Expand button carries a dot and says so.
+    var _updateAvailable = false;
     var _updateBannerDismissed = false;
-    function showUpdateBanner() {
-      if (_updateBannerDismissed) return;
-      var b = document.getElementById('update-banner');
-      if (b && !b.classList.contains('visible')) {
-        b.classList.add('visible');
-        autoResize();
+    function renderUpdateNotice() {
+      var waiting = _updateAvailable && !_updateBannerDismissed;
+      var strip = document.getElementById('update-strip');
+      if (strip) strip.hidden = !waiting;
+      var dot = document.getElementById('expand-dot');
+      if (dot) dot.hidden = !waiting;
+      var expand = document.getElementById('mini-expand-btn');
+      if (expand) {
+        var label = waiting ? 'Expand (plugin update available)' : 'Expand';
+        expand.setAttribute('aria-label', label);
+        expand.title = label;
       }
+    }
+    function showUpdateBanner() {
+      if (_updateBannerDismissed || _updateAvailable) return;
+      _updateAvailable = true;
+      renderUpdateNotice();
+      autoResize();
     }
     function dismissUpdateBanner() {
+      if (_updateBannerDismissed) return;
       _updateBannerDismissed = true;
-      var b = document.getElementById('update-banner');
-      if (b && b.classList.contains('visible')) {
-        b.classList.remove('visible');
-        autoResize();
-      }
+      renderUpdateNotice();
+      autoResize();
     }
 
-    // Real Pause / Resume: toggles the local WebSocket bridge.
+    // Real Pause / Resume: toggles the local WebSocket bridge. The connection
+    // button's state: 'on' | 'paused' | 'reconnect' | 'scanning'. Callers
+    // repaint with deriveAndRenderStatus(), which draws the button from
+    // windowStatus(); 'scanning' (a press still polling) shows no button.
     function setCtaState(state) {
-      ensureLogRefs();
-      if (!_ctaBtn) return;
-      _ctaBtn.style.display = ''; // markup starts it hidden until first honest state
-      if (state === 'on')            { _ctaBtn.textContent = 'Pause';        _ctaBtn.disabled = false; }
-      else if (state === 'paused')   { _ctaBtn.textContent = 'Resume';       _ctaBtn.disabled = false; }
-      else if (state === 'reconnect'){ _ctaBtn.textContent = 'Try again';    _ctaBtn.disabled = false; }
-      else if (state === 'scanning') { _ctaBtn.textContent = 'Connecting…';  _ctaBtn.disabled = true; }
+      _ctaState = state;
     }
 
-    function toggleLocalConnection() {
-      ensureLogRefs();
-      if (!_ctaBtn) return;
-      var label = _ctaBtn.textContent;
-      if (label === 'Pause') {
+    // `action` is the one windowStatus() gave the button: 'pause' runs the
+    // pause path, 'resume' and 'retry' the resume path.
+    function toggleLocalConnection(action) {
+      // A Resume / Try again press is still polling: the old button sat
+      // disabled ("Connecting…") until its poller settled.
+      if (_ctaState === 'scanning') return;
+      if (action === 'pause') {
         if (typeof window.__wsDisconnectAll === 'function') window.__wsDisconnectAll();
         setCtaState('paused');
         deriveAndRenderStatus();
         logWithHistory('Paused', 'warn');
-      } else if (label === 'Resume' || label === 'Try again') {
+      } else if (action === 'resume' || action === 'retry') {
+        _retryFailed = false;
         setCtaState('scanning');
         logWithHistory('Looking for your AI app…', 'info');
         if (typeof window.__wsManualScan === 'function') window.__wsManualScan();
@@ -2131,6 +2247,7 @@
             deriveAndRenderStatus();
           } else if (attempts > 20) { // ~10s max
             clearInterval(poller);
+            _retryFailed = true;
             setCtaState('reconnect');
             deriveAndRenderStatus();
             logWithHistory('Couldn\'t find your AI app. Open Claude (or your AI assistant), then press Try again.', 'error');
@@ -2139,47 +2256,41 @@
       }
     }
 
-    // Keep the CTA button honest about the real connection state: a
-    // never-connected or dropped plugin shows a clickable "Try again" instead
-    // of a misleading "Pause". Skips while a scan is mid-flight (button
-    // disabled or __wsIsScanning) to avoid fighting the transient click state.
+    // Keep the connection button honest about the real connection state: a
+    // never-connected or dropped plugin offers "Try again" instead of a
+    // misleading "Pause". Skips while a scan is mid-flight (a press still
+    // polling, or __wsIsScanning) to avoid fighting the transient click state.
     function reconcileCta() {
-      ensureLogRefs();
-      if (!_ctaBtn) return;
-      if (_ctaBtn.disabled) return;
+      if (_ctaState === 'scanning') return;
       if (typeof window.__wsIsScanning === 'function' && window.__wsIsScanning()) return;
       var n = (typeof window.__wsGetActiveConnections === 'function') ? window.__wsGetActiveConnections().length : 0;
       var paused = (typeof window.__wsIsPaused === 'function') ? window.__wsIsPaused() : false;
       if (paused) {
-        if (_ctaBtn.textContent !== 'Resume') setCtaState('paused');
+        if (_ctaState !== 'paused') setCtaState('paused');
       } else if (n > 0) {
-        if (_ctaBtn.textContent !== 'Pause') setCtaState('on');
+        if (_ctaState !== 'on') setCtaState('on');
       } else {
-        if (_ctaBtn.textContent !== 'Try again') setCtaState('reconnect');
+        if (_ctaState !== 'reconnect') setCtaState('reconnect');
       }
-      // First reconcile also unhides the button with its honest label.
-      if (_ctaBtn.style.display === 'none') _ctaBtn.style.display = '';
     }
 
-    // Paint the version line once up front so its row reserves height before
-    // the first reconcile tick, instead of popping in and reflowing the
-    // auto-sized plugin window at 500ms.
-    renderVersionLine();
+    // Draw the status from the model straight away, so the first paint
+    // already matches what the reconcile tick would show.
+    deriveAndRenderStatus();
 
-    // Periodic reconcile of CTA + status pill/meta (cheap, <1ms). Also
-    // refreshes "Last action: Xs ago" via renderStatusMeta inside
-    // deriveAndRenderStatus.
+    // Periodic reconcile of the connection button + status (cheap, <1ms).
+    // Also refreshes the "Xs ago" of the last action.
     setInterval(function() {
       reconcileCta();
       deriveAndRenderStatus();
     }, 2000);
 
     // One-shot on first ready: render honest initial state and capture the
-    // plugin's own version (shown in the version line and the Activity export
-    // header) without logging a command line — hence the unwrapped sender.
-    // The version is read from the GET_FILE_INFO_RESULT handler below. This
-    // fires regardless of connection state, which is what lets the version
-    // line show the plugin half while no server is attached.
+    // plugin's own version and revision (shown in the activity header and the
+    // copied log) without logging a command line — hence the unwrapped sender.
+    // They're read from the GET_FILE_INFO_RESULT handler below. This fires
+    // regardless of connection state, which is what lets the activity header
+    // show the plugin's revision while no server is attached.
     setTimeout(function() {
       reconcileCta();
       deriveAndRenderStatus();
@@ -2256,7 +2367,7 @@
 
         case 'ERROR':
           window.__figmaVariablesReady = false;
-          bridgeError = true; // pill shows "Something broke" + reopen hint
+          bridgeError = true; // window shows "Something went wrong"
           deriveAndRenderStatus();
           console.error('[MCP Bridge] Error:', msg.error);
           break;
@@ -2469,17 +2580,25 @@
 
         // File info
         case 'GET_FILE_INFO_RESULT':
-          // Capture the plugin's own version for the Activity export header
-          // (moved here from the deleted Info panel so any GET_FILE_INFO
-          // response keeps it fresh, regardless of who asked).
+          // Capture the plugin's own version and revision for the activity
+          // header and the copied log (any GET_FILE_INFO response keeps them
+          // fresh, regardless of who asked).
           var fileInfo = msg.fileInfo || msg.data;
           if (fileInfo && fileInfo.pluginVersion) {
             PLUGIN_VERSION = 'v' + fileInfo.pluginVersion;
-            // Paint immediately instead of waiting up to 2s for the next
-            // reconcile tick — this is the first moment the version is known.
-            if (typeof renderVersionLine === 'function') renderVersionLine();
           }
+          if (fileInfo && typeof fileInfo.forkPluginRevision === 'number') {
+            PLUGIN_REVISION = fileInfo.forkPluginRevision;
+          }
+          // Paint immediately instead of waiting up to 2s for the next
+          // reconcile tick — this is the first moment the revision is known.
+          if (fileInfo && typeof renderVersionLine === 'function') renderVersionLine();
           handleResult('GET_FILE_INFO', 'fileInfo');
+          break;
+
+        // The stored window setting, asked for once at startup (below).
+        case 'UI_PREFS':
+          setMinimized(msg.minimized === true, false);
           break;
 
         // Plugin UI reload
@@ -2534,6 +2653,11 @@
           break;
       }
     };
+
+    // Now that the listener is attached, ask code.js for the stored window
+    // setting. It answers with UI_PREFS. A plain message, not a bridge
+    // command, so it's never logged.
+    parent.postMessage({ pluginMessage: { type: 'GET_UI_PREFS' } }, '*');
   </script>
 </body>
 </html>

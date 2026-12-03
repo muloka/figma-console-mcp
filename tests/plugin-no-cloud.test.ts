@@ -35,7 +35,15 @@ describe("#29 plugin has no cloud pairing", () => {
 		}
 	});
 
-	it("the plugin stores nothing", () => {
-		expect(read("code.js")).not.toContain("clientStorage");
+	it("the plugin stores only the window setting", () => {
+		const code = read("code.js");
+		expect(code).toContain("clientStorage.");
+		const calls = [...code.matchAll(/clientStorage\.(\w+)Async\(\s*([^,)]*)/g)];
+		expect(calls.length).toBeGreaterThan(0);
+		for (const [, method, key] of calls) {
+			expect({ method, key: key.trim() }).toEqual({ method, key: "'uiMinimized'" });
+		}
+		// No clientStorage use outside those calls (say, a key passed by variable).
+		expect(code.split("clientStorage.").length - 1).toBe(calls.length);
 	});
 });
