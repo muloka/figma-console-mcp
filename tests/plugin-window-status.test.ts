@@ -64,7 +64,7 @@ const ERR_ROW: Status = {
 	badge: "err",
 	title: "Something went wrong",
 	count: "",
-	sub: "Close this window and run the plugin again",
+	sub: "Close this window and run it again",
 	subTone: "muted",
 	button: null,
 };
@@ -200,5 +200,75 @@ describe("plugin window size", () => {
 		for (const options of calls) {
 			expect(options).toContain("height: 68");
 		}
+	});
+});
+
+/**
+ * "Ready" means nothing the AI asked for has run yet. The plugin's own
+ * handshake on each new connection (GET_FILE_INFO, forwarded as FILE_INFO)
+ * must not become the last action; a command the server sends still does,
+ * even a GET_FILE_INFO. This runs ui.html's real command wrapper,
+ * initializeConnection and methodMap entry against fakes, with no DOM.
+ */
+describe("the last action counts only what the AI asked for", () => {
+	function slice(from: string, to: string): string {
+		const start = uiHtml.indexOf(from);
+		if (start < 0) throw new Error(`ui.html has no ${JSON.stringify(from)}`);
+		const end = uiHtml.indexOf(to, start);
+		if (end < 0) throw new Error(`ui.html has no end ${JSON.stringify(to)} after ${JSON.stringify(from)}`);
+		return uiHtml.slice(start, end + to.length);
+	}
+
+	function load() {
+		const wrapper = slice("    var _origSendPluginCommand = window.sendPluginCommand;", "\n    };\n");
+		const handshake = slice("      function initializeConnection(connWs, port) {", "\n      }\n");
+		const entry = slice("'GET_FILE_INFO': function() {", "\n        }");
+
+		const fileInfo = { fileKey: "k", forkPluginRevision: 2 };
+		const raw = jest.fn((_type: string, _params: Record<string, unknown>) =>
+			Promise.resolve({ success: true, fileInfo }),
+		);
+		const window: Record<string, unknown> = { sendPluginCommand: raw, __figmaVariablesReady: false };
+		const logged: string[] = [];
+		const env = new Function(
+			"window",
+			"summariseCommand",
+			"logWithHistory",
+			"ensureLogRefs",
+			"deriveAndRenderStatus",
+			"var _lastAction = null; var logHistory = []; var logEntriesEl = null;\n" +
+				wrapper +
+				"\n" +
+				handshake +
+				"\nreturn { initializeConnection: initializeConnection, server: {" +
+				entry +
+				"}, lastAction: function () { return _lastAction; } };",
+		)(
+			window,
+			(type: string) => (type === "GET_FILE_INFO" ? "Get file info" : type),
+			(message: string) => logged.push(message),
+			() => {},
+			() => {},
+		);
+		return { env, raw, logged, fileInfo };
+	}
+
+	const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+	it("the connect handshake isn't the AI's action", async () => {
+		const { env, raw, fileInfo } = load();
+		const ws = { readyState: 1, send: jest.fn() };
+		env.initializeConnection(ws, 9223);
+		await settle();
+		expect(env.lastAction()).toBeNull();
+		expect(raw).toHaveBeenCalledWith("GET_FILE_INFO", {});
+		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "FILE_INFO", data: fileInfo }));
+	});
+
+	it("a GET_FILE_INFO the server sends still counts", async () => {
+		const { env, logged } = load();
+		await env.server.GET_FILE_INFO();
+		expect(env.lastAction()).toMatchObject({ summary: "Get file info", failed: false });
+		expect(logged).toEqual(["Get file info"]);
 	});
 });

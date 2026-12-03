@@ -471,7 +471,7 @@
     function windowStatus(f) {
       if (f.bridgeError) {
         return { badge: 'err', title: 'Something went wrong', count: '',
-                 sub: 'Close this window and run the plugin again', subTone: 'muted', button: null };
+                 sub: 'Close this window and run it again', subTone: 'muted', button: null };
       }
       if (f.paused) {
         return { badge: 'pause', title: 'Paused', count: '',
@@ -1323,8 +1323,12 @@
           }));
         }
 
-        // Proactively report file identity to this server
-        window.sendPluginCommand('GET_FILE_INFO', {})
+        // Proactively report file identity to this server. This is the
+        // plugin's own handshake, so it takes the unwrapped sender (defined
+        // later in this script, assigned long before any socket opens): it
+        // isn't logged and isn't the window's last action, which stays
+        // "Ready" until something the AI asked for runs.
+        _origSendPluginCommand('GET_FILE_INFO', {})
           .then(function(info) {
             if (connWs.readyState === 1 && info && info.success !== false) {
               connWs.send(JSON.stringify({ type: 'FILE_INFO', data: info.fileInfo || info }));
