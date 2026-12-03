@@ -11,7 +11,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MCP_NAME, withIdentity } from "./identity.js";
-import { pluginUpdateHint } from "./plugin-name.js";
+import { PLUGIN_NAME, pluginUpdateHint } from "./plugin-name.js";
 
 export interface DiagnoseToolOptions {
 	/** Server build version (e.g. from package.json) */
@@ -60,14 +60,14 @@ function buildReport(opts: DiagnoseToolOptions): string {
 	const plugin = opts.getPluginState?.();
 	lines.push("## Plugin connection");
 	if (!plugin) {
-		lines.push("- ⚠️ No WebSocket server is running, so the Desktop Bridge plugin can't connect.");
+		lines.push("- ⚠️ No WebSocket server is running, so the " + PLUGIN_NAME + " plugin can't connect.");
 	} else if (plugin.connected) {
 		const portInfo = plugin.portFallbackFrom && plugin.port && plugin.port !== plugin.portFallbackFrom
 			? `port ${plugin.port} (fallback from ${plugin.portFallbackFrom})`
 			: plugin.port
 				? `port ${plugin.port}`
 				: "connected";
-		lines.push(`- ✅ Desktop Bridge plugin connected on ${portInfo}.`);
+		lines.push(`- ✅ The ${PLUGIN_NAME} plugin connected on ${portInfo}.`);
 		if (plugin.fileName) {
 			lines.push(`- Active file: **${plugin.fileName}**${plugin.currentPage ? ` (page: ${plugin.currentPage})` : ""}.`);
 		}
@@ -86,8 +86,8 @@ function buildReport(opts: DiagnoseToolOptions): string {
 			);
 		}
 	} else {
-		lines.push(`- ⚠️ Desktop Bridge plugin not connected${plugin.port ? ` (server is listening on port ${plugin.port})` : ""}.`);
-		lines.push("- To fix: open the Figma Desktop Bridge plugin in Figma Desktop. If it was already running, close and reopen it once.");
+		lines.push(`- ⚠️ The ${PLUGIN_NAME} plugin not connected${plugin.port ? ` (server is listening on port ${plugin.port})` : ""}.`);
+		lines.push("- To fix: open the " + PLUGIN_NAME + " plugin in Figma Desktop. If it was already running, close and reopen it once.");
 	}
 	lines.push("");
 

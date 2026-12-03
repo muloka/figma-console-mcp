@@ -12,6 +12,7 @@
  *   3. ds_dashboard_refresh returns full JSON → UI renders
  */
 
+import { PLUGIN_NAME } from "../../core/plugin-name.js";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,7 +82,7 @@ export function registerDesignSystemDashboardApp(
 				const fileName = scored.fileInfo?.name || "Unknown file";
 				const unavailableNote =
 					scored.dataAvailability && !scored.dataAvailability.variables
-						? " Note: Variable/token data was unavailable (requires Enterprise plan or Desktop Bridge). Token Architecture scores reflect missing data, not actual quality."
+						? " Note: Variable/token data was unavailable (requires Enterprise plan or the " + PLUGIN_NAME + " plugin). Token Architecture scores reflect missing data, not actual quality."
 						: "";
 
 				return {

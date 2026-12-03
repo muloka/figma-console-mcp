@@ -3,6 +3,7 @@
  * MCP tool definitions for Figma REST API data extraction
  */
 
+import { PLUGIN_NAME, PLUGIN_MENU_PATH } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import * as fs from "fs";
@@ -856,7 +857,7 @@ export function registerFigmaAPITools(
 					.url()
 					.optional()
 					.describe(
-						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the " + PLUGIN_NAME + " plugin. Only required if not connected."
 					),
 				depth: z
 					.number()
@@ -897,7 +898,7 @@ export function registerFigmaAPITools(
 					throw restAuthError(
 						"Cannot retrieve file data. REST API authentication required.",
 						errorMessage,
-						"Note: figma_get_file_data requires REST API access. For component-specific data, use figma_get_component which has Desktop Bridge fallback.",
+						"Note: figma_get_file_data requires REST API access. For component-specific data, use figma_get_component which has a fallback through the " + PLUGIN_NAME + " plugin.",
 					);
 				}
 
@@ -905,7 +906,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
 					);
 				}
 
@@ -1088,14 +1089,14 @@ export function registerFigmaAPITools(
 	server.registerTool(
 		"figma_get_variables",
 		{
-			description: "Extract design tokens and variables from a Figma file with code export support (CSS, Tailwind, TypeScript, Sass). Use when user asks for: design system tokens, variables, color/spacing values, theme data, or code exports. Handles multi-mode variables (Light/Dark themes). NOT for component metadata (use figma_get_component). Returns a compact summary by default — pass format='full' for the complete dataset or format='filtered' with collection/namePattern/mode filters for specific variables. Supports verbosity control to prevent token exhaustion. Resolution order: Desktop Bridge plugin (works on any plan) → Variables REST API (Enterprise only) → Styles API as a partial fallback. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
+			description: "Extract design tokens and variables from a Figma file with code export support (CSS, Tailwind, TypeScript, Sass). Use when user asks for: design system tokens, variables, color/spacing values, theme data, or code exports. Handles multi-mode variables (Light/Dark themes). NOT for component metadata (use figma_get_component). Returns a compact summary by default — pass format='full' for the complete dataset or format='filtered' with collection/namePattern/mode filters for specific variables. Supports verbosity control to prevent token exhaustion. Resolution order: the " + PLUGIN_NAME + " plugin (works on any plan) → Variables REST API (Enterprise only) → Styles API as a partial fallback. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
 			inputSchema: z.object({
 				fileUrl: z
 					.string()
 					.url()
 					.optional()
 					.describe(
-						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the " + PLUGIN_NAME + " plugin. Only required if not connected."
 					),
 				includePublished: z
 					.boolean()
@@ -1166,14 +1167,14 @@ export function registerFigmaAPITools(
 					.optional()
 					.default(true)
 					.describe(
-						"DEPRECATED — has no effect. The console-snippet workflow was removed in the Phase 3 CDP cleanup; the Desktop Bridge plugin now handles all non-REST variable extraction automatically. Kept for parameter compatibility only — safe to ignore."
+						"DEPRECATED — has no effect. The console-snippet workflow was removed in the Phase 3 CDP cleanup; the " + PLUGIN_NAME + " plugin now handles all non-REST variable extraction automatically. Kept for parameter compatibility only — safe to ignore."
 					),
 				parseFromConsole: z
 					.boolean()
 					.optional()
 					.default(false)
 					.describe(
-						"DEPRECATED — setting this to true now raises an explicit error. The Puppeteer-based console parser no longer exists. Open the Figma Console MCP Desktop Bridge plugin in Figma Desktop and call figma_get_variables() without parseFromConsole; the plugin returns full variable data through the WebSocket bridge."
+						"DEPRECATED — setting this to true now raises an explicit error. The Puppeteer-based console parser no longer exists. Open the " + PLUGIN_NAME + " plugin in Figma Desktop and call figma_get_variables() without parseFromConsole; the plugin returns full variable data through the WebSocket bridge."
 					),
 				// NOTE: deliberately no .default() on either param. Every consumer below
 				// applies its own fallback (?? 1 / ?? 50), and leaving these undefined is
@@ -1259,7 +1260,7 @@ export function registerFigmaAPITools(
 							text: JSON.stringify(
 								{
 									error: "No Figma file URL available",
-									message: "Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma."
+									message: "Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
 								}
 							),
 						},
@@ -2285,7 +2286,7 @@ export function registerFigmaAPITools(
 								],
 							};
 						}
-						desktopBridgeFailure = "Desktop Bridge returned no variables data";
+						desktopBridgeFailure = "The " + PLUGIN_NAME + " plugin returned no variables data";
 					} catch (desktopError) {
 						const errorMessage = desktopError instanceof Error ? desktopError.message : String(desktopError);
 						desktopBridgeFailure = errorMessage;
@@ -2421,7 +2422,7 @@ export function registerFigmaAPITools(
 						"parseFromConsole is no longer supported.\n\n" +
 						"The console-snippet workflow it relied on required a Puppeteer browser " +
 						"connection to Figma Desktop, which was removed in Phase 3 of the cleanup. " +
-						"To extract variables, open the Figma Console MCP Desktop Bridge plugin in " +
+						"To extract variables, open the " + PLUGIN_NAME + " plugin in " +
 						"Figma Desktop and call figma_get_variables() without parseFromConsole — " +
 						"the plugin returns full variable data through the WebSocket bridge."
 					);
@@ -2436,10 +2437,10 @@ export function registerFigmaAPITools(
 					`Cannot retrieve variables. All methods failed.\n\n` +
 					`Tried methods:\n` +
 					`${restFailure ? `✗ REST API: ${restFailure}\n` : ''}` +
-					`✗ Desktop Bridge: ${causes.desktopBridge}\n` +
+					`✗ ${PLUGIN_NAME} plugin: ${causes.desktopBridge}\n` +
 					`\nTo fix:\n` +
 					`1. If you have FIGMA_ACCESS_TOKEN: Check your token permissions\n` +
-					`2. Install and run the Figma Desktop Bridge plugin and re-run this tool`,
+					`2. Install and run the ${PLUGIN_NAME} plugin and re-run this tool`,
 					causes,
 				);
 			} catch (error) {
@@ -2460,8 +2461,8 @@ export function registerFigmaAPITools(
 									message: "Failed to retrieve Figma variables",
 									causes: error.causes,
 									hint: error.causes.restApi
-										? "Both reads failed; see causes for each. Open the Desktop Bridge plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed."
-										: "Open the Desktop Bridge plugin in the file (variables work on any plan without a REST token). On an Enterprise plan, setting FIGMA_ACCESS_TOKEN also enables the REST API fallback.",
+										? "Both reads failed; see causes for each. Open the " + PLUGIN_NAME + " plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed."
+										: "Open the " + PLUGIN_NAME + " plugin in the file (variables work on any plan without a REST token). On an Enterprise plan, setting FIGMA_ACCESS_TOKEN also enables the REST API fallback.",
 								}),
 							},
 						],
@@ -2483,7 +2484,7 @@ export function registerFigmaAPITools(
 								text: JSON.stringify({
 									error: errorMessage,
 									message: "Failed to retrieve Figma variables — REST token is expired or invalid",
-									hint: "Generate a new personal access token at figma.com → Settings → Security → Personal access tokens and update FIGMA_ACCESS_TOKEN. Or open the Desktop Bridge plugin in Figma Desktop — variables work on any plan without a REST token.",
+									hint: "Generate a new personal access token at figma.com → Settings → Security → Personal access tokens and update FIGMA_ACCESS_TOKEN. Or open the " + PLUGIN_NAME + " plugin in Figma Desktop — variables work on any plan without a REST token.",
 								}),
 							},
 						],
@@ -2557,7 +2558,7 @@ export function registerFigmaAPITools(
 												"The file structure may not contain extractable styles",
 												"There may be a network or authentication issue"
 											],
-											suggestion: "Please ensure the file is accessible and try again, or check if your token has the necessary permissions. With the Desktop Bridge plugin open in Figma Desktop, variables work on any plan without a REST token.",
+											suggestion: "Please ensure the file is accessible and try again, or check if your token has the necessary permissions. With the " + PLUGIN_NAME + " plugin open in Figma Desktop, variables work on any plan without a REST token.",
 											technical: styleError instanceof Error ? styleError.message : String(styleError)
 										}
 									),
@@ -2578,8 +2579,8 @@ export function registerFigmaAPITools(
 									error: errorMessage,
 									message: "Failed to retrieve Figma variables",
 									hint: errorMessage.includes("403")
-										? "The Variables REST API requires an Enterprise plan. Open the Desktop Bridge plugin in Figma Desktop instead — variables work on any plan through the bridge."
-										: "Make sure FIGMA_ACCESS_TOKEN is configured and has appropriate permissions, or open the Desktop Bridge plugin in Figma Desktop",
+										? "The Variables REST API requires an Enterprise plan. Open the " + PLUGIN_NAME + " plugin in Figma Desktop instead — variables work on any plan through the bridge."
+										: "Make sure FIGMA_ACCESS_TOKEN is configured and has appropriate permissions, or open the " + PLUGIN_NAME + " plugin in Figma Desktop",
 								}
 							),
 						},
@@ -2593,7 +2594,7 @@ export function registerFigmaAPITools(
 	// Tool 10: Get Component Data
 	const componentDescription = isRemoteMode
 		? "Get a SINGLE component's metadata or reconstruction specification. Two export formats: (1) 'metadata' (default) - comprehensive documentation with properties, variants, and design tokens for style guides and references, (2) 'reconstruction' - node tree specification compatible with Figma Component Reconstructor plugin for programmatic component creation. TIP: To get ALL components with visual specs in one call, prefer figma_get_design_system_kit instead."
-		: "Get a SINGLE component's metadata or reconstruction specification. Two export formats: (1) 'metadata' (default) - comprehensive documentation with properties, variants, and design tokens for style guides and references, (2) 'reconstruction' - node tree specification compatible with Figma Component Reconstructor plugin for programmatic component creation. IMPORTANT: For local/unpublished components with metadata format, ensure the Figma Desktop Bridge plugin is running (Right-click in Figma → Plugins → Development → Figma Desktop Bridge) to get complete description data. TIP: To get ALL components with visual specs in one call, prefer figma_get_design_system_kit instead.";
+		: "Get a SINGLE component's metadata or reconstruction specification. Two export formats: (1) 'metadata' (default) - comprehensive documentation with properties, variants, and design tokens for style guides and references, (2) 'reconstruction' - node tree specification compatible with Figma Component Reconstructor plugin for programmatic component creation. IMPORTANT: For local/unpublished components with metadata format, ensure the " + PLUGIN_NAME + " plugin is running (Right-click in Figma → " + PLUGIN_MENU_PATH + ") to get complete description data. TIP: To get ALL components with visual specs in one call, prefer figma_get_design_system_kit instead.";
 	server.registerTool(
 		"figma_get_component",
 		{
@@ -2604,7 +2605,7 @@ export function registerFigmaAPITools(
 					.url()
 					.optional()
 					.describe(
-						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the " + PLUGIN_NAME + " plugin. Only required if not connected."
 					),
 				nodeId: z
 					.string()
@@ -2629,7 +2630,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
 					);
 				}
 
@@ -2752,7 +2753,7 @@ export function registerFigmaAPITools(
 												annotations: annotationSummary,
 												source: "desktop_bridge_plugin",
 												enriched: enrich || false,
-												note: "Retrieved via Desktop Bridge plugin - description fields and annotations are reliable and current"
+												note: "Retrieved via the " + PLUGIN_NAME + " plugin - description fields and annotations are reliable and current"
 											}
 										),
 									},
@@ -2777,9 +2778,9 @@ export function registerFigmaAPITools(
 						? "Failed (see logs above)"
 						: "Not available";
 					throw restAuthError(
-						"Cannot retrieve component data. Both Desktop Bridge and REST API are unavailable.",
-						`Desktop Bridge: ${dbStatus}; REST API: ${errorMessage}`,
-						"Alternatively: open the Figma Desktop Bridge plugin in Figma Desktop to enable the plugin-based fallback.",
+						"Cannot retrieve component data. Both the " + PLUGIN_NAME + " plugin and REST API are unavailable.",
+						`${PLUGIN_NAME} plugin: ${dbStatus}; REST API: ${errorMessage}`,
+						"Alternatively: open the " + PLUGIN_NAME + " plugin in Figma Desktop to enable the plugin-based fallback.",
 					);
 				}
 
@@ -2865,7 +2866,7 @@ export function registerFigmaAPITools(
 									source: "rest_api",
 									enriched: enrich || false,
 									warning: "Retrieved via REST API - description field may be missing due to known Figma API bug",
-									action_required: formatted.description || formatted.descriptionMarkdown ? null : "To get reliable component descriptions, run the Desktop Bridge plugin in Figma Desktop: Right-click → Plugins → Development → Figma Desktop Bridge, then try again."
+									action_required: formatted.description || formatted.descriptionMarkdown ? null : "To get reliable component descriptions, run the " + PLUGIN_NAME + " plugin in Figma Desktop: Right-click → " + PLUGIN_MENU_PATH + ", then try again."
 								}
 							),
 						},
@@ -2905,7 +2906,7 @@ export function registerFigmaAPITools(
 					.url()
 					.optional()
 					.describe(
-						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the " + PLUGIN_NAME + " plugin. Only required if not connected."
 					),
 				verbosity: z
 					.enum(["summary", "standard", "full"])
@@ -2952,7 +2953,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
 					);
 				}
 
@@ -3092,7 +3093,7 @@ export function registerFigmaAPITools(
 					.url()
 					.optional()
 					.describe(
-						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected."
+						"Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the " + PLUGIN_NAME + " plugin. Only required if not connected."
 					),
 				nodeId: z
 					.string()
@@ -3124,14 +3125,14 @@ export function registerFigmaAPITools(
 					throw restAuthError(
 						"Cannot render component image. REST API authentication required.",
 						errorMessage,
-						"Note: For component screenshots, figma_capture_screenshot may work as an alternative if the Desktop Bridge plugin is connected.",
+						"Note: For component screenshots, figma_capture_screenshot may work as an alternative if the " + PLUGIN_NAME + " plugin is connected.",
 					);
 				}
 
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
 					);
 				}
 
@@ -3273,14 +3274,14 @@ export function registerFigmaAPITools(
 					throw restAuthError(
 						"Cannot retrieve component for development. REST API authentication required.",
 						errorMessage,
-						"Note: For component metadata, figma_get_component has a Desktop Bridge fallback that works without a token (requires the Desktop Bridge plugin to be connected)."
+						"Note: For component metadata, figma_get_component has a fallback through the " + PLUGIN_NAME + " plugin that works without a token (requires the " + PLUGIN_NAME + " plugin to be connected)."
 					);
 				}
 
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
 					);
 				}
 
@@ -3699,7 +3700,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
 					);
 				}
 
@@ -3864,7 +3865,7 @@ export function registerFigmaAPITools(
 	server.registerTool(
 		"figma_capture_screenshot",
 		{
-			description: "Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Requires Desktop Bridge connection (Figma Desktop with plugin running).",
+			description: "Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Requires a connection to the " + PLUGIN_NAME + " plugin (Figma Desktop with the plugin running).",
 			inputSchema: z.object({
 				nodeId: z
 					.string()
@@ -3905,7 +3906,7 @@ export function registerFigmaAPITools(
 
 				if (!result) {
 					throw new Error(
-						"Desktop Bridge plugin not found. Ensure the 'Figma Console MCP' plugin is running in Figma Desktop."
+						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME + " plugin is running in Figma Desktop."
 					);
 				}
 
@@ -3955,7 +3956,7 @@ export function registerFigmaAPITools(
 							type: "text",
 							text: JSON.stringify({
 								error: errorMessage,
-								message: "Failed to capture screenshot via Desktop Bridge",
+								message: "Failed to capture screenshot via the " + PLUGIN_NAME + " plugin",
 								suggestion: "Ensure Figma Desktop is open with the plugin running",
 							}),
 						},
@@ -3972,7 +3973,7 @@ export function registerFigmaAPITools(
 	server.registerTool(
 		"figma_set_instance_properties",
 		{
-			description: "Update component properties on a component instance. IMPORTANT: Use this tool instead of trying to edit text nodes directly when working with component instances. Components often expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content. SLOT properties CANNOT be set here — use figma_append_to_slot to populate slot content. Direct text node editing may fail silently if the component uses properties. This tool handles the #nodeId suffix pattern automatically. Requires Desktop Bridge connection.",
+			description: "Update component properties on a component instance. IMPORTANT: Use this tool instead of trying to edit text nodes directly when working with component instances. Components often expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content. SLOT properties CANNOT be set here — use figma_append_to_slot to populate slot content. Direct text node editing may fail silently if the component uses properties. This tool handles the #nodeId suffix pattern automatically. Requires a connection to the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeId: z
 					.string()
@@ -4003,7 +4004,7 @@ export function registerFigmaAPITools(
 
 				if (!result) {
 					throw new Error(
-						"Desktop Bridge plugin not found. Ensure the 'Figma Console MCP' plugin is running in Figma Desktop."
+						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME + " plugin is running in Figma Desktop."
 					);
 				}
 
@@ -4040,7 +4041,7 @@ export function registerFigmaAPITools(
 							type: "text",
 							text: JSON.stringify({
 								error: errorMessage,
-								message: "Failed to set instance properties via Desktop Bridge",
+								message: "Failed to set instance properties via the " + PLUGIN_NAME + " plugin",
 								suggestions: [
 									"Verify the node is a component INSTANCE (not a regular frame)",
 									"Check available properties with figma_get_component first",

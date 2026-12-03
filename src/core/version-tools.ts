@@ -21,6 +21,7 @@
  * Design notes at .notes/VERSION-HISTORY-DIFF-DESIGN.md.
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
@@ -230,7 +231,7 @@ export function registerVersionTools(
 								text: JSON.stringify({
 									error: "no_file_url",
 									message:
-										"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 								}),
 							},
 						],
@@ -410,7 +411,7 @@ export function registerVersionTools(
 								text: JSON.stringify({
 									error: "no_file_url",
 									message:
-										"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 								}),
 							},
 						],
@@ -527,7 +528,7 @@ export function registerVersionTools(
 					ok: false,
 					error: "no_file_url",
 					message:
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 				};
 			}
 			const fileKey = extractFileKey(url);
@@ -671,7 +672,7 @@ export function registerVersionTools(
 			// (and any limits) or "not tracked at all" (no buffer wired).
 			if (metadataBufferAvailable) {
 				notes.push(
-					"Description and annotation changes ARE tracked when the Desktop Bridge plugin was connected during the edit. They appear under each node's metadata_changes[]. Edits made while the plugin was disconnected (or before this MCP session started) WON'T appear in the buffer — the diff will silently miss them.",
+					"Description and annotation changes ARE tracked when the " + PLUGIN_NAME + " plugin was connected during the edit. They appear under each node's metadata_changes[]. Edits made while the plugin was disconnected (or before this MCP session started) WON'T appear in the buffer — the diff will silently miss them.",
 				);
 				if (bufferedMetadata.length === 0) {
 					notes.push(
@@ -680,7 +681,7 @@ export function registerVersionTools(
 				}
 			} else {
 				notes.push(
-					"Description and annotation changes are NOT being tracked — no metadata buffer is wired. For description/annotation visibility, run with the Desktop Bridge plugin connected.",
+					"Description and annotation changes are NOT being tracked — no metadata buffer is wired. For description/annotation visibility, run with the " + PLUGIN_NAME + " plugin connected.",
 				);
 			}
 			if (fetchErrors.length > 0) {
@@ -748,7 +749,7 @@ export function registerVersionTools(
 						"style content changes (only style add/remove via component reachability)",
 						...(metadataBufferAvailable
 							? [
-									"description/annotation edits made while the Desktop Bridge plugin was disconnected",
+									"description/annotation edits made while the " + PLUGIN_NAME + " plugin was disconnected",
 								]
 							: [
 									"component descriptions (Figma REST omits them; no plugin buffer wired in this mode)",
@@ -877,7 +878,7 @@ export function registerVersionTools(
 	server.registerTool(
 		"figma_diff_versions",
 		{
-			description: "Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the Desktop Bridge plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
+			description: "Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the " + PLUGIN_NAME + " plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
 			inputSchema: z.object({
 				fileUrl: z
 					.string()
@@ -1126,7 +1127,7 @@ export function registerVersionTools(
 				if (!url) {
 					return errorResponse(
 						"no_file_url",
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 					);
 				}
 				const fileKey = extractFileKey(url);

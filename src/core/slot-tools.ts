@@ -1,3 +1,4 @@
+import { PLUGIN_NAME } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -32,7 +33,7 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_create_slot",
 		{
-			description: `Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires Desktop Bridge.`,
+			description: `Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires the ${PLUGIN_NAME} plugin.`,
 			inputSchema: z.object({
 				nodeId: z
 					.string()
@@ -134,7 +135,7 @@ export function registerSlotTools(
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "Ensure the node is a component or instance with slots, and Desktop Bridge is connected.",
+								hint: "Ensure the node is a component or instance with slots, and the " + PLUGIN_NAME + " plugin is connected.",
 							}),
 						},
 					],

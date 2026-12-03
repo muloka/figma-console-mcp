@@ -17,6 +17,7 @@
  * It returns the same normalized shape as `formatVariables()`.
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import { formatVariables, withTimeout, type FigmaAPI } from "./figma-api.js";
 import { createChildLogger } from "./logger.js";
 
@@ -78,7 +79,7 @@ export async function resolveFormattedVariables(opts: {
 			const data: any = await withTimeout(
 				connector.readVariables(fileKey),
 				timeoutMs,
-				"Desktop Bridge variables",
+				`${PLUGIN_NAME} plugin variables`,
 			);
 
 			if (data?.success && Array.isArray(data.variables)) {
@@ -121,7 +122,7 @@ export async function resolveFormattedVariables(opts: {
 		throw new Error(
 			`[figma-console-mcp] Could not read variables. The Figma Variables REST API ` +
 				`is unavailable for this file (${msg}) — it requires an Enterprise plan. ` +
-				`Connect the Figma Console MCP Desktop Bridge plugin ` +
+				`Connect the ${PLUGIN_NAME} plugin ` +
 				`to read variables on ANY plan, then retry.`,
 		);
 	}

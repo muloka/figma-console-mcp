@@ -6,6 +6,7 @@
  * token tier depth, type distribution, and description coverage.
  */
 
+import { PLUGIN_NAME } from "../../../core/plugin-name.js";
 import type { CategoryScore, DesignSystemRawData, Finding } from "./types.js";
 import { buildCollectionNameMap, clamp, getSeverity } from "./types.js";
 
@@ -34,7 +35,7 @@ function variableDataUnavailable(data: DesignSystemRawData): boolean {
 function variableUnavailableMessage(data: DesignSystemRawData): string {
 	const reason =
 		data.dataAvailability?.variableError ||
-		"Figma Enterprise plan or Desktop Bridge plugin required";
+		"Figma Enterprise plan or the " + PLUGIN_NAME + " plugin required";
 	return `Variable data unavailable: ${reason}. Score reflects missing data, not actual design system quality.`;
 }
 

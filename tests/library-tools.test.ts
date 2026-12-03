@@ -7,6 +7,7 @@
  * variant key matching, visual spec extraction, and adaptive compression.
  */
 
+import { PLUGIN_NAME } from "../src/core/plugin-name";
 import { asRegisterTool } from "./helpers/as-register-tool";
 import {
 	registerLibraryTools,
@@ -667,7 +668,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 
 			expect(result.isError).toBe(true);
 			expect(data.error).toContain("teamLibrary");
-			expect(data.hint).toContain("Desktop Bridge");
+			expect(data.hint).toContain(PLUGIN_NAME);
 		});
 
 		it("returns the envelope's collections (non-empty) and still filters them", async () => {
@@ -805,7 +806,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 			expect(parseResult(result).error).toContain("boom in plugin");
 		});
 
-		it("handles connector throws (Desktop Bridge offline)", async () => {
+		it("handles connector throws (plugin offline)", async () => {
 			mockConnector.executeCodeViaUI.mockRejectedValueOnce(
 				new Error("Connection refused"),
 			);
@@ -816,7 +817,7 @@ describe("Library Variable Tools (Plugin API)", () => {
 
 			expect(result.isError).toBe(true);
 			expect(data.error).toContain("Connection refused");
-			expect(data.hint).toContain("Desktop Bridge");
+			expect(data.hint).toContain(PLUGIN_NAME);
 		});
 
 		describe("onVariableWrite", () => {

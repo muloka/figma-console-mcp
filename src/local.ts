@@ -43,7 +43,7 @@ import { registerDesignSystemTools } from "./core/design-system-tools.js";
 import { registerLibraryTools, registerLibraryVariableTools } from "./core/library-tools.js";
 import { registerAccessibilityTools } from "./core/accessibility-tools.js";
 import { registerDiagnoseTool } from "./core/diagnose-tool.js";
-import { PLUGIN_NAME, pluginUpdateHint } from "./core/plugin-name.js";
+import { PLUGIN_MENU_PATH, PLUGIN_NAME, pluginUpdateHint } from "./core/plugin-name.js";
 import { pluginImportDir, setupStablePluginDir } from "./core/plugin-import-dir.js";
 import { registerWriteTools } from "./core/write-tools.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
@@ -335,7 +335,7 @@ class LocalFigmaConsoleMCP {
 		const wsPort = this.wsActualPort || this.wsPreferredPort || DEFAULT_WS_PORT;
 		const err = new Error(
 			"Cannot connect to Figma Desktop.\n\n" +
-			"Open the Desktop Bridge plugin in Figma (Plugins → Development → Figma Desktop Bridge).\n" +
+			"Open the " + PLUGIN_NAME + " plugin in Figma (" + PLUGIN_MENU_PATH + ").\n" +
 			`The plugin will connect automatically to ws://localhost:${wsPort}.\n` +
 			"No special launch flags needed."
 		);
@@ -404,7 +404,7 @@ class LocalFigmaConsoleMCP {
 				type: 'BRIDGE_COMMAND_TIMEOUT',
 				canRetry: true,
 				recoverySteps: [
-					"The plugin may be unresponsive — close and reopen the Desktop Bridge plugin in Figma",
+					"The plugin may be unresponsive — close and reopen the " + PLUGIN_NAME + " plugin in Figma",
 					"If the issue persists, restart Figma Desktop",
 					"Call figma_get_status with probe:true to verify the connection",
 				],
@@ -417,7 +417,7 @@ class LocalFigmaConsoleMCP {
 			canRetry: !isNoClient,
 			recoverySteps: [
 				"Open Figma Desktop with your target file",
-				"Go to Plugins → Development → Figma Desktop Bridge",
+				"Go to " + PLUGIN_MENU_PATH,
 				"Click 'Run' to open the plugin",
 				"Wait 3 seconds, then call figma_get_status with probe:true to verify",
 			],
@@ -458,7 +458,7 @@ class LocalFigmaConsoleMCP {
 			// The user may open the plugin later
 			logger.warn(
 				`WebSocket transport not available yet.\n\n` +
-				`Open the Desktop Bridge plugin in Figma (Plugins → Development → Figma Desktop Bridge).\n` +
+				`Open the ${PLUGIN_NAME} plugin in Figma (${PLUGIN_MENU_PATH}).\n` +
 				`No special launch flags needed — the plugin connects automatically.`,
 			);
 		}
@@ -530,7 +530,7 @@ class LocalFigmaConsoleMCP {
 						source = "websocket";
 					} else {
 						throw new Error(
-							"No console monitoring available. Open the Desktop Bridge plugin in Figma for console capture.",
+							"No console monitoring available. Open the " + PLUGIN_NAME + " plugin in Figma for console capture.",
 						);
 					}
 
@@ -545,13 +545,13 @@ class LocalFigmaConsoleMCP {
 
 					if (source === "websocket") {
 						responseData.ai_instruction =
-							"Console logs captured via WebSocket Bridge (plugin sandbox only). These logs include output from the Desktop Bridge plugin's code.js context.";
+							"Console logs captured via WebSocket Bridge (plugin sandbox only). These logs include output from the " + PLUGIN_NAME + " plugin's code.js context.";
 					}
 
 					if (logs.length === 0) {
 						if (source === "websocket") {
 							responseData.ai_instruction =
-								"No console logs captured yet via WebSocket. The Desktop Bridge plugin is connected and monitoring. Plugin console output (console.log/warn/error from code.js) will appear here automatically. Try running a design operation that triggers plugin logging.";
+								"No console logs captured yet via WebSocket. The " + PLUGIN_NAME + " plugin is connected and monitoring. Plugin console output (console.log/warn/error from code.js) will appear here automatically. Try running a design operation that triggers plugin logging.";
 						} else {
 							const isMonitoring = (status as any).isMonitoring;
 							if (!isMonitoring) {
@@ -586,8 +586,8 @@ class LocalFigmaConsoleMCP {
 										error: errorMessage,
 										message: "Failed to retrieve console logs.",
 										troubleshooting: [
-											"Open the Desktop Bridge plugin in Figma for WebSocket-based console capture",
-											"Ensure the Desktop Bridge plugin is open and connected in Figma",
+											"Open the " + PLUGIN_NAME + " plugin in Figma for WebSocket-based console capture",
+											"Ensure the " + PLUGIN_NAME + " plugin is open and connected in Figma",
 										],
 									},
 								),
@@ -606,13 +606,13 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_take_screenshot",
 			{
-				description: `Export an image of the current Figma page or specific node. Uses the Desktop Bridge plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
+				description: `Export an image of the current Figma page or specific node. Uses the ${PLUGIN_NAME} plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
 				inputSchema: z.object({
 					nodeId: z
 						.string()
 						.optional()
 						.describe(
-							"Optional node ID to screenshot (e.g., '123:456'). If omitted, uses the node-id from the Desktop Bridge plugin's reported file URL when present. To screenshot what the user is currently looking at on the canvas, prefer figma_capture_screenshot (uses the plugin's exportAsync and reflects the current state).",
+							"Optional node ID to screenshot (e.g., '123:456'). If omitted, uses the node-id from the " + PLUGIN_NAME + " plugin's reported file URL when present. To screenshot what the user is currently looking at on the canvas, prefer figma_capture_screenshot (uses the plugin's exportAsync and reflects the current state).",
 						),
 					scale: z
 						.number()
@@ -695,7 +695,7 @@ class LocalFigmaConsoleMCP {
 										format,
 										byteLength: result.image.byteLength,
 										source: "desktop_bridge",
-										note: "Screenshot captured via the Desktop Bridge plugin (current runtime state, no REST token required). The image is included below for visual analysis.",
+										note: "Screenshot captured via the " + PLUGIN_NAME + " plugin (current runtime state, no REST token required). The image is included below for visual analysis.",
 									}),
 								},
 								{
@@ -721,7 +721,7 @@ class LocalFigmaConsoleMCP {
 
 					if (!currentUrl) {
 						throw new Error(
-							"No Figma file open. Either provide a nodeId parameter, call figma_navigate, or ensure the Desktop Bridge plugin is connected.",
+							"No Figma file open. Either provide a nodeId parameter, call figma_navigate, or ensure the " + PLUGIN_NAME + " plugin is connected.",
 						);
 					}
 
@@ -833,8 +833,8 @@ class LocalFigmaConsoleMCP {
 										error: errorMessage,
 										message: "Failed to capture screenshot via Figma API",
 										hint: isAuthError
-											? "Your FIGMA_ACCESS_TOKEN is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. Alternatively, open the Desktop Bridge plugin in Figma Desktop — screenshots work through the bridge without any REST token."
-											: "Make sure you've called figma_navigate to open a file, or provide a valid nodeId parameter. Tip: with the Desktop Bridge plugin open, screenshots don't need a REST token at all.",
+											? "Your FIGMA_ACCESS_TOKEN is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. Alternatively, open the " + PLUGIN_NAME + " plugin in Figma Desktop — screenshots work through the bridge without any REST token."
+											: "Make sure you've called figma_navigate to open a file, or provide a valid nodeId parameter. Tip: with the " + PLUGIN_NAME + " plugin open, screenshots don't need a REST token at all.",
 									},
 								),
 							},
@@ -866,7 +866,7 @@ class LocalFigmaConsoleMCP {
 			async ({ duration, level }) => {
 				if (!this.wsServer?.isClientConnected()) {
 					throw new Error(
-						"No console monitoring available. Open the Desktop Bridge plugin in Figma for console capture.",
+						"No console monitoring available. Open the " + PLUGIN_NAME + " plugin in Figma for console capture.",
 					);
 				}
 
@@ -942,7 +942,7 @@ class LocalFigmaConsoleMCP {
 						await new Promise((resolve) => setTimeout(resolve, 3000));
 					} else {
 						throw new Error(
-							"No connection available. Open the Desktop Bridge plugin in Figma.",
+							"No connection available. Open the " + PLUGIN_NAME + " plugin in Figma.",
 						);
 					}
 
@@ -982,8 +982,8 @@ class LocalFigmaConsoleMCP {
 										error: String(error),
 										message: "Failed to reload plugin",
 										troubleshooting: [
-											"Open the Desktop Bridge plugin in Figma for WebSocket-based reload",
-											"Ensure the Desktop Bridge plugin is open and connected in Figma",
+											"Open the " + PLUGIN_NAME + " plugin in Figma for WebSocket-based reload",
+											"Ensure the " + PLUGIN_NAME + " plugin is open and connected in Figma",
 										],
 									},
 								),
@@ -1013,7 +1013,7 @@ class LocalFigmaConsoleMCP {
 						transport = "websocket";
 					} else {
 						throw new Error(
-							"No console monitoring available. Open the Desktop Bridge plugin in Figma.",
+							"No console monitoring available. Open the " + PLUGIN_NAME + " plugin in Figma.",
 						);
 					}
 
@@ -1064,7 +1064,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_navigate",
 			{
-				description: "Switch the active Figma file target among files that already have the Desktop Bridge plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns an error with guidance for the user to open the Desktop Bridge plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. If the pinned file disconnects, the pin is held (untargeted commands are refused rather than routed elsewhere) until it reconnects, you switch files, or you unlock with lock: false.",
+				description: "Switch the active Figma file target among files that already have the " + PLUGIN_NAME + " plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns an error with guidance for the user to open the " + PLUGIN_NAME + " plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. If the pinned file disconnects, the pin is held (untargeted commands are refused rather than routed elsewhere) until it reconnects, you switch files, or you unlock with lock: false.",
 				inputSchema: z.object({
 					url: z
 						.string()
@@ -1197,9 +1197,9 @@ class LocalFigmaConsoleMCP {
 												})),
 												requestedFileKey,
 												message:
-													"The requested file is not connected via WebSocket. Open the Desktop Bridge plugin in the target file — it will auto-connect. Use figma_list_open_files to see all connected files.",
+													"The requested file is not connected via WebSocket. Open the " + PLUGIN_NAME + " plugin in the target file — it will auto-connect. Use figma_list_open_files to see all connected files.",
 												ai_instruction:
-													"The requested file is not in the connected files list. The user needs to open the Desktop Bridge plugin in the target Figma file. Once opened, it will auto-connect and appear in figma_list_open_files. Then use figma_navigate to switch to it.",
+													"The requested file is not in the connected files list. The user needs to open the " + PLUGIN_NAME + " plugin in the target Figma file. Once opened, it will auto-connect and appear in figma_list_open_files. Then use figma_navigate to switch to it.",
 											},
 										),
 									},
@@ -1207,7 +1207,7 @@ class LocalFigmaConsoleMCP {
 							};
 						}
 						throw new Error(
-							"No connection available. Open the Desktop Bridge plugin in Figma.",
+							"No connection available. Open the " + PLUGIN_NAME + " plugin in Figma.",
 						);
 					}
 
@@ -1215,7 +1215,7 @@ class LocalFigmaConsoleMCP {
 					// Tell the user how to recover — local mode has no Puppeteer
 					// fallback after the Phase 3 CDP cleanup.
 					throw new Error(
-						"Desktop Bridge plugin is not connected. Open the Figma Console MCP plugin in Figma Desktop and try again.",
+						"The " + PLUGIN_NAME + " plugin is not connected. Open the " + PLUGIN_NAME + " plugin in Figma Desktop and try again.",
 					);
 				} catch (error) {
 					logger.error({ error }, "Failed to navigate to Figma");
@@ -1230,8 +1230,8 @@ class LocalFigmaConsoleMCP {
 										error: errorMessage,
 										message: "Failed to navigate to Figma URL",
 										troubleshooting: [
-											"In WebSocket mode: navigate manually in Figma and ensure Desktop Bridge plugin is open",
-											"Ensure the Desktop Bridge plugin is open in the target file",
+											"In WebSocket mode: navigate manually in Figma and ensure the " + PLUGIN_NAME + " plugin is open",
+											"Ensure the " + PLUGIN_NAME + " plugin is open in the target file",
 										],
 									},
 								),
@@ -1247,7 +1247,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_get_status",
 			{
-				description: "Check connection status to Figma Desktop. Reports transport status and connection health via the Desktop Bridge plugin (WebSocket transport). Use probe:true for an active roundtrip verification that the plugin is actually responding.",
+				description: "Check connection status to Figma Desktop. Reports transport status and connection health via the " + PLUGIN_NAME + " plugin (WebSocket transport). Use probe:true for an active roundtrip verification that the plugin is actually responding.",
 				inputSchema: z.object({
 					probe: z.boolean().optional().describe("When true, sends a live roundtrip command to the plugin to verify the connection is actually responsive (not just TCP-open). Returns probeResult with success/latency. Recommended for health checks."),
 				}),
@@ -1334,7 +1334,7 @@ class LocalFigmaConsoleMCP {
 							]
 							: [
 								"Open Figma Desktop with your target file",
-								"Go to Plugins → Development → Figma Desktop Bridge",
+								"Go to " + PLUGIN_MENU_PATH,
 								"Click 'Run' to open the plugin",
 								"Wait 3 seconds for the WebSocket connection to establish",
 								"Call figma_get_status with probe:true to verify the connection",
@@ -1349,7 +1349,7 @@ class LocalFigmaConsoleMCP {
 										mode: "local",
 										currentFileName:
 											currentFileName ||
-											"(unable to retrieve - Desktop Bridge may need to be opened)",
+											"(unable to retrieve - the " + PLUGIN_NAME + " plugin may need to be opened)",
 										currentFileKey: currentFileKey || undefined,
 										editorType: this.wsServer?.getEditorType() || "figma",
 										monitoredPageUrl: currentUrl,
@@ -1444,7 +1444,7 @@ class LocalFigmaConsoleMCP {
 												: this.wsStartupError?.code === "EADDRINUSE"
 													? `❌ All WebSocket ports ${this.wsPreferredPort}-${this.wsPreferredPort + 9} are in use`
 													: this.wsActualPort !== null && this.wsActualPort !== this.wsPreferredPort
-													? `❌ WebSocket server running on port ${this.wsActualPort} (fallback) but no plugin connected. Restart the Desktop Bridge plugin in Figma to reconnect.`
+													? `❌ WebSocket server running on port ${this.wsActualPort} (fallback) but no plugin connected. Restart the ${PLUGIN_NAME} plugin in Figma to reconnect.`
 													: "❌ No connection to Figma Desktop",
 											setupInstructions: !setupValid
 												? this.wsStartupError?.code === "EADDRINUSE"
@@ -1453,15 +1453,15 @@ class LocalFigmaConsoleMCP {
 														fix: "Close some of the other Claude Desktop tabs or terminal sessions running the MCP server, then restart this one.",
 													}
 													: {
-														instructions: `Open the Desktop Bridge plugin in Figma (Plugins → Development → Figma Desktop Bridge). No special launch flags needed.${this.getPluginPath() ? ' Plugin manifest: ' + this.getPluginPath() : ''}`,
+														instructions: `Open the ${PLUGIN_NAME} plugin in Figma (${PLUGIN_MENU_PATH}). No special launch flags needed.${this.getPluginPath() ? ' Plugin manifest: ' + this.getPluginPath() : ''}`,
 													}
 												: undefined,
 											ai_instruction: !setupValid
 												? this.wsStartupError?.code === "EADDRINUSE"
 													? `All WebSocket ports in range ${this.wsPreferredPort}-${this.wsPreferredPort + 9} are in use — most likely multiple Claude Desktop tabs or terminal sessions are running the Figma Console MCP server. Ask the user to close some sessions and restart.`
 													: this.wsActualPort !== null && this.wsActualPort !== this.wsPreferredPort
-														? `Server is running on fallback port ${this.wsActualPort} (port ${this.wsPreferredPort} was taken by another instance). The Desktop Bridge plugin is not connected. TELL THE USER: Close and reopen the Desktop Bridge plugin in Figma to reconnect. The plugin scans the whole port range (9223–9232) on launch and will pick up this server automatically.`
-														: `No connection to Figma Desktop. Open the Desktop Bridge plugin in Figma to connect.${this.getPluginPath() ? ' Plugin manifest: ' + this.getPluginPath() : ''}`
+														? `Server is running on fallback port ${this.wsActualPort} (port ${this.wsPreferredPort} was taken by another instance). The ${PLUGIN_NAME} plugin is not connected. TELL THE USER: Close and reopen the ${PLUGIN_NAME} plugin in Figma to reconnect. The plugin scans the whole port range (9223–9232) on launch and will pick up this server automatically.`
+														: `No connection to Figma Desktop. Open the ${PLUGIN_NAME} plugin in Figma to connect.${this.getPluginPath() ? ' Plugin manifest: ' + this.getPluginPath() : ''}`
 												: activeTransport === "websocket"
 													? `Connected via WebSocket Bridge to "${currentFileName || "unknown file"}" on port ${this.wsActualPort}. All design tools and console monitoring tools are available. Console logs are captured from the plugin sandbox (code.js). IMPORTANT: Always verify the file name before destructive operations when multiple files have the plugin open.`
 													: "All tools are ready to use.",
@@ -1516,7 +1516,7 @@ class LocalFigmaConsoleMCP {
 					if (!this.wsServer?.isClientConnected()) {
 						throw new Error(
 							"Cannot connect to Figma Desktop.\n\n" +
-							"Open the Desktop Bridge plugin in Figma (Plugins → Development → Figma Desktop Bridge)."
+							"Open the " + PLUGIN_NAME + " plugin in Figma (" + PLUGIN_MENU_PATH + ")."
 						);
 					}
 
@@ -1557,9 +1557,9 @@ class LocalFigmaConsoleMCP {
 
 					if (!fileInfo.success) {
 						const probeErr = new Error(
-							"Desktop Bridge socket is open but the plugin is not responding to commands " +
+							"The " + PLUGIN_NAME + " plugin's socket is open but it is not responding to commands " +
 							"(automatic plugin reload was attempted and did not help). " +
-							"Close and reopen the Figma Console MCP plugin in Figma Desktop (Plugins → Development → Figma Console MCP)."
+							"Close and reopen the " + PLUGIN_NAME + " plugin in Figma Desktop (" + PLUGIN_MENU_PATH + ")."
 						);
 						(probeErr as any).connectionError = this.buildConnectionError(probeErr);
 						throw probeErr;
@@ -1597,7 +1597,7 @@ class LocalFigmaConsoleMCP {
 										error:
 											error instanceof Error ? error.message : String(error),
 										message: "Failed to reconnect to Figma Desktop",
-										hint: "Open the Desktop Bridge plugin in Figma",
+										hint: "Open the " + PLUGIN_NAME + " plugin in Figma",
 										connectionError: this.buildConnectionError(error),
 									},
 								),
@@ -1617,7 +1617,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_get_selection",
 			{
-				description: "Get the currently selected nodes in Figma. Returns node IDs, names, types, and dimensions. WebSocket-only — requires Desktop Bridge plugin. Use this to understand what the user is pointing at instead of asking them to describe it.",
+				description: "Get the currently selected nodes in Figma. Returns node IDs, names, types, and dimensions. WebSocket-only — requires the " + PLUGIN_NAME + " plugin. Use this to understand what the user is pointing at instead of asking them to describe it.",
 				inputSchema: z.object({
 					verbose: z
 						.boolean()
@@ -1635,7 +1635,7 @@ class LocalFigmaConsoleMCP {
 							content: [{
 								type: "text",
 								text: JSON.stringify({
-									error: "WebSocket not connected. Open the Desktop Bridge plugin in Figma.",
+									error: "WebSocket not connected. Open the " + PLUGIN_NAME + " plugin in Figma.",
 									selection: null,
 								}),
 							}],
@@ -1724,7 +1724,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_get_design_changes",
 			{
-				description: "Get recent document changes detected in Figma. Returns buffered change events including which nodes changed, whether styles were modified, and change counts. WebSocket-only — events are captured via Desktop Bridge plugin. Use this to understand what changed since you last checked.",
+				description: "Get recent document changes detected in Figma. Returns buffered change events including which nodes changed, whether styles were modified, and change counts. WebSocket-only — events are captured via the " + PLUGIN_NAME + " plugin. Use this to understand what changed since you last checked.",
 				inputSchema: z.object({
 					since: z
 						.number()
@@ -1748,7 +1748,7 @@ class LocalFigmaConsoleMCP {
 							content: [{
 								type: "text",
 								text: JSON.stringify({
-									error: "WebSocket not connected. Open the Desktop Bridge plugin in Figma.",
+									error: "WebSocket not connected. Open the " + PLUGIN_NAME + " plugin in Figma.",
 									changes: [],
 								}),
 							}],
@@ -1810,7 +1810,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_list_open_files",
 			{
-				description: "List all Figma files currently connected via the Desktop Bridge plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the Desktop Bridge plugin maintains its own connection.",
+				description: "List all Figma files currently connected via the " + PLUGIN_NAME + " plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the " + PLUGIN_NAME + " plugin maintains its own connection.",
 				inputSchema: z.object({}),
 			},
 			async () => {
@@ -1820,7 +1820,7 @@ class LocalFigmaConsoleMCP {
 							content: [{
 								type: "text",
 								text: JSON.stringify({
-									error: "No files connected. Open the Desktop Bridge plugin in Figma to connect files.",
+									error: "No files connected. Open the " + PLUGIN_NAME + " plugin in Figma to connect files.",
 									files: [],
 								}),
 							}],
@@ -1906,10 +1906,10 @@ class LocalFigmaConsoleMCP {
 				warning:
 					[
 						componentsError
-							? `Components fetch failed (${componentsError}) — results may be incomplete and were NOT cached; retry after checking the Desktop Bridge plugin.`
+							? `Components fetch failed (${componentsError}) — results may be incomplete and were NOT cached; retry after checking the ${PLUGIN_NAME} plugin.`
 							: null,
 						variablesError
-							? `Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached; retry after checking the Desktop Bridge plugin.`
+							? `Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached; retry after checking the ${PLUGIN_NAME} plugin.`
 							: null,
 					]
 						.filter(Boolean)
@@ -1993,10 +1993,10 @@ class LocalFigmaConsoleMCP {
 											componentsError || variablesError
 												? [
 													componentsError
-														? `Components fetch failed (${componentsError}) — component data is incomplete and was NOT cached. Check the Desktop Bridge plugin and retry.`
+														? `Components fetch failed (${componentsError}) — component data is incomplete and was NOT cached. Check the ${PLUGIN_NAME} plugin and retry.`
 														: null,
 													variablesError
-														? `Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached. Check the Desktop Bridge plugin and retry.`
+														? `Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached. Check the ${PLUGIN_NAME} plugin and retry.`
 														: null,
 												].filter(Boolean)
 												: undefined,
@@ -2016,7 +2016,7 @@ class LocalFigmaConsoleMCP {
 									{
 										error:
 											error instanceof Error ? error.message : String(error),
-										hint: "Make sure the Desktop Bridge plugin is running in Figma",
+										hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
 									},
 								),
 							},
@@ -3002,7 +3002,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				const url = fileUrl || this.getCurrentFileUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the Desktop Bridge plugin is connected.",
+						"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the " + PLUGIN_NAME + " plugin is connected.",
 					);
 				}
 
@@ -3097,7 +3097,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 				if (localError) {
 					throw new Error(
-						`Could not fetch variables. Desktop Bridge unavailable and REST API returned: ${localError}`,
+						`Could not fetch variables. the ${PLUGIN_NAME} plugin unavailable and REST API returned: ${localError}`,
 					);
 				}
 
@@ -3121,7 +3121,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					const url = fileUrl || this.getCurrentFileUrl();
 					if (!url) {
 						throw new Error(
-							"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the Desktop Bridge plugin is connected.",
+							"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the " + PLUGIN_NAME + " plugin is connected.",
 						);
 					}
 
@@ -3226,16 +3226,16 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					if (!variablesAvailable) {
 						if (desktopBridgeFailed && restApiFailed) {
 							variableError =
-								"Desktop Bridge plugin not connected and REST API requires Enterprise plan. Please open the Desktop Bridge plugin in Figma to enable variable/token analysis.";
+								"The " + PLUGIN_NAME + " plugin not connected and REST API requires Enterprise plan. Please open the " + PLUGIN_NAME + " plugin in Figma to enable variable/token analysis.";
 						} else if (desktopBridgeFailed) {
 							variableError =
-								"Desktop Bridge plugin not connected. Please open the Desktop Bridge plugin in Figma to enable variable/token analysis.";
+								"The " + PLUGIN_NAME + " plugin not connected. Please open the " + PLUGIN_NAME + " plugin in Figma to enable variable/token analysis.";
 						} else if (restApiFailed) {
 							variableError =
-								"REST API requires Figma Enterprise plan. Connect the Desktop Bridge plugin in Figma for variable/token access.";
+								"REST API requires Figma Enterprise plan. Connect the " + PLUGIN_NAME + " plugin in Figma for variable/token access.";
 						} else if (!desktopBridgeAttempted && !restApiAttempted) {
 							variableError =
-								"No variable fetch methods available. Connect the Desktop Bridge plugin in Figma.";
+								"No variable fetch methods available. Connect the " + PLUGIN_NAME + " plugin in Figma.";
 						}
 					}
 

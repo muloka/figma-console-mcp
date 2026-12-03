@@ -39,13 +39,13 @@
   },
   {
     "name": "figma_take_screenshot",
-    "description": "Export an image of the current Figma page or specific node. Uses the Desktop Bridge plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.",
+    "description": "Export an image of the current Figma page or specific node. Uses the Toko Relay plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "nodeId": {
-          "description": "Optional node ID to screenshot (e.g., '123:456'). If omitted, uses the node-id from the Desktop Bridge plugin's reported file URL when present. To screenshot what the user is currently looking at on the canvas, prefer figma_capture_screenshot (uses the plugin's exportAsync and reflects the current state).",
+          "description": "Optional node ID to screenshot (e.g., '123:456'). If omitted, uses the node-id from the Toko Relay plugin's reported file URL when present. To screenshot what the user is currently looking at on the canvas, prefer figma_capture_screenshot (uses the plugin's exportAsync and reflects the current state).",
           "type": "string"
         },
         "scale": {
@@ -147,7 +147,7 @@
   },
   {
     "name": "figma_navigate",
-    "description": "Switch the active Figma file target among files that already have the Desktop Bridge plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns an error with guidance for the user to open the Desktop Bridge plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. If the pinned file disconnects, the pin is held (untargeted commands are refused rather than routed elsewhere) until it reconnects, you switch files, or you unlock with lock: false.",
+    "description": "Switch the active Figma file target among files that already have the Toko Relay plugin running. Local mode is WebSocket-only — this tool does NOT launch a browser or open files. If the requested URL is already the active file, it confirms the connection. If another connected plugin matches the URL, it switches the active target so subsequent tool calls hit that file. If no connected plugin matches, returns an error with guidance for the user to open the Toko Relay plugin in the target file. Use figma_list_open_files to see all connected files.\n\nPass lock: true to PIN this file as the target — new connections, reconnects, and the user's own selection/page changes in other files will no longer move the target. Use this for parallel work (agent edits one file while the user works in another) so commands can't silently route to the wrong file. If the pinned file disconnects, the pin is held (untargeted commands are refused rather than routed elsewhere) until it reconnects, you switch files, or you unlock with lock: false.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -175,7 +175,7 @@
   },
   {
     "name": "figma_get_status",
-    "description": "Check connection status to Figma Desktop. Reports transport status and connection health via the Desktop Bridge plugin (WebSocket transport). Use probe:true for an active roundtrip verification that the plugin is actually responding.",
+    "description": "Check connection status to Figma Desktop. Reports transport status and connection health via the Toko Relay plugin (WebSocket transport). Use probe:true for an active roundtrip verification that the plugin is actually responding.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -210,7 +210,7 @@
   },
   {
     "name": "figma_get_selection",
-    "description": "Get the currently selected nodes in Figma. Returns node IDs, names, types, and dimensions. WebSocket-only — requires Desktop Bridge plugin. Use this to understand what the user is pointing at instead of asking them to describe it.",
+    "description": "Get the currently selected nodes in Figma. Returns node IDs, names, types, and dimensions. WebSocket-only — requires the Toko Relay plugin. Use this to understand what the user is pointing at instead of asking them to describe it.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -231,7 +231,7 @@
   },
   {
     "name": "figma_get_design_changes",
-    "description": "Get recent document changes detected in Figma. Returns buffered change events including which nodes changed, whether styles were modified, and change counts. WebSocket-only — events are captured via Desktop Bridge plugin. Use this to understand what changed since you last checked.",
+    "description": "Get recent document changes detected in Figma. Returns buffered change events including which nodes changed, whether styles were modified, and change counts. WebSocket-only — events are captured via the Toko Relay plugin. Use this to understand what changed since you last checked.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -260,7 +260,7 @@
   },
   {
     "name": "figma_list_open_files",
-    "description": "List all Figma files currently connected via the Desktop Bridge plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the Desktop Bridge plugin maintains its own connection.",
+    "description": "List all Figma files currently connected via the Toko Relay plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the Toko Relay plugin maintains its own connection.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -441,7 +441,7 @@
   },
   {
     "name": "figma_execute",
-    "description": "Execute arbitrary JavaScript in Figma's plugin context with full access to the figma API. Use for complex operations not covered by other tools. Requires Desktop Bridge plugin. CAUTION: Can modify your document.\n\n**COMPONENT INSTANCES:** For instances (node.type === 'INSTANCE'), use figma_set_instance_properties — direct text editing FAILS SILENTLY. Check instance.componentProperties for available props (may have #nodeId suffixes).\n\n**RESULT ANALYSIS:** Check resultAnalysis.warning for silent failures (empty arrays, null returns).\n\n**VALIDATION:** After creating/modifying visuals: screenshot with figma_capture_screenshot, check alignment/spacing/proportions, iterate up to 3x.\n\n**PLACEMENT:** Always create components inside a Section or Frame, never on blank canvas. Use parent.insertChild(0, bg) for z-ordering backgrounds behind content.\n\n**HOUSEKEEPING (MANDATORY):**\nBefore creating: screenshot the target page to see existing content and find clear space.\nWhen creating: place inside a named Section, positioned BELOW or AWAY from existing content. Never overlap.\nAfter creating: screenshot to verify clean placement and no overlaps.\nOn failure/retry: DELETE any partial artifacts (empty frames, orphaned layers, blank pages) before retrying. Use node.remove() to clean up.\nPages: NEVER create a new page if one with that name already exists — use the existing one. If you created a blank page during a failed attempt, delete it.\nLayers: If your code creates helper frames, placeholder nodes, or intermediate layers that aren't part of the final result, remove them.",
+    "description": "Execute arbitrary JavaScript in Figma's plugin context with full access to the figma API. Use for complex operations not covered by other tools. Requires the Toko Relay plugin. CAUTION: Can modify your document.\n\n**COMPONENT INSTANCES:** For instances (node.type === 'INSTANCE'), use figma_set_instance_properties — direct text editing FAILS SILENTLY. Check instance.componentProperties for available props (may have #nodeId suffixes).\n\n**RESULT ANALYSIS:** Check resultAnalysis.warning for silent failures (empty arrays, null returns).\n\n**VALIDATION:** After creating/modifying visuals: screenshot with figma_capture_screenshot, check alignment/spacing/proportions, iterate up to 3x.\n\n**PLACEMENT:** Always create components inside a Section or Frame, never on blank canvas. Use parent.insertChild(0, bg) for z-ordering backgrounds behind content.\n\n**HOUSEKEEPING (MANDATORY):**\nBefore creating: screenshot the target page to see existing content and find clear space.\nWhen creating: place inside a named Section, positioned BELOW or AWAY from existing content. Never overlap.\nAfter creating: screenshot to verify clean placement and no overlaps.\nOn failure/retry: DELETE any partial artifacts (empty frames, orphaned layers, blank pages) before retrying. Use node.remove() to clean up.\nPages: NEVER create a new page if one with that name already exists — use the existing one. If you created a blank page during a failed attempt, delete it.\nLayers: If your code creates helper frames, placeholder nodes, or intermediate layers that aren't part of the final result, remove them.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -456,7 +456,7 @@
           "type": "number"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -473,7 +473,7 @@
   },
   {
     "name": "figma_update_variable",
-    "description": "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires Desktop Bridge plugin.",
+    "description": "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -523,7 +523,7 @@
           "type": "string"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -540,7 +540,7 @@
   },
   {
     "name": "figma_create_variable",
-    "description": "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires Desktop Bridge plugin.",
+    "description": "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -603,7 +603,7 @@
           }
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -622,7 +622,7 @@
   },
   {
     "name": "figma_create_variable_collection",
-    "description": "Create an empty variable collection. To create a collection WITH variables and modes in one step, use figma_setup_design_tokens instead. Requires Desktop Bridge plugin.",
+    "description": "Create an empty variable collection. To create a collection WITH variables and modes in one step, use figma_setup_design_tokens instead. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -643,7 +643,7 @@
           }
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -660,7 +660,7 @@
   },
   {
     "name": "figma_delete_variable",
-    "description": "Delete a Figma variable. WARNING: This is a destructive operation that cannot be undone (except with Figma's undo). Use figma_get_variables first to get variable IDs. Requires the Desktop Bridge plugin to be running.",
+    "description": "Delete a Figma variable. WARNING: This is a destructive operation that cannot be undone (except with Figma's undo). Use figma_get_variables first to get variable IDs. Requires the Toko Relay plugin to be running.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -670,7 +670,7 @@
           "description": "The variable ID to delete (e.g., 'VariableID:123:456'). Get this from figma_get_variables."
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -687,7 +687,7 @@
   },
   {
     "name": "figma_delete_variable_collection",
-    "description": "Delete a Figma variable collection and ALL its variables. WARNING: This is a destructive operation that deletes all variables in the collection and cannot be undone (except with Figma's undo). Requires the Desktop Bridge plugin to be running.",
+    "description": "Delete a Figma variable collection and ALL its variables. WARNING: This is a destructive operation that deletes all variables in the collection and cannot be undone (except with Figma's undo). Requires the Toko Relay plugin to be running.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -697,7 +697,7 @@
           "description": "The collection ID to delete (e.g., 'VariableCollectionId:123:456'). Get this from figma_get_variables."
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -714,7 +714,7 @@
   },
   {
     "name": "figma_rename_variable",
-    "description": "Rename an existing Figma variable. This updates the variable's name while preserving all its values and settings. Requires the Desktop Bridge plugin to be running.",
+    "description": "Rename an existing Figma variable. This updates the variable's name while preserving all its values and settings. Requires the Toko Relay plugin to be running.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -728,7 +728,7 @@
           "description": "The new name for the variable. Can include slashes for grouping (e.g., 'colors/primary/background')."
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -746,7 +746,7 @@
   },
   {
     "name": "figma_add_mode",
-    "description": "Add a new mode to an existing Figma variable collection. Modes allow variables to have different values for different contexts (e.g., Light/Dark themes, device sizes). Requires the Desktop Bridge plugin to be running.",
+    "description": "Add a new mode to an existing Figma variable collection. Modes allow variables to have different values for different contexts (e.g., Light/Dark themes, device sizes). Requires the Toko Relay plugin to be running.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -760,7 +760,7 @@
           "description": "The name for the new mode (e.g., 'Dark', 'Mobile', 'High Contrast')."
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -778,7 +778,7 @@
   },
   {
     "name": "figma_rename_mode",
-    "description": "Rename an existing mode in a Figma variable collection. Requires the Desktop Bridge plugin to be running.",
+    "description": "Rename an existing mode in a Figma variable collection. Requires the Toko Relay plugin to be running.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -796,7 +796,7 @@
           "description": "The new name for the mode (e.g., 'Dark Theme', 'Tablet')."
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -815,7 +815,7 @@
   },
   {
     "name": "figma_batch_create_variables",
-    "description": "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
+    "description": "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -893,7 +893,7 @@
           "description": "Array of variables to create (1-100)"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -911,7 +911,7 @@
   },
   {
     "name": "figma_batch_update_variables",
-    "description": "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
+    "description": "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -973,7 +973,7 @@
           "description": "Array of updates to apply (1-100)"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -990,7 +990,7 @@
   },
   {
     "name": "figma_setup_design_tokens",
-    "description": "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires Desktop Bridge plugin.",
+    "description": "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1078,7 +1078,7 @@
           "description": "Token definitions (1-100)"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1149,7 +1149,7 @@
           "type": "string"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       }
@@ -1181,7 +1181,7 @@
           "type": "string"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1259,7 +1259,7 @@
           }
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1335,7 +1335,7 @@
           "description": "Object with the values to update"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1368,7 +1368,7 @@
           "description": "The full property name with suffix (e.g., 'Show Icon#123:456')"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1409,7 +1409,7 @@
           "type": "boolean"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1446,7 +1446,7 @@
           "description": "New Y position"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1504,7 +1504,7 @@
           "description": "Array of fill objects"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1522,7 +1522,7 @@
   },
   {
     "name": "figma_set_image_fill",
-    "description": "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded image string (JPEG/PNG). The image is decoded in the browser bridge and passed as raw bytes to the Figma plugin. Requires Desktop Bridge plugin.",
+    "description": "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded image string (JPEG/PNG). The image is decoded in the browser bridge and passed as raw bytes to the Figma plugin. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1549,7 +1549,7 @@
           ]
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1610,7 +1610,7 @@
           "type": "number"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1638,7 +1638,7 @@
           "description": "The node ID to clone"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1665,7 +1665,7 @@
           "description": "The node ID to delete"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1696,7 +1696,7 @@
           "description": "The new name for the node"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1740,7 +1740,7 @@
           "type": "string"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1832,7 +1832,7 @@
           }
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       },
@@ -1884,7 +1884,7 @@
           }
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       }
@@ -1898,7 +1898,7 @@
   },
   {
     "name": "figma_create_component_set",
-    "description": "Create a component set with variants in one call — replaces hand-written figma.combineAsVariants scripts.\n\nTwo modes:\n1. **Generate from a base component**: pass baseComponentId + properties (variant axes). The base is cloned for every combination of the axes ({ State: ['default','hover','disabled'], Size: ['sm','lg'] } → 6 variants), each named 'Prop=Value' comma-joined (e.g. 'State=hover, Size=sm'), then combined into a set. The base component itself becomes the FIRST variant (same node ID), so existing instances of the base survive as instances of that variant.\n2. **Combine existing components**: pass componentIds, optionally with variantProperties (aligned 1:1) to rename each component to Prop=Value form before combining.\n\nFigma derives the variant property definitions from the names; they live on the SET (componentPropertyDefinitions), not on individual variants. The result includes each variant's key — instantiate with a VARIANT's key/nodeId via figma_instantiate_component, not the set's key.\n\nSet autoArrange:true to lay the new set out as a labeled grid inside a white container (same layout as figma_arrange_component_set). Requires Desktop Bridge plugin.\n\nSIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count (~1.2s/variant, 30s floor / 2min cap), but above ~40 variants the single-pass clone+combine gets slow and heavy base components may still push the limit — prefer splitting large matrices into multiple sets (e.g. one set per Size).",
+    "description": "Create a component set with variants in one call — replaces hand-written figma.combineAsVariants scripts.\n\nTwo modes:\n1. **Generate from a base component**: pass baseComponentId + properties (variant axes). The base is cloned for every combination of the axes ({ State: ['default','hover','disabled'], Size: ['sm','lg'] } → 6 variants), each named 'Prop=Value' comma-joined (e.g. 'State=hover, Size=sm'), then combined into a set. The base component itself becomes the FIRST variant (same node ID), so existing instances of the base survive as instances of that variant.\n2. **Combine existing components**: pass componentIds, optionally with variantProperties (aligned 1:1) to rename each component to Prop=Value form before combining.\n\nFigma derives the variant property definitions from the names; they live on the SET (componentPropertyDefinitions), not on individual variants. The result includes each variant's key — instantiate with a VARIANT's key/nodeId via figma_instantiate_component, not the set's key.\n\nSet autoArrange:true to lay the new set out as a labeled grid inside a white container (same layout as figma_arrange_component_set). Requires the Toko Relay plugin.\n\nSIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count (~1.2s/variant, 30s floor / 2min cap), but above ~40 variants the single-pass clone+combine gets slow and heavy base components may still push the limit — prefer splitting large matrices into multiple sets (e.g. one set per Size).",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1982,7 +1982,7 @@
           }
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       }
@@ -1996,7 +1996,7 @@
   },
   {
     "name": "figma_lint_design",
-    "description": "Run comprehensive accessibility (WCAG 2.2) and design quality checks on the current page or a specific node tree. WCAG conformance checks (10 rules): color contrast (AA), non-text contrast (1.4.11), color-only differentiation (1.4.1), focus indicators (2.4.7), touch targets (2.5.8), image alt text (1.1.1), heading hierarchy (1.3.1), reflow/responsive (1.4.10), reading order (1.3.2), and disabled context (4.1.2). Best-practice readability hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing. Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern, see figma_scan_code_accessibility), not specific design values — so these are non-normative hints scoped to multi-line text only. Design system checks: hardcoded colors, missing text styles, default names, detached components. Layout checks: missing auto-layout, empty containers. Default audit runs WCAG + design-system + layout (best-practice hints excluded). Returns categorized findings with severity levels (critical/warning/info) and WCAG conformance level (a/aa/aaa/best-practice) so teams can filter by target level. Use natural language like 'check my design for accessibility issues' or 'lint this page'. Requires Desktop Bridge plugin.",
+    "description": "Run comprehensive accessibility (WCAG 2.2) and design quality checks on the current page or a specific node tree. WCAG conformance checks (10 rules): color contrast (AA), non-text contrast (1.4.11), color-only differentiation (1.4.1), focus indicators (2.4.7), touch targets (2.5.8), image alt text (1.1.1), heading hierarchy (1.3.1), reflow/responsive (1.4.10), reading order (1.3.2), and disabled context (4.1.2). Best-practice readability hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing. Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern, see figma_scan_code_accessibility), not specific design values — so these are non-normative hints scoped to multi-line text only. Design system checks: hardcoded colors, missing text styles, default names, detached components. Layout checks: missing auto-layout, empty containers. Default audit runs WCAG + design-system + layout (best-practice hints excluded). Returns categorized findings with severity levels (critical/warning/info) and WCAG conformance level (a/aa/aaa/best-practice) so teams can filter by target level. Use natural language like 'check my design for accessibility issues' or 'lint this page'. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2021,7 +2021,7 @@
           "type": "number"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       }
@@ -2035,7 +2035,7 @@
   },
   {
     "name": "figma_audit_component_accessibility",
-    "description": "Deep accessibility audit for a specific component or component set. Produces a scorecard covering: state coverage (default/hover/focus/disabled/error/active/loading), focus indicator quality and contrast, non-color differentiation (WCAG 1.4.1), target size consistency (WCAG 2.5.8), annotation completeness, and color-blind simulation (protanopia/deuteranopia/tritanopia). Returns per-category scores (0-100) and prioritized recommendations. Use after designing a component to validate accessibility before handoff. Requires Desktop Bridge plugin.",
+    "description": "Deep accessibility audit for a specific component or component set. Produces a scorecard covering: state coverage (default/hover/focus/disabled/error/active/loading), focus indicator quality and contrast, non-color differentiation (WCAG 1.4.1), target size consistency (WCAG 2.5.8), annotation completeness, and color-blind simulation (protanopia/deuteranopia/tritanopia). Returns per-category scores (0-100) and prioritized recommendations. Use after designing a component to validate accessibility before handoff. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2049,7 +2049,7 @@
           "type": "number"
         },
         "fileKey": {
-          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
           "type": "string"
         }
       }
@@ -2301,7 +2301,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "fileUrl": {
-          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected.",
+          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the Toko Relay plugin. Only required if not connected.",
           "type": "string",
           "format": "uri"
         },
@@ -2344,13 +2344,13 @@
   },
   {
     "name": "figma_get_variables",
-    "description": "Extract design tokens and variables from a Figma file with code export support (CSS, Tailwind, TypeScript, Sass). Use when user asks for: design system tokens, variables, color/spacing values, theme data, or code exports. Handles multi-mode variables (Light/Dark themes). NOT for component metadata (use figma_get_component). Returns a compact summary by default — pass format='full' for the complete dataset or format='filtered' with collection/namePattern/mode filters for specific variables. Supports verbosity control to prevent token exhaustion. Resolution order: Desktop Bridge plugin (works on any plan) → Variables REST API (Enterprise only) → Styles API as a partial fallback. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
+    "description": "Extract design tokens and variables from a Figma file with code export support (CSS, Tailwind, TypeScript, Sass). Use when user asks for: design system tokens, variables, color/spacing values, theme data, or code exports. Handles multi-mode variables (Light/Dark themes). NOT for component metadata (use figma_get_component). Returns a compact summary by default — pass format='full' for the complete dataset or format='filtered' with collection/namePattern/mode filters for specific variables. Supports verbosity control to prevent token exhaustion. Resolution order: the Toko Relay plugin (works on any plan) → Variables REST API (Enterprise only) → Styles API as a partial fallback. TIP: For full design system extraction (tokens + components + styles combined), prefer figma_get_design_system_kit instead — it returns everything in one optimized call.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "fileUrl": {
-          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected.",
+          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the Toko Relay plugin. Only required if not connected.",
           "type": "string",
           "format": "uri"
         },
@@ -2433,12 +2433,12 @@
         },
         "useConsoleFallback": {
           "default": true,
-          "description": "DEPRECATED — has no effect. The console-snippet workflow was removed in the Phase 3 CDP cleanup; the Desktop Bridge plugin now handles all non-REST variable extraction automatically. Kept for parameter compatibility only — safe to ignore.",
+          "description": "DEPRECATED — has no effect. The console-snippet workflow was removed in the Phase 3 CDP cleanup; the Toko Relay plugin now handles all non-REST variable extraction automatically. Kept for parameter compatibility only — safe to ignore.",
           "type": "boolean"
         },
         "parseFromConsole": {
           "default": false,
-          "description": "DEPRECATED — setting this to true now raises an explicit error. The Puppeteer-based console parser no longer exists. Open the Figma Console MCP Desktop Bridge plugin in Figma Desktop and call figma_get_variables() without parseFromConsole; the plugin returns full variable data through the WebSocket bridge.",
+          "description": "DEPRECATED — setting this to true now raises an explicit error. The Puppeteer-based console parser no longer exists. Open the Toko Relay plugin in Figma Desktop and call figma_get_variables() without parseFromConsole; the plugin returns full variable data through the WebSocket bridge.",
           "type": "boolean"
         },
         "page": {
@@ -2469,13 +2469,13 @@
   },
   {
     "name": "figma_get_component",
-    "description": "Get a SINGLE component's metadata or reconstruction specification. Two export formats: (1) 'metadata' (default) - comprehensive documentation with properties, variants, and design tokens for style guides and references, (2) 'reconstruction' - node tree specification compatible with Figma Component Reconstructor plugin for programmatic component creation. IMPORTANT: For local/unpublished components with metadata format, ensure the Figma Desktop Bridge plugin is running (Right-click in Figma → Plugins → Development → Figma Desktop Bridge) to get complete description data. TIP: To get ALL components with visual specs in one call, prefer figma_get_design_system_kit instead.",
+    "description": "Get a SINGLE component's metadata or reconstruction specification. Two export formats: (1) 'metadata' (default) - comprehensive documentation with properties, variants, and design tokens for style guides and references, (2) 'reconstruction' - node tree specification compatible with Figma Component Reconstructor plugin for programmatic component creation. IMPORTANT: For local/unpublished components with metadata format, ensure the Toko Relay plugin is running (Right-click in Figma → Plugins → Development → Toko Relay (formerly Figma Desktop Bridge)) to get complete description data. TIP: To get ALL components with visual specs in one call, prefer figma_get_design_system_kit instead.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "fileUrl": {
-          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected.",
+          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the Toko Relay plugin. Only required if not connected.",
           "type": "string",
           "format": "uri"
         },
@@ -2516,7 +2516,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "fileUrl": {
-          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected.",
+          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the Toko Relay plugin. Only required if not connected.",
           "type": "string",
           "format": "uri"
         },
@@ -2573,7 +2573,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "fileUrl": {
-          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from WebSocket Desktop Bridge connection. Only required if not connected.",
+          "description": "Figma file URL (e.g., https://figma.com/design/abc123). Auto-detected from the WebSocket connection to the Toko Relay plugin. Only required if not connected.",
           "type": "string",
           "format": "uri"
         },
@@ -2685,7 +2685,7 @@
   },
   {
     "name": "figma_capture_screenshot",
-    "description": "Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Requires Desktop Bridge connection (Figma Desktop with plugin running).",
+    "description": "Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Requires a connection to the Toko Relay plugin (Figma Desktop with the plugin running).",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2722,7 +2722,7 @@
   },
   {
     "name": "figma_set_instance_properties",
-    "description": "Update component properties on a component instance. IMPORTANT: Use this tool instead of trying to edit text nodes directly when working with component instances. Components often expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content. SLOT properties CANNOT be set here — use figma_append_to_slot to populate slot content. Direct text node editing may fail silently if the component uses properties. This tool handles the #nodeId suffix pattern automatically. Requires Desktop Bridge connection.",
+    "description": "Update component properties on a component instance. IMPORTANT: Use this tool instead of trying to edit text nodes directly when working with component instances. Components often expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content. SLOT properties CANNOT be set here — use figma_append_to_slot to populate slot content. Direct text node editing may fail silently if the component uses properties. This tool handles the #nodeId suffix pattern automatically. Requires a connection to the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3662,7 +3662,7 @@
   },
   {
     "name": "figma_diff_versions",
-    "description": "Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the Desktop Bridge plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
+    "description": "Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the Toko Relay plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3856,7 +3856,7 @@
   },
   {
     "name": "figma_get_design_system_kit",
-    "description": "PREFERRED TOOL for design system extraction — replaces separate figma_get_styles, figma_get_variables, and figma_get_component calls. Returns tokens, components, and styles in a single optimized response with adaptive compression for large systems. Includes component visual specs (exact colors, padding, typography, layout), rendered screenshots, token values per mode (light/dark), and resolved style values. Use this instead of calling individual tools to avoid context window overflow. Ideal for AI code generation — use visualSpec for pixel-accurate reproduction. Variant specs are delta-encoded: the base variant carries the full visualSpec, siblings carry visualSpecDelta with only the properties that differ. Tokens/variables are read through the connected Desktop Bridge and work on ANY Figma plan — no Enterprise required. If a tokens fetch ever reports the Variables REST API is plan-limited (403), the bridge is the plan-independent path: ensure it's connected and retry rather than abandoning variables.",
+    "description": "PREFERRED TOOL for design system extraction — replaces separate figma_get_styles, figma_get_variables, and figma_get_component calls. Returns tokens, components, and styles in a single optimized response with adaptive compression for large systems. Includes component visual specs (exact colors, padding, typography, layout), rendered screenshots, token values per mode (light/dark), and resolved style values. Use this instead of calling individual tools to avoid context window overflow. Ideal for AI code generation — use visualSpec for pixel-accurate reproduction. Variant specs are delta-encoded: the base variant carries the full visualSpec, siblings carry visualSpecDelta with only the properties that differ. Tokens/variables are read through the connected Toko Relay plugin and work on ANY Figma plan — no Enterprise required. If a tokens fetch ever reports the Variables REST API is plan-limited (403), the bridge is the plan-independent path: ensure it's connected and retry rather than abandoning variables.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3953,7 +3953,7 @@
   },
   {
     "name": "figma_get_library_variables",
-    "description": "List all variables from team libraries the current file has subscribed.\n\n**USE THIS** when you want to see what design tokens (colors, spacing, typography sizes, booleans, strings) are available from shared libraries — without needing the library file's URL or REST API Enterprise plan.\n\n**HOW IT WORKS**: Calls figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync() + getVariablesInLibraryCollectionAsync() via the Desktop Bridge. Only libraries the user has explicitly enabled in the current file appear (Figma security model).\n\n**WORKFLOW**:\n1. Call this tool to inventory available library variables\n2. Find the variable you want (use libraryName + collectionName + variable name to identify)\n3. Pass its key to figma_import_library_variable to bring it into the current file\n4. Once imported, the variable's id can be used with figma_set_fills / figma_update_variable / any standard variable-binding tool\n\n**Filters**: libraryName/collectionName accept partial case-insensitive matches.\n\n**REQUIRES** the Desktop Bridge plugin to be running in Figma Desktop.",
+    "description": "List all variables from team libraries the current file has subscribed.\n\n**USE THIS** when you want to see what design tokens (colors, spacing, typography sizes, booleans, strings) are available from shared libraries — without needing the library file's URL or REST API Enterprise plan.\n\n**HOW IT WORKS**: Calls figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync() + getVariablesInLibraryCollectionAsync() via the Toko Relay plugin. Only libraries the user has explicitly enabled in the current file appear (Figma security model).\n\n**WORKFLOW**:\n1. Call this tool to inventory available library variables\n2. Find the variable you want (use libraryName + collectionName + variable name to identify)\n3. Pass its key to figma_import_library_variable to bring it into the current file\n4. Once imported, the variable's id can be used with figma_set_fills / figma_update_variable / any standard variable-binding tool\n\n**Filters**: libraryName/collectionName accept partial case-insensitive matches.\n\n**REQUIRES** the Toko Relay plugin to be running in Figma Desktop.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3987,7 +3987,7 @@
   },
   {
     "name": "figma_import_library_variable",
-    "description": "Import a single variable from a subscribed team library into the current file.\n\nAfter import, the variable becomes locally addressable by its returned 'id' and can be passed to any tool that binds variables to nodes (fills, strokes, paddings, etc.). The import is idempotent — calling it twice returns the same local id.\n\n**WORKFLOW**:\n1. Run figma_get_library_variables to find the variable key\n2. Call this tool with that key\n3. Use the returned 'id' with figma_set_fills (boundVariables), figma_update_variable, or other binding tools\n\n**REQUIRES** the Desktop Bridge plugin and that the source library is subscribed by the current file (otherwise importVariableByKeyAsync rejects).",
+    "description": "Import a single variable from a subscribed team library into the current file.\n\nAfter import, the variable becomes locally addressable by its returned 'id' and can be passed to any tool that binds variables to nodes (fills, strokes, paddings, etc.). The import is idempotent — calling it twice returns the same local id.\n\n**WORKFLOW**:\n1. Run figma_get_library_variables to find the variable key\n2. Call this tool with that key\n3. Use the returned 'id' with figma_set_fills (boundVariables), figma_update_variable, or other binding tools\n\n**REQUIRES** the Toko Relay plugin and that the source library is subscribed by the current file (otherwise importVariableByKeyAsync rejects).",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4074,7 +4074,7 @@
   },
   {
     "name": "figma_get_annotations",
-    "description": "Read annotations from a Figma node. Annotations are designer-authored specs attached to nodes — they can include notes (plain text or markdown), pinned design properties (fills, width, fontSize, etc.), and category labels. Use this to discover animation timings, interaction specs, accessibility requirements, and other implementation details that designers annotate directly on the design. Set include_children=true to get annotations from child nodes too (useful for full component documentation). Requires Desktop Bridge plugin.",
+    "description": "Read annotations from a Figma node. Annotations are designer-authored specs attached to nodes — they can include notes (plain text or markdown), pinned design properties (fills, width, fontSize, etc.), and category labels. Use this to discover animation timings, interaction specs, accessibility requirements, and other implementation details that designers annotate directly on the design. Set include_children=true to get annotations from child nodes too (useful for full component documentation). Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4107,7 +4107,7 @@
   },
   {
     "name": "figma_set_annotations",
-    "description": "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Requires Desktop Bridge plugin. This operation is undoable in Figma (Cmd+Z).",
+    "description": "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Requires the Toko Relay plugin. This operation is undoable in Figma (Cmd+Z).",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4212,7 +4212,7 @@
   },
   {
     "name": "figma_get_annotation_categories",
-    "description": "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Requires Desktop Bridge plugin.",
+    "description": "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4227,7 +4227,7 @@
   },
   {
     "name": "figma_get_component_for_development_deep",
-    "description": "Get a deeply nested component tree with full visual properties, resolved design token names, instance references, prototype interactions, and annotations at every level. Uses the Desktop Bridge Plugin API for unlimited depth traversal — essential for complex components like data tables, nested menus, date pickers, and compound form fields where the standard depth-4 REST API tool misses deeper structure. Returns boundVariables resolved to actual token names (not just IDs), mainComponent references for INSTANCE nodes, and reactions for interaction states. Requires Desktop Bridge plugin. For simpler components (depth ≤ 4), use figma_get_component_for_development instead.",
+    "description": "Get a deeply nested component tree with full visual properties, resolved design token names, instance references, prototype interactions, and annotations at every level. Uses the Figma Plugin API through the Toko Relay plugin for unlimited depth traversal — essential for complex components like data tables, nested menus, date pickers, and compound form fields where the standard depth-4 REST API tool misses deeper structure. Returns boundVariables resolved to actual token names (not just IDs), mainComponent references for INSTANCE nodes, and reactions for interaction states. Requires the Toko Relay plugin. For simpler components (depth ≤ 4), use figma_get_component_for_development instead.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4255,7 +4255,7 @@
   },
   {
     "name": "figma_analyze_component_set",
-    "description": "Analyze a Figma COMPONENT_SET to extract variant state machine and cross-variant diffs for code generation. Returns: (1) variant axes (size, state) with all values, (2) CSS pseudo-class mappings for interaction states (hover→:hover, focus→:focus-visible, disabled→:disabled, error→[aria-invalid]), (3) visual diff from default state per variant (only changed properties — fill token, stroke token, stroke weight, text color, opacity, effects, visibility), (4) component property definitions mapped to code props (BOOLEAN→boolean, TEXT→string, INSTANCE_SWAP→slot/ReactNode), and (5) slots — Figma SLOT properties (name, preferredValues = the components a slot accepts, and limitViolations) to implement as named slots / children props (React {children} or named ReactNode; Web Components <slot name>). Use this on the parent COMPONENT_SET node, not individual variants. Requires Desktop Bridge plugin.",
+    "description": "Analyze a Figma COMPONENT_SET to extract variant state machine and cross-variant diffs for code generation. Returns: (1) variant axes (size, state) with all values, (2) CSS pseudo-class mappings for interaction states (hover→:hover, focus→:focus-visible, disabled→:disabled, error→[aria-invalid]), (3) visual diff from default state per variant (only changed properties — fill token, stroke token, stroke weight, text color, opacity, effects, visibility), (4) component property definitions mapped to code props (BOOLEAN→boolean, TEXT→string, INSTANCE_SWAP→slot/ReactNode), and (5) slots — Figma SLOT properties (name, preferredValues = the components a slot accepts, and limitViolations) to implement as named slots / children props (React {children} or named ReactNode; Web Components <slot name>). Use this on the parent COMPONENT_SET node, not individual variants. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5318,7 +5318,7 @@
   },
   {
     "name": "figma_create_slot",
-    "description": "Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires Desktop Bridge.",
+    "description": "Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

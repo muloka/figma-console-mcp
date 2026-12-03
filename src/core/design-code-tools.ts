@@ -4,6 +4,7 @@
  * and generating platform-agnostic component documentation.
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
@@ -2369,7 +2370,7 @@ function generateAnatomySection(node: any): string {
 		lines.push(tree);
 		lines.push("```");
 		lines.push("");
-		lines.push("_Note: Tree depth may be limited by the Figma REST API. Use the Desktop Bridge plugin for full node-level anatomy._");
+		lines.push("_Note: Tree depth may be limited by the Figma REST API. Use the " + PLUGIN_NAME + " plugin for full node-level anatomy._");
 	}
 	lines.push("");
 
@@ -2711,7 +2712,7 @@ export function registerDesignCodeTools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 					);
 				}
 
@@ -2951,7 +2952,7 @@ export function registerDesignCodeTools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 					);
 				}
 

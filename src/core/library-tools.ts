@@ -10,6 +10,7 @@
  * inspection (componentPropertyDefinitions, variants, visual specs).
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
@@ -482,7 +483,7 @@ export function registerLibraryVariableTools(
 
 **USE THIS** when you want to see what design tokens (colors, spacing, typography sizes, booleans, strings) are available from shared libraries — without needing the library file's URL or REST API Enterprise plan.
 
-**HOW IT WORKS**: Calls figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync() + getVariablesInLibraryCollectionAsync() via the Desktop Bridge. Only libraries the user has explicitly enabled in the current file appear (Figma security model).
+**HOW IT WORKS**: Calls figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync() + getVariablesInLibraryCollectionAsync() via the ${PLUGIN_NAME} plugin. Only libraries the user has explicitly enabled in the current file appear (Figma security model).
 
 **WORKFLOW**:
 1. Call this tool to inventory available library variables
@@ -492,7 +493,7 @@ export function registerLibraryVariableTools(
 
 **Filters**: libraryName/collectionName accept partial case-insensitive matches.
 
-**REQUIRES** the Desktop Bridge plugin to be running in Figma Desktop.`,
+**REQUIRES** the ${PLUGIN_NAME} plugin to be running in Figma Desktop.`,
 			inputSchema: z.object({
 				libraryName: z
 					.string()
@@ -572,7 +573,7 @@ export function registerLibraryVariableTools(
 								text: JSON.stringify({
 									_mcp: "figma-console-mcp",
 									error: unwrapped.error,
-									hint: "Plugin sandbox could not access the team library API. Ensure Figma Desktop is recent and the Desktop Bridge is connected.",
+									hint: "Plugin sandbox could not access the team library API. Ensure Figma Desktop is recent and the " + PLUGIN_NAME + " plugin is connected.",
 								}),
 							},
 						],
@@ -657,7 +658,7 @@ export function registerLibraryVariableTools(
 							text: JSON.stringify({
 								_mcp: "figma-console-mcp",
 								error: msg,
-								hint: "Ensure the Desktop Bridge plugin is running in Figma Desktop. Run figma_get_status to verify the connection.",
+								hint: "Ensure the " + PLUGIN_NAME + " plugin is running in Figma Desktop. Run figma_get_status to verify the connection.",
 							}),
 						},
 					],
@@ -683,7 +684,7 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 2. Call this tool with that key
 3. Use the returned 'id' with figma_set_fills (boundVariables), figma_update_variable, or other binding tools
 
-**REQUIRES** the Desktop Bridge plugin and that the source library is subscribed by the current file (otherwise importVariableByKeyAsync rejects).`,
+**REQUIRES** the ${PLUGIN_NAME} plugin and that the source library is subscribed by the current file (otherwise importVariableByKeyAsync rejects).`,
 			inputSchema: z.object({
 				variableKey: z
 					.string()
@@ -778,7 +779,7 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 							text: JSON.stringify({
 								_mcp: "figma-console-mcp",
 								error: msg,
-								hint: "Ensure the Desktop Bridge plugin is running. Run figma_get_status to verify.",
+								hint: "Ensure the " + PLUGIN_NAME + " plugin is running. Run figma_get_status to verify.",
 								variableKey,
 							}),
 						},

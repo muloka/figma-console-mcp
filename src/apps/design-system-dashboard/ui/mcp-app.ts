@@ -1,3 +1,4 @@
+import { PLUGIN_NAME } from "../../../core/plugin-name.js";
 import { App } from "@modelcontextprotocol/ext-apps";
 import { applyHostContext } from "../../shared/ui/host";
 
@@ -215,7 +216,7 @@ function render(): void {
 
 	const dataNoticeHtml =
 		dataAvailability && !dataAvailability.variables
-			? `<div class="data-notice">Variable and token data unavailable. ${esc(dataAvailability.variableError || "Requires Figma Enterprise plan or Desktop Bridge plugin.")} Token-related scores may not reflect actual design system quality.</div>`
+			? `<div class="data-notice">Variable and token data unavailable. ${esc(dataAvailability.variableError || "Requires Figma Enterprise plan or the " + PLUGIN_NAME + " plugin.")} Token-related scores may not reflect actual design system quality.</div>`
 			: "";
 
 	appContainer.innerHTML = `

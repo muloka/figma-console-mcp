@@ -13,6 +13,7 @@
  * Data flow: MCP Server ←WebSocket→ ui.html ←postMessage→ code.js ←figma.*→ Figma
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import { WebSocketServer as WSServer, WebSocket } from 'ws';
 import { EventEmitter } from 'events';
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from 'http';
@@ -933,7 +934,7 @@ export class FigmaWebSocketServer extends EventEmitter {
       const fileKey = targetFileKey || this._activeFileKey;
 
       if (!fileKey) {
-        reject(new Error('No active file connected. Make sure the Desktop Bridge plugin is open in Figma.'));
+        reject(new Error('No active file connected. Make sure the ' + PLUGIN_NAME + ' plugin is open in Figma.'));
         return;
       }
 
@@ -941,7 +942,7 @@ export class FigmaWebSocketServer extends EventEmitter {
       if (!client || client.ws.readyState !== WebSocket.OPEN) {
         reject(new Error(targetFileKey
           ? this.targetNotConnectedMessage(targetFileKey)
-          : 'No WebSocket client connected. Make sure the Desktop Bridge plugin is open in Figma.'));
+          : 'No WebSocket client connected. Make sure the ' + PLUGIN_NAME + ' plugin is open in Figma.'));
         return;
       }
 
@@ -1290,9 +1291,9 @@ export class FigmaWebSocketServer extends EventEmitter {
       .map((f) => `"${f.fileName}" (${f.fileKey})`)
       .join(', ');
     return (
-      `File ${fileKey} is not connected to the Desktop Bridge, so nothing was sent. ` +
+      `File ${fileKey} is not connected to the ${PLUGIN_NAME} plugin, so nothing was sent. ` +
       `Connected files: ${connected || 'none'}. ` +
-      `Open the Desktop Bridge plugin in that file, or pass the fileKey of a connected file.`
+      `Open the ${PLUGIN_NAME} plugin in that file, or pass the fileKey of a connected file.`
     );
   }
 
@@ -1498,7 +1499,7 @@ export function heldPinMessage(pin: { fileKey: string; fileName: string | null }
   const name = pin.fileName ? `"${pin.fileName}" (${pin.fileKey})` : pin.fileKey;
   return (
     `The pinned file ${name} isn't connected, so this wasn't sent to another file. ` +
-    `Open the Desktop Bridge plugin in that file (it is pinned again when it connects), ` +
+    `Open the ${PLUGIN_NAME} plugin in that file (it is pinned again when it connects), ` +
     `or call figma_navigate to choose a connected file (figma_list_open_files lists them).`
   );
 }

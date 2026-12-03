@@ -10,6 +10,7 @@
  * that don't fit in the description field.
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -96,7 +97,7 @@ export function registerAnnotationTools(
 	server.registerTool(
 		"figma_get_annotations",
 		{
-			description: "Read annotations from a Figma node. Annotations are designer-authored specs attached to nodes — they can include notes (plain text or markdown), pinned design properties (fills, width, fontSize, etc.), and category labels. Use this to discover animation timings, interaction specs, accessibility requirements, and other implementation details that designers annotate directly on the design. Set include_children=true to get annotations from child nodes too (useful for full component documentation). Requires Desktop Bridge plugin.",
+			description: "Read annotations from a Figma node. Annotations are designer-authored specs attached to nodes — they can include notes (plain text or markdown), pinned design properties (fills, width, fontSize, etc.), and category labels. Use this to discover animation timings, interaction specs, accessibility requirements, and other implementation details that designers annotate directly on the design. Set include_children=true to get annotations from child nodes too (useful for full component documentation). Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeId: z
 					.string()
@@ -148,7 +149,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "get_annotations_failed",
 								message: `Cannot get annotations. ${message}`,
-								hint: "Annotations require the Desktop Bridge plugin to be running in Figma.",
+								hint: "Annotations require the " + PLUGIN_NAME + " plugin to be running in Figma.",
 							}),
 						},
 					],
@@ -164,7 +165,7 @@ export function registerAnnotationTools(
 	server.registerTool(
 		"figma_set_annotations",
 		{
-			description: "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Requires Desktop Bridge plugin. This operation is undoable in Figma (Cmd+Z).",
+			description: "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Requires the " + PLUGIN_NAME + " plugin. This operation is undoable in Figma (Cmd+Z).",
 			inputSchema: z.object({
 				nodeId: z
 					.string()
@@ -221,7 +222,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "set_annotations_failed",
 								message: `Cannot set annotations. ${message}`,
-								hint: "Annotations require the Desktop Bridge plugin to be running in Figma.",
+								hint: "Annotations require the " + PLUGIN_NAME + " plugin to be running in Figma.",
 							}),
 						},
 					],
@@ -237,7 +238,7 @@ export function registerAnnotationTools(
 	server.registerTool(
 		"figma_get_annotation_categories",
 		{
-			description: "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Requires Desktop Bridge plugin.",
+			description: "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({}),
 		},
 		async () => {
@@ -272,7 +273,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "get_annotation_categories_failed",
 								message: `Cannot get annotation categories. ${message}`,
-								hint: "Annotation categories require the Desktop Bridge plugin to be running in Figma.",
+								hint: "Annotation categories require the " + PLUGIN_NAME + " plugin to be running in Figma.",
 							}),
 						},
 					],

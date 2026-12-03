@@ -5,6 +5,7 @@
  * response shapes, edge cases, and code generation logic.
  */
 
+import { PLUGIN_NAME } from "../src/core/plugin-name";
 import { asRegisterTool } from "./helpers/as-register-tool";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -159,7 +160,7 @@ describe("Write Tools", () => {
 
 			expect(result.isError).toBe(true);
 			const parsed = parseResult(result);
-			expect(parsed.hint).toContain("Desktop Bridge");
+			expect(parsed.hint).toContain(PLUGIN_NAME);
 		});
 	});
 

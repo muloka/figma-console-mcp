@@ -4,6 +4,7 @@
  * REST-only — no Plugin API dependency.
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
@@ -58,7 +59,7 @@ export function registerCommentTools(
 								text: JSON.stringify({
 									error: "no_file_url",
 									message:
-										"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 								}),
 							},
 						],
@@ -176,7 +177,7 @@ export function registerCommentTools(
 								text: JSON.stringify({
 									error: "no_file_url",
 									message:
-										"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 								}),
 							},
 						],
@@ -288,7 +289,7 @@ export function registerCommentTools(
 								text: JSON.stringify({
 									error: "no_file_url",
 									message:
-										"No Figma file URL available. Pass the fileUrl parameter or ensure the Desktop Bridge plugin is open in Figma.",
+										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
 								}),
 							},
 						],

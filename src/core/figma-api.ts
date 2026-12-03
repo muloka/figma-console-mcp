@@ -3,6 +3,7 @@
  * Handles HTTP calls to Figma's REST API for file data, variables, components, and styles
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import { createChildLogger } from './logger.js';
 
 const logger = createChildLogger({ component: 'figma-api' });
@@ -213,7 +214,7 @@ export class FigmaAPI {
 
       if (isAuthError) {
         message +=
-          ' — Your Figma access token is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. If Figma Desktop is open with the Desktop Bridge plugin running, most tools work without any REST token.';
+          ' — Your Figma access token is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. If Figma Desktop is open with the ' + PLUGIN_NAME + ' plugin running, most tools work without any REST token.';
       } else if (response.status === 429) {
         message += ' Rate limited by Figma — wait a moment and retry.';
       }

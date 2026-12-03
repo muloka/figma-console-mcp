@@ -8,6 +8,7 @@
  * Data flow: MCP Server ←WebSocket→ ui.html ←postMessage→ code.js ←figma.*→ Figma
  */
 
+import { PLUGIN_NAME } from "./plugin-name.js";
 import type { IFigmaConnector, VariablesSnapshot } from './figma-connector.js';
 import type { FigmaWebSocketServer } from './websocket-server.js';
 import { createChildLogger } from './logger.js';
@@ -96,7 +97,7 @@ export class WebSocketConnector implements IFigmaConnector {
   async initialize(): Promise<void> {
     if (!this.wsServer.isClientConnected()) {
       throw new Error(
-        'No WebSocket client connected. Make sure the Desktop Bridge plugin is open in Figma.'
+        'No WebSocket client connected. Make sure the ' + PLUGIN_NAME + ' plugin is open in Figma.'
       );
     }
     logger.info('WebSocket connector initialized');
@@ -176,7 +177,7 @@ export class WebSocketConnector implements IFigmaConnector {
     }
     const data = reply?.data;
     if (!data || !Array.isArray(data.variables)) {
-      throw new Error('[figma-console-mcp] Desktop Bridge returned no variables data');
+      throw new Error('[figma-console-mcp] The ' + PLUGIN_NAME + ' plugin returned no variables data');
     }
     return data as VariablesSnapshot;
   }

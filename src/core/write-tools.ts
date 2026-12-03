@@ -1,3 +1,4 @@
+import { PLUGIN_NAME } from "./plugin-name.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -14,7 +15,7 @@ const fileKeyArg = z
 	.optional()
 	.describe(
 		"Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. " +
-			"Fails if that file's Desktop Bridge plugin is not connected; never falls back to the active file. " +
+			"Fails if the " + PLUGIN_NAME + " plugin is not connected in that file; never falls back to the active file. " +
 			"Ignores the active file and the target lock. Leave it out to use the active file.",
 	);
 
@@ -99,7 +100,7 @@ export function registerWriteTools(
 	server.registerTool(
 		"figma_execute",
 		{
-			description: `Execute arbitrary JavaScript in Figma's plugin context with full access to the figma API. Use for complex operations not covered by other tools. Requires Desktop Bridge plugin. CAUTION: Can modify your document.
+			description: `Execute arbitrary JavaScript in Figma's plugin context with full access to the figma API. Use for complex operations not covered by other tools. Requires the ${PLUGIN_NAME} plugin. CAUTION: Can modify your document.
 
 **COMPONENT INSTANCES:** For instances (node.type === 'INSTANCE'), use figma_set_instance_properties — direct text editing FAILS SILENTLY. Check instance.componentProperties for available props (may have #nodeId suffixes).
 
@@ -178,7 +179,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to execute code in Figma plugin context",
-									hint: "Make sure the Desktop Bridge plugin is running in Figma",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
 								},
 							),
 						},
@@ -197,7 +198,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_update_variable",
 		{
-			description: "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires Desktop Bridge plugin.",
+			description: "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				variableId: z
 					.string()
@@ -306,7 +307,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to update variable",
-									hint: "Make sure the Desktop Bridge plugin is running and the variable ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the variable ID is correct",
 								},
 							),
 						},
@@ -321,7 +322,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_create_variable",
 		{
-			description: "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires Desktop Bridge plugin.",
+			description: "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				name: z
 					.string()
@@ -399,7 +400,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to create variable",
-									hint: "Make sure the Desktop Bridge plugin is running and the collection ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the collection ID is correct",
 								},
 							),
 						},
@@ -414,7 +415,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_create_variable_collection",
 		{
-			description: "Create an empty variable collection. To create a collection WITH variables and modes in one step, use figma_setup_design_tokens instead. Requires Desktop Bridge plugin.",
+			description: "Create an empty variable collection. To create a collection WITH variables and modes in one step, use figma_setup_design_tokens instead. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				name: z
 					.string()
@@ -475,7 +476,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to create variable collection",
-									hint: "Make sure the Desktop Bridge plugin is running in Figma",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
 								},
 							),
 						},
@@ -490,7 +491,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_delete_variable",
 		{
-			description: "Delete a Figma variable. WARNING: This is a destructive operation that cannot be undone (except with Figma's undo). Use figma_get_variables first to get variable IDs. Requires the Desktop Bridge plugin to be running.",
+			description: "Delete a Figma variable. WARNING: This is a destructive operation that cannot be undone (except with Figma's undo). Use figma_get_variables first to get variable IDs. Requires the " + PLUGIN_NAME + " plugin to be running.",
 			inputSchema: z.object({
 				variableId: z
 					.string()
@@ -538,7 +539,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to delete variable",
-									hint: "Make sure the Desktop Bridge plugin is running and the variable ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the variable ID is correct",
 								},
 							),
 						},
@@ -553,7 +554,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_delete_variable_collection",
 		{
-			description: "Delete a Figma variable collection and ALL its variables. WARNING: This is a destructive operation that deletes all variables in the collection and cannot be undone (except with Figma's undo). Requires the Desktop Bridge plugin to be running.",
+			description: "Delete a Figma variable collection and ALL its variables. WARNING: This is a destructive operation that deletes all variables in the collection and cannot be undone (except with Figma's undo). Requires the " + PLUGIN_NAME + " plugin to be running.",
 			inputSchema: z.object({
 				collectionId: z
 					.string()
@@ -603,7 +604,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to delete variable collection",
-									hint: "Make sure the Desktop Bridge plugin is running and the collection ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the collection ID is correct",
 								},
 							),
 						},
@@ -618,7 +619,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_rename_variable",
 		{
-			description: "Rename an existing Figma variable. This updates the variable's name while preserving all its values and settings. Requires the Desktop Bridge plugin to be running.",
+			description: "Rename an existing Figma variable. This updates the variable's name while preserving all its values and settings. Requires the " + PLUGIN_NAME + " plugin to be running.",
 			inputSchema: z.object({
 				variableId: z
 					.string()
@@ -670,7 +671,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to rename variable",
-									hint: "Make sure the Desktop Bridge plugin is running and the variable ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the variable ID is correct",
 								},
 							),
 						},
@@ -685,7 +686,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_add_mode",
 		{
-			description: "Add a new mode to an existing Figma variable collection. Modes allow variables to have different values for different contexts (e.g., Light/Dark themes, device sizes). Requires the Desktop Bridge plugin to be running.",
+			description: "Add a new mode to an existing Figma variable collection. Modes allow variables to have different values for different contexts (e.g., Light/Dark themes, device sizes). Requires the " + PLUGIN_NAME + " plugin to be running.",
 			inputSchema: z.object({
 				collectionId: z
 					.string()
@@ -739,7 +740,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to add mode to collection",
-									hint: "Make sure the Desktop Bridge plugin is running, the collection ID is correct, and you haven't exceeded Figma's mode limit",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running, the collection ID is correct, and you haven't exceeded Figma's mode limit",
 								},
 							),
 						},
@@ -754,7 +755,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_rename_mode",
 		{
-			description: "Rename an existing mode in a Figma variable collection. Requires the Desktop Bridge plugin to be running.",
+			description: "Rename an existing mode in a Figma variable collection. Requires the " + PLUGIN_NAME + " plugin to be running.",
 			inputSchema: z.object({
 				collectionId: z
 					.string()
@@ -815,7 +816,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to rename mode",
-									hint: "Make sure the Desktop Bridge plugin is running, the collection ID and mode ID are correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running, the collection ID and mode ID are correct",
 								},
 							),
 						},
@@ -837,7 +838,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_batch_create_variables",
 		{
-			description: "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
+			description: "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				collectionId: z
 					.string()
@@ -936,7 +937,7 @@ return {
 										error: result.error,
 										message:
 											"Batch create failed during execution",
-										hint: "Check that the collection ID is valid and the Desktop Bridge plugin is running",
+										hint: "Check that the collection ID is valid and the " + PLUGIN_NAME + " plugin is running",
 									},
 								),
 							},
@@ -975,7 +976,7 @@ return {
 											? error.message
 											: String(error),
 									message: "Failed to batch create variables",
-									hint: "Make sure the Desktop Bridge plugin is running and the collection ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the collection ID is correct",
 								},
 							),
 						},
@@ -990,7 +991,7 @@ return {
 	server.registerTool(
 		"figma_batch_update_variables",
 		{
-			description: "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires Desktop Bridge plugin.",
+			description: "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				updates: z
 					.array(
@@ -1105,7 +1106,7 @@ return {
 											? error.message
 											: String(error),
 									message: "Failed to batch update variables",
-									hint: "Make sure the Desktop Bridge plugin is running and variable/mode IDs are correct",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and variable/mode IDs are correct",
 								},
 							),
 						},
@@ -1120,7 +1121,7 @@ return {
 	server.registerTool(
 		"figma_setup_design_tokens",
 		{
-			description: "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires Desktop Bridge plugin.",
+			description: "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				collectionName: z
 					.string()
@@ -1355,7 +1356,7 @@ return {
 										error: result.error,
 										message:
 											"Design token setup failed during execution",
-										hint: "Check the token definitions and ensure the Desktop Bridge plugin is running",
+										hint: "Check the token definitions and ensure the " + PLUGIN_NAME + " plugin is running",
 									},
 								),
 							},
@@ -1423,7 +1424,7 @@ return {
 											? error.message
 											: String(error),
 									message: "Failed to setup design tokens",
-									hint: "Make sure the Desktop Bridge plugin is running in Figma",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
 								},
 							),
 						},
@@ -1552,7 +1553,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to instantiate component",
-									hint: "Make sure the component key is correct and the Desktop Bridge plugin is running",
+									hint: "Make sure the component key is correct and the " + PLUGIN_NAME + " plugin is running",
 								},
 							),
 						},
@@ -2101,7 +2102,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		{
 			description: "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded " +
 			"image string (JPEG/PNG). The image is decoded in the browser bridge and passed " +
-			"as raw bytes to the Figma plugin. Requires Desktop Bridge plugin.",
+			"as raw bytes to the Figma plugin. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeIds: z.array(z.string()).describe("Array of node IDs to apply the image fill to"),
 				imageData: z.string().describe("Base64-encoded image data (JPEG/PNG)"),
@@ -3237,7 +3238,7 @@ Arranges variants in a labeled grid (columns = last property like State, rows = 
 								{
 									error:
 										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the Desktop Bridge plugin is running and a component set exists.",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and a component set exists.",
 								},
 							),
 						},
@@ -3261,7 +3262,7 @@ Two modes:
 
 Figma derives the variant property definitions from the names; they live on the SET (componentPropertyDefinitions), not on individual variants. The result includes each variant's key — instantiate with a VARIANT's key/nodeId via figma_instantiate_component, not the set's key.
 
-Set autoArrange:true to lay the new set out as a labeled grid inside a white container (same layout as figma_arrange_component_set). Requires Desktop Bridge plugin.
+Set autoArrange:true to lay the new set out as a labeled grid inside a white container (same layout as figma_arrange_component_set). Requires the ${PLUGIN_NAME} plugin.
 
 SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count (~1.2s/variant, 30s floor / 2min cap), but above ~40 variants the single-pass clone+combine gets slow and heavy base components may still push the limit — prefer splitting large matrices into multiple sets (e.g. one set per Size).`,
 			inputSchema: z.object({
@@ -3463,7 +3464,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 								{
 									error:
 										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the Desktop Bridge plugin is running. baseComponentId/componentIds must reference COMPONENT nodes that are not already inside a component set. Node IDs are session-specific — re-search components if they may be stale.",
+									hint: "Make sure the " + PLUGIN_NAME + " plugin is running. baseComponentId/componentIds must reference COMPONENT nodes that are not already inside a component set. Node IDs are session-specific — re-search components if they may be stale.",
 								},
 							),
 						},
@@ -3489,7 +3490,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			"Default audit runs WCAG + design-system + layout (best-practice hints excluded). " +
 			"Returns categorized findings with severity levels (critical/warning/info) and WCAG conformance level (a/aa/aaa/best-practice) so teams can filter by target level. " +
 			"Use natural language like 'check my design for accessibility issues' or 'lint this page'. " +
-			"Requires Desktop Bridge plugin.",
+			"Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeId: z.string().optional().describe("Node ID to lint (defaults to current page)"),
 				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (10 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
@@ -3528,7 +3529,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "Make sure the Desktop Bridge plugin is running in your Figma file.",
+								hint: "Make sure the " + PLUGIN_NAME + " plugin is running in your Figma file.",
 							}),
 						},
 					],
@@ -3547,7 +3548,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			"non-color differentiation (WCAG 1.4.1), target size consistency (WCAG 2.5.8), annotation completeness, " +
 			"and color-blind simulation (protanopia/deuteranopia/tritanopia). Returns per-category scores (0-100) " +
 			"and prioritized recommendations. Use after designing a component to validate accessibility before handoff. " +
-			"Requires Desktop Bridge plugin.",
+			"Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeId: z.string().optional().describe("Node ID of a COMPONENT_SET, COMPONENT, or INSTANCE to audit. Falls back to current selection if omitted."),
 				targetSize: z.number().optional().describe("Minimum touch target size in px (default: 24 per WCAG 2.5.8). Use 44 for iOS or 48 for Android guidelines."),
@@ -3579,7 +3580,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "Make sure the Desktop Bridge plugin is running. Provide a COMPONENT_SET nodeId or select one in Figma.",
+								hint: "Make sure the " + PLUGIN_NAME + " plugin is running. Provide a COMPONENT_SET nodeId or select one in Figma.",
 							}),
 						},
 					],

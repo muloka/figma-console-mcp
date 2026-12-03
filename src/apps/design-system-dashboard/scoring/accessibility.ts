@@ -6,6 +6,7 @@
  * and semantic color naming patterns.
  */
 
+import { PLUGIN_NAME } from "../../../core/plugin-name.js";
 import type { CategoryScore, DesignSystemRawData, Finding } from "./types.js";
 import { clamp, getSeverity } from "./types.js";
 
@@ -280,7 +281,7 @@ function scoreSemanticColorNaming(data: DesignSystemRawData): Finding {
 			tooltip:
 				"The token set should include semantic color categories (error, warning, success, info, danger) to convey meaning beyond color alone.",
 			details: unavailable
-				? `Variable data unavailable: ${data.dataAvailability?.variableError || "Requires Desktop Bridge or Enterprise plan."}`
+				? `Variable data unavailable: ${data.dataAvailability?.variableError || "Requires the " + PLUGIN_NAME + " plugin or Enterprise plan."}`
 				: "No color variables found.",
 		};
 	}

@@ -100,6 +100,7 @@ function send(
 			},
 			(res) => {
 				let text = "";
+				res.setEncoding("utf8");
 				res.on("data", (d) => (text += d));
 				res.on("end", () => {
 					const messages: any[] = [];
