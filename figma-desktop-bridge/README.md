@@ -38,13 +38,13 @@ The window is small and quiet by design. It shows one status line, a second line
 |---|---|---|
 | **Connected** · *N* AI apps | **Ready**, or how long ago the last action ran and what it was | Pause |
 | **Paused** | AI can't make changes | Resume |
-| **Looking for your AI app** | Start it, or check it's running | Try again |
+| **Looking for your AI app** | Start it, or check it's running | Try again, between searches |
 | **Couldn't connect** | Is your AI app open? | Try again |
 | **Something went wrong** | Close this window and run it again | — |
 
 - **The last action** is named from a leading `// comment` in the AI's script, or from the Figma call it recognises. A script with neither shows as "Ran a script". The line turns red when the action failed.
 - **Pause** disconnects from every AI app and keeps the plugin from reconnecting until you press **Resume**. A command that was already running when you paused still finishes.
-- **Looking for your AI app:** the plugin keeps searching on its own every few seconds. When your AI app starts or restarts, the plugin connects without you doing anything. **Try again** searches straight away.
+- **Looking for your AI app:** the plugin keeps searching on its own every few seconds. When your AI app starts or restarts, the plugin connects without you doing anything. Between searches, **Try again** starts one straight away.
 - **Couldn't connect** only appears after you press Resume or Try again and nothing answers within 10 seconds.
 
 ### Activity
@@ -52,8 +52,8 @@ The window is small and quiet by design. It shows one status line, a second line
 The **Activity** button opens a log of what the AI did:
 
 - **Header:** the plugin's revision and the server's version, such as `Plugin r2 · Server 0.6.6`, and a **Copy** button.
-- **Entries:** the time and a readable label, newest at the bottom. Repeats collapse into one line with `×N`. Failed actions are red.
-- **Copy** copies the session's log as plain text, with `[!]` marking failures. It's handy for bug reports.
+- **Entries:** the time and a readable label, newest at the bottom. Repeats collapse into one line with `×N`, failed actions are red, and the window keeps the latest 50.
+- **Copy** copies every entry from the session as plain text, including repeats and entries no longer shown. Failures are marked `[!]` and warnings `[WARN]`. It's handy for bug reports.
 
 The log covers this session only.
 
@@ -89,7 +89,11 @@ The plugin has to be running in that file. With several files open, `figma_list_
 
 ### Variables look out of date
 
-Variable reads go to Figma, unless the server answers from its cache, which keeps a read for up to 5 minutes. A file's cache is cleared whenever a tool writes to that file, and whenever Figma reports an edit in it. Those reports can arrive up to about a minute late. For a read that's guaranteed fresh, pass `refreshCache: true` to `figma_get_variables`.
+Variable reads go to Figma, unless the server answers from its cache, which keeps a read for up to 5 minutes. A file's cache is cleared:
+- whenever a tool writes to that file;
+- whenever Figma reports a change to its layers or styles. Those reports can arrive up to about a minute late.
+
+Figma doesn't report every change to variables. After editing variables by hand in Figma, or whenever you need a read that's guaranteed fresh, pass `refreshCache: true` to `figma_get_variables`.
 
 ### Component descriptions are empty
 
@@ -102,8 +106,9 @@ Each AI app starts its own server, and so does each Claude Desktop tab or termin
 
 **Stale servers:**
 - An AI app that quits can leave its server running, holding a port. To prevent this, servers force their own exit if a clean shutdown hangs.
-- Servers also clear out stale ones that hold a port without advertising themselves, first with `SIGTERM` and then `SIGKILL`.
-- If the count after **Connected** is higher than the number of AI apps you have open, stale servers are present, and the next server start clears them.
+- Servers also clear out stale ones that hold a port without advertising themselves, first with `SIGTERM` and then `SIGKILL`. They do this when they start and every 5 minutes after.
+- A server that still answers is never cleared, even if you've forgotten about it.
+- If the count after **Connected** is higher than you expect, look for a forgotten terminal or tab with an AI app still running. Servers that have stopped answering are cleared on the next server start, or within 5 minutes.
 
 ## How it works
 
@@ -112,7 +117,7 @@ AI app ⇄ MCP server ⇄ WebSocket, localhost:9223–9232 ⇄ plugin window (ui
 ```
 
 - **Commands:**
-  1. The server sends each command as JSON, `{ id, method, params }`.
+  1. The server sends each command as JSON, `{ id, method, params, timeoutMs }`.
   2. The window passes it to the worker, which runs it against the Figma API.
   3. The result comes back as `{ id, result }` or `{ id, error }`.
 - **Events:** the window also sends the server events: which file and page are open, selection and document changes, and console output.
@@ -133,7 +138,7 @@ figma-desktop-bridge/
 
 ## Security
 
-- The plugin can connect only to `localhost`, on ports 9223 to 9232. This is set in its manifest.
+- The plugin's manifest allows network access to `localhost` only, and the plugin itself connects only to ports 9223 to 9232.
 - The WebSocket connection has no authentication. It relies on staying on `localhost`, so don't forward these ports to other machines.
 - The plugin sends file data to the MCP server on your machine. From there it goes to your AI app, which may send it to its model provider.
 - Commands act only on the file the plugin is running in.
