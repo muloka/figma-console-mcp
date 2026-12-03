@@ -3073,6 +3073,7 @@ try {
 } catch (e) {
 	if (componentSet.parent !== componentSetWrapper) {
 		let k = 0;
+		let n = 0;
 		for (let i = created.length - 1; i >= 0; i--) {
 			const node = created[i];
 			try {
@@ -3080,10 +3081,13 @@ try {
 					node.remove();
 					k++;
 				}
-			} catch (_) {}
+			} catch (removeError) {
+				n++;
+				console.warn("arrange cleanup: could not remove a layer this run created", removeError);
+			}
 		}
 		const msg = (e && e.message) ? e.message : String(e);
-		throw new Error(msg + " (removed the " + k + " layers this run created)");
+		throw new Error(msg + " (removed the " + k + " layers this run created" + (n > 0 ? "; " + n + " could not be removed" : "") + ")");
 	}
 	throw e;
 }
@@ -3103,11 +3107,15 @@ if (oldContainer && !keptReason) {
 // The arrange is done; a failure here must not undo or fail it
 try {
 	page.selection = [containerFrame];
-} catch (_) {}
+} catch (selectError) {
+	console.warn("arrange: could not select the new container", selectError);
+}
 if (onCurrentPage) {
 	try {
 		figma.viewport.scrollAndZoomIntoView([containerFrame]);
-	} catch (_) {}
+	} catch (zoomError) {
+		console.warn("arrange: could not zoom to the new container", zoomError);
+	}
 }
 
 return {

@@ -687,9 +687,35 @@ describe("a failed arrange cleans up", () => {
 		expect(containerOf(a)).toBe(old);
 		expect(old.removed).toBe(false);
 		expect(a.parent).toBe(wrapper);
-		expect(a.removed).toBe(false);
+		expect(isDescendant(a, fake.figma.currentPage)).toBe(true);
 		expect(created.length).toBeGreaterThan(0);
 		expect(created.every((n) => n.removed)).toBe(true);
+	});
+
+	it("a failure after the set has moved removes nothing", async () => {
+		const { fake, page, a } = await firstRun();
+		const created = recordCreated(fake);
+		const createFrame = fake.figma.createFrame;
+		fake.figma.createFrame = () => {
+			const frame = createFrame();
+			const append = frame.appendChild;
+			frame.appendChild = (child: FakeNode) => {
+				append(child);
+				if (frame.name === "Component Set Wrapper" && child.type === "COMPONENT_SET") throw new Error("boom");
+			};
+			return frame;
+		};
+
+		const reason = await arrange(fake, { componentSetId: a.id }).catch((e) => e);
+
+		expect(String(reason)).toContain("boom");
+		expect(String(reason)).not.toContain("layers this run created");
+		expect(isDescendant(a, page)).toBe(true);
+		const wrapper = a.parent!;
+		expect(wrapper.name).toBe("Component Set Wrapper");
+		expect(wrapper.removed).toBe(false);
+		expect(created.some((n) => n.removed)).toBe(false);
+		expect(containerOf(a).removed).toBe(false);
 	});
 
 	it("the tool replies with an error after a cleaned-up failure", async () => {
@@ -715,6 +741,6 @@ describe("a failed arrange cleans up", () => {
 
 		expect(result.success).toBe(true);
 		expect(containerOf(a).id).toBe(result.containerId);
-		expect(a.removed).toBe(false);
+		expect(isDescendant(a, fake.figma.currentPage)).toBe(true);
 	});
 });
