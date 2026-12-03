@@ -26,7 +26,7 @@
  * stay zero-arg in normal use.
  */
 
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { z } from "zod";
 import {
   writeFileSync,
@@ -255,7 +255,7 @@ async function handleExport(
 
   if (!variableData?.variables) {
     throw new Error(
-      "[figma-console-mcp] No variables found in the connected Figma file. Make sure the " + PLUGIN_NAME + " plugin is running and the file has at least one variable collection.",
+      "[figma-console-mcp] No variables found in the connected Figma file. Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and the file has at least one variable collection.",
     );
   }
 

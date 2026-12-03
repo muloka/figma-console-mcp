@@ -17,7 +17,7 @@
  * It returns the same normalized shape as `formatVariables()`.
  */
 
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { formatVariables, withTimeout, type FigmaAPI } from "./figma-api.js";
 import { createChildLogger } from "./logger.js";
 
@@ -122,7 +122,7 @@ export async function resolveFormattedVariables(opts: {
 		throw new Error(
 			`[figma-console-mcp] Could not read variables. The Figma Variables REST API ` +
 				`is unavailable for this file (${msg}) — it requires an Enterprise plan. ` +
-				`Connect the ${PLUGIN_NAME} plugin ` +
+				`Connect the ${PLUGIN_NAME_WITH_OLD} plugin ` +
 				`to read variables on ANY plan, then retry.`,
 		);
 	}

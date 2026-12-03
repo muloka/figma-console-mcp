@@ -3,7 +3,7 @@
  * MCP tool definitions for Figma REST API data extraction
  */
 
-import { PLUGIN_NAME, PLUGIN_MENU_PATH } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, PLUGIN_MENU_PATH } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import * as fs from "fs";
@@ -906,7 +906,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma."
 					);
 				}
 
@@ -1260,7 +1260,7 @@ export function registerFigmaAPITools(
 							text: JSON.stringify(
 								{
 									error: "No Figma file URL available",
-									message: "Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
+									message: "Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma."
 								}
 							),
 						},
@@ -2422,7 +2422,7 @@ export function registerFigmaAPITools(
 						"parseFromConsole is no longer supported.\n\n" +
 						"The console-snippet workflow it relied on required a Puppeteer browser " +
 						"connection to Figma Desktop, which was removed in Phase 3 of the cleanup. " +
-						"To extract variables, open the " + PLUGIN_NAME + " plugin in " +
+						"To extract variables, open the " + PLUGIN_NAME_WITH_OLD + " plugin in " +
 						"Figma Desktop and call figma_get_variables() without parseFromConsole — " +
 						"the plugin returns full variable data through the WebSocket bridge."
 					);
@@ -2440,7 +2440,7 @@ export function registerFigmaAPITools(
 					`✗ ${PLUGIN_NAME} plugin: ${causes.desktopBridge}\n` +
 					`\nTo fix:\n` +
 					`1. If you have FIGMA_ACCESS_TOKEN: Check your token permissions\n` +
-					`2. Install and run the ${PLUGIN_NAME} plugin and re-run this tool`,
+					`2. Install and run the ${PLUGIN_NAME_WITH_OLD} plugin and re-run this tool`,
 					causes,
 				);
 			} catch (error) {
@@ -2461,8 +2461,8 @@ export function registerFigmaAPITools(
 									message: "Failed to retrieve Figma variables",
 									causes: error.causes,
 									hint: error.causes.restApi
-										? "Both reads failed; see causes for each. Open the " + PLUGIN_NAME + " plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed."
-										: "Open the " + PLUGIN_NAME + " plugin in the file (variables work on any plan without a REST token). On an Enterprise plan, setting FIGMA_ACCESS_TOKEN also enables the REST API fallback.",
+										? "Both reads failed; see causes for each. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed."
+										: "Open the " + PLUGIN_NAME_WITH_OLD + " plugin in the file (variables work on any plan without a REST token). On an Enterprise plan, setting FIGMA_ACCESS_TOKEN also enables the REST API fallback.",
 								}),
 							},
 						],
@@ -2484,7 +2484,7 @@ export function registerFigmaAPITools(
 								text: JSON.stringify({
 									error: errorMessage,
 									message: "Failed to retrieve Figma variables — REST token is expired or invalid",
-									hint: "Generate a new personal access token at figma.com → Settings → Security → Personal access tokens and update FIGMA_ACCESS_TOKEN. Or open the " + PLUGIN_NAME + " plugin in Figma Desktop — variables work on any plan without a REST token.",
+									hint: "Generate a new personal access token at figma.com → Settings → Security → Personal access tokens and update FIGMA_ACCESS_TOKEN. Or open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop — variables work on any plan without a REST token.",
 								}),
 							},
 						],
@@ -2558,7 +2558,7 @@ export function registerFigmaAPITools(
 												"The file structure may not contain extractable styles",
 												"There may be a network or authentication issue"
 											],
-											suggestion: "Please ensure the file is accessible and try again, or check if your token has the necessary permissions. With the " + PLUGIN_NAME + " plugin open in Figma Desktop, variables work on any plan without a REST token.",
+											suggestion: "Please ensure the file is accessible and try again, or check if your token has the necessary permissions. With the " + PLUGIN_NAME_WITH_OLD + " plugin open in Figma Desktop, variables work on any plan without a REST token.",
 											technical: styleError instanceof Error ? styleError.message : String(styleError)
 										}
 									),
@@ -2579,8 +2579,8 @@ export function registerFigmaAPITools(
 									error: errorMessage,
 									message: "Failed to retrieve Figma variables",
 									hint: errorMessage.includes("403")
-										? "The Variables REST API requires an Enterprise plan. Open the " + PLUGIN_NAME + " plugin in Figma Desktop instead — variables work on any plan through the bridge."
-										: "Make sure FIGMA_ACCESS_TOKEN is configured and has appropriate permissions, or open the " + PLUGIN_NAME + " plugin in Figma Desktop",
+										? "The Variables REST API requires an Enterprise plan. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop instead — variables work on any plan through the bridge."
+										: "Make sure FIGMA_ACCESS_TOKEN is configured and has appropriate permissions, or open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop",
 								}
 							),
 						},
@@ -2630,7 +2630,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma."
 					);
 				}
 
@@ -2780,7 +2780,7 @@ export function registerFigmaAPITools(
 					throw restAuthError(
 						"Cannot retrieve component data. Both the " + PLUGIN_NAME + " plugin and REST API are unavailable.",
 						`${PLUGIN_NAME} plugin: ${dbStatus}; REST API: ${errorMessage}`,
-						"Alternatively: open the " + PLUGIN_NAME + " plugin in Figma Desktop to enable the plugin-based fallback.",
+						"Alternatively: open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop to enable the plugin-based fallback.",
 					);
 				}
 
@@ -2953,7 +2953,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma."
 					);
 				}
 
@@ -3125,14 +3125,14 @@ export function registerFigmaAPITools(
 					throw restAuthError(
 						"Cannot render component image. REST API authentication required.",
 						errorMessage,
-						"Note: For component screenshots, figma_capture_screenshot may work as an alternative if the " + PLUGIN_NAME + " plugin is connected.",
+						"Note: For component screenshots, figma_capture_screenshot may work as an alternative if the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 					);
 				}
 
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma."
 					);
 				}
 
@@ -3281,7 +3281,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma."
 					);
 				}
 
@@ -3700,7 +3700,7 @@ export function registerFigmaAPITools(
 				const url = fileUrl || getCurrentUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma."
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma."
 					);
 				}
 
@@ -3906,7 +3906,7 @@ export function registerFigmaAPITools(
 
 				if (!result) {
 					throw new Error(
-						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME + " plugin is running in Figma Desktop."
+						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma Desktop."
 					);
 				}
 
@@ -4004,7 +4004,7 @@ export function registerFigmaAPITools(
 
 				if (!result) {
 					throw new Error(
-						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME + " plugin is running in Figma Desktop."
+						"The " + PLUGIN_NAME + " plugin not found. Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma Desktop."
 					);
 				}
 

@@ -5,7 +5,7 @@
  * response formats, file URL resolution, error handling patterns.
  */
 
-import { PLUGIN_NAME } from "../src/core/plugin-name";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "../src/core/plugin-name";
 import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerFigmaAPITools } from "../src/core/figma-tools";
 import { VariablesCache, setCacheIfCurrent, cacheGeneration } from "../src/core/variables-cache";
@@ -593,7 +593,7 @@ describe("figma_get_variables live reads (#14)", () => {
 		expect(parsed.error).toContain("Q4 403 tokens");
 		expect(parsed.causes.desktopBridge).toContain("is not connected");
 		expect(parsed.hint).toBe(
-			`Open the ${PLUGIN_NAME} plugin in the file (variables work on any plan without a REST token). On an Enterprise plan, setting FIGMA_ACCESS_TOKEN also enables the REST API fallback.`,
+			`Open the ${PLUGIN_NAME_WITH_OLD} plugin in the file (variables work on any plan without a REST token). On an Enterprise plan, setting FIGMA_ACCESS_TOKEN also enables the REST API fallback.`,
 		);
 		expect(api.getStyles).not.toHaveBeenCalled();
 	});
@@ -616,7 +616,7 @@ describe("figma_get_variables live reads (#14)", () => {
 		});
 		expect(parsed.error).toContain("REST API: Request failed with status 403");
 		expect(parsed.hint).toBe(
-			`Both reads failed; see causes for each. Open the ${PLUGIN_NAME} plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed.`,
+			`Both reads failed; see causes for each. Open the ${PLUGIN_NAME_WITH_OLD} plugin in the file (variables work on any plan without a REST token). The REST API read needs a FIGMA_ACCESS_TOKEN on an Enterprise plan; causes.restApi says why it failed.`,
 		);
 		expect(api.getStyles).not.toHaveBeenCalled();
 	});

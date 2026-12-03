@@ -587,7 +587,7 @@ class LocalFigmaConsoleMCP {
 										message: "Failed to retrieve console logs.",
 										troubleshooting: [
 											"Open the " + PLUGIN_NAME + " plugin in Figma for WebSocket-based console capture",
-											"Ensure the " + PLUGIN_NAME + " plugin is open and connected in Figma",
+											"Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open and connected in Figma",
 										],
 									},
 								),
@@ -721,7 +721,7 @@ class LocalFigmaConsoleMCP {
 
 					if (!currentUrl) {
 						throw new Error(
-							"No Figma file open. Either provide a nodeId parameter, call figma_navigate, or ensure the " + PLUGIN_NAME + " plugin is connected.",
+							"No Figma file open. Either provide a nodeId parameter, call figma_navigate, or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 						);
 					}
 
@@ -833,8 +833,8 @@ class LocalFigmaConsoleMCP {
 										error: errorMessage,
 										message: "Failed to capture screenshot via Figma API",
 										hint: isAuthError
-											? "Your FIGMA_ACCESS_TOKEN is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. Alternatively, open the " + PLUGIN_NAME + " plugin in Figma Desktop — screenshots work through the bridge without any REST token."
-											: "Make sure you've called figma_navigate to open a file, or provide a valid nodeId parameter. Tip: with the " + PLUGIN_NAME + " plugin open, screenshots don't need a REST token at all.",
+											? "Your FIGMA_ACCESS_TOKEN is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. Alternatively, open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop — screenshots work through the bridge without any REST token."
+											: "Make sure you've called figma_navigate to open a file, or provide a valid nodeId parameter. Tip: with the " + PLUGIN_NAME_WITH_OLD + " plugin open, screenshots don't need a REST token at all.",
 									},
 								),
 							},
@@ -942,7 +942,7 @@ class LocalFigmaConsoleMCP {
 						await new Promise((resolve) => setTimeout(resolve, 3000));
 					} else {
 						throw new Error(
-							"No connection available. Open the " + PLUGIN_NAME + " plugin in Figma.",
+							"No connection available. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma.",
 						);
 					}
 
@@ -983,7 +983,7 @@ class LocalFigmaConsoleMCP {
 										message: "Failed to reload plugin",
 										troubleshooting: [
 											"Open the " + PLUGIN_NAME + " plugin in Figma for WebSocket-based reload",
-											"Ensure the " + PLUGIN_NAME + " plugin is open and connected in Figma",
+											"Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open and connected in Figma",
 										],
 									},
 								),
@@ -1197,9 +1197,9 @@ class LocalFigmaConsoleMCP {
 												})),
 												requestedFileKey,
 												message:
-													"The requested file is not connected via WebSocket. Open the " + PLUGIN_NAME + " plugin in the target file — it will auto-connect. Use figma_list_open_files to see all connected files.",
+													"The requested file is not connected via WebSocket. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in the target file — it will auto-connect. Use figma_list_open_files to see all connected files.",
 												ai_instruction:
-													"The requested file is not in the connected files list. The user needs to open the " + PLUGIN_NAME + " plugin in the target Figma file. Once opened, it will auto-connect and appear in figma_list_open_files. Then use figma_navigate to switch to it.",
+													"The requested file is not in the connected files list. The user needs to open the " + PLUGIN_NAME_WITH_OLD + " plugin in the target Figma file. Once opened, it will auto-connect and appear in figma_list_open_files. Then use figma_navigate to switch to it.",
 											},
 										),
 									},
@@ -1207,7 +1207,7 @@ class LocalFigmaConsoleMCP {
 							};
 						}
 						throw new Error(
-							"No connection available. Open the " + PLUGIN_NAME + " plugin in Figma.",
+							"No connection available. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma.",
 						);
 					}
 
@@ -1215,7 +1215,7 @@ class LocalFigmaConsoleMCP {
 					// Tell the user how to recover — local mode has no Puppeteer
 					// fallback after the Phase 3 CDP cleanup.
 					throw new Error(
-						"The " + PLUGIN_NAME + " plugin is not connected. Open the " + PLUGIN_NAME + " plugin in Figma Desktop and try again.",
+						"The " + PLUGIN_NAME + " plugin is not connected. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop and try again.",
 					);
 				} catch (error) {
 					logger.error({ error }, "Failed to navigate to Figma");
@@ -1230,8 +1230,8 @@ class LocalFigmaConsoleMCP {
 										error: errorMessage,
 										message: "Failed to navigate to Figma URL",
 										troubleshooting: [
-											"In WebSocket mode: navigate manually in Figma and ensure the " + PLUGIN_NAME + " plugin is open",
-											"Ensure the " + PLUGIN_NAME + " plugin is open in the target file",
+											"In WebSocket mode: navigate manually in Figma and ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open",
+											"Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in the target file",
 										],
 									},
 								),
@@ -1349,7 +1349,7 @@ class LocalFigmaConsoleMCP {
 										mode: "local",
 										currentFileName:
 											currentFileName ||
-											"(unable to retrieve - the " + PLUGIN_NAME + " plugin may need to be opened)",
+											"(unable to retrieve - the " + PLUGIN_NAME_WITH_OLD + " plugin may need to be opened)",
 										currentFileKey: currentFileKey || undefined,
 										editorType: this.wsServer?.getEditorType() || "figma",
 										monitoredPageUrl: currentUrl,
@@ -1597,7 +1597,7 @@ class LocalFigmaConsoleMCP {
 										error:
 											error instanceof Error ? error.message : String(error),
 										message: "Failed to reconnect to Figma Desktop",
-										hint: "Open the " + PLUGIN_NAME + " plugin in Figma",
+										hint: "Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma",
 										connectionError: this.buildConnectionError(error),
 									},
 								),
@@ -1635,7 +1635,7 @@ class LocalFigmaConsoleMCP {
 							content: [{
 								type: "text",
 								text: JSON.stringify({
-									error: "WebSocket not connected. Open the " + PLUGIN_NAME + " plugin in Figma.",
+									error: "WebSocket not connected. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma.",
 									selection: null,
 								}),
 							}],
@@ -1748,7 +1748,7 @@ class LocalFigmaConsoleMCP {
 							content: [{
 								type: "text",
 								text: JSON.stringify({
-									error: "WebSocket not connected. Open the " + PLUGIN_NAME + " plugin in Figma.",
+									error: "WebSocket not connected. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma.",
 									changes: [],
 								}),
 							}],
@@ -1820,7 +1820,7 @@ class LocalFigmaConsoleMCP {
 							content: [{
 								type: "text",
 								text: JSON.stringify({
-									error: "No files connected. Open the " + PLUGIN_NAME + " plugin in Figma to connect files.",
+									error: "No files connected. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma to connect files.",
 									files: [],
 								}),
 							}],
@@ -2016,7 +2016,7 @@ class LocalFigmaConsoleMCP {
 									{
 										error:
 											error instanceof Error ? error.message : String(error),
-										hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
+										hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma",
 									},
 								),
 							},
@@ -3002,7 +3002,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				const url = fileUrl || this.getCurrentFileUrl();
 				if (!url) {
 					throw new Error(
-						"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the " + PLUGIN_NAME + " plugin is connected.",
+						"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 					);
 				}
 
@@ -3121,7 +3121,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					const url = fileUrl || this.getCurrentFileUrl();
 					if (!url) {
 						throw new Error(
-							"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the " + PLUGIN_NAME + " plugin is connected.",
+							"No Figma file URL available. Either pass a fileUrl, call figma_navigate, or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 						);
 					}
 
@@ -3226,16 +3226,16 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					if (!variablesAvailable) {
 						if (desktopBridgeFailed && restApiFailed) {
 							variableError =
-								"The " + PLUGIN_NAME + " plugin not connected and REST API requires Enterprise plan. Please open the " + PLUGIN_NAME + " plugin in Figma to enable variable/token analysis.";
+								"The " + PLUGIN_NAME + " plugin is not connected and REST API requires Enterprise plan. Please open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma to enable variable/token analysis.";
 						} else if (desktopBridgeFailed) {
 							variableError =
-								"The " + PLUGIN_NAME + " plugin not connected. Please open the " + PLUGIN_NAME + " plugin in Figma to enable variable/token analysis.";
+								"The " + PLUGIN_NAME + " plugin is not connected. Please open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma to enable variable/token analysis.";
 						} else if (restApiFailed) {
 							variableError =
-								"REST API requires Figma Enterprise plan. Connect the " + PLUGIN_NAME + " plugin in Figma for variable/token access.";
+								"REST API requires Figma Enterprise plan. Connect the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma for variable/token access.";
 						} else if (!desktopBridgeAttempted && !restApiAttempted) {
 							variableError =
-								"No variable fetch methods available. Connect the " + PLUGIN_NAME + " plugin in Figma.";
+								"No variable fetch methods available. Connect the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma.";
 						}
 					}
 

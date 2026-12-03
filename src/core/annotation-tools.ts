@@ -10,7 +10,7 @@
  * that don't fit in the description field.
  */
 
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -149,7 +149,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "get_annotations_failed",
 								message: `Cannot get annotations. ${message}`,
-								hint: "Annotations require the " + PLUGIN_NAME + " plugin to be running in Figma.",
+								hint: "Annotations require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma.",
 							}),
 						},
 					],
@@ -222,7 +222,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "set_annotations_failed",
 								message: `Cannot set annotations. ${message}`,
-								hint: "Annotations require the " + PLUGIN_NAME + " plugin to be running in Figma.",
+								hint: "Annotations require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma.",
 							}),
 						},
 					],
@@ -273,7 +273,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "get_annotation_categories_failed",
 								message: `Cannot get annotation categories. ${message}`,
-								hint: "Annotation categories require the " + PLUGIN_NAME + " plugin to be running in Figma.",
+								hint: "Annotation categories require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma.",
 							}),
 						},
 					],

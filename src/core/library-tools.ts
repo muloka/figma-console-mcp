@@ -10,7 +10,7 @@
  * inspection (componentPropertyDefinitions, variants, visual specs).
  */
 
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
@@ -573,7 +573,7 @@ export function registerLibraryVariableTools(
 								text: JSON.stringify({
 									_mcp: "figma-console-mcp",
 									error: unwrapped.error,
-									hint: "Plugin sandbox could not access the team library API. Ensure Figma Desktop is recent and the " + PLUGIN_NAME + " plugin is connected.",
+									hint: "Plugin sandbox could not access the team library API. Ensure Figma Desktop is recent and the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 								}),
 							},
 						],
@@ -658,7 +658,7 @@ export function registerLibraryVariableTools(
 							text: JSON.stringify({
 								_mcp: "figma-console-mcp",
 								error: msg,
-								hint: "Ensure the " + PLUGIN_NAME + " plugin is running in Figma Desktop. Run figma_get_status to verify the connection.",
+								hint: "Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma Desktop. Run figma_get_status to verify the connection.",
 							}),
 						},
 					],
@@ -779,7 +779,7 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 							text: JSON.stringify({
 								_mcp: "figma-console-mcp",
 								error: msg,
-								hint: "Ensure the " + PLUGIN_NAME + " plugin is running. Run figma_get_status to verify.",
+								hint: "Ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running. Run figma_get_status to verify.",
 								variableKey,
 							}),
 						},

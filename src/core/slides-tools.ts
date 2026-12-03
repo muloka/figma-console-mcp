@@ -1,4 +1,4 @@
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -106,7 +106,7 @@ export function registerSlidesTools(
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "This tool only works in Figma Slides files. Make sure the " + PLUGIN_NAME + " plugin is running in a Slides presentation.",
+								hint: "This tool only works in Figma Slides files. Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in a Slides presentation.",
 							}),
 						},
 					],

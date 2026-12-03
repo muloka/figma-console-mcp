@@ -21,7 +21,7 @@
  * Design notes at .notes/VERSION-HISTORY-DIFF-DESIGN.md.
  */
 
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
@@ -231,7 +231,7 @@ export function registerVersionTools(
 								text: JSON.stringify({
 									error: "no_file_url",
 									message:
-										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
+										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma.",
 								}),
 							},
 						],
@@ -411,7 +411,7 @@ export function registerVersionTools(
 								text: JSON.stringify({
 									error: "no_file_url",
 									message:
-										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
+										"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma.",
 								}),
 							},
 						],
@@ -528,7 +528,7 @@ export function registerVersionTools(
 					ok: false,
 					error: "no_file_url",
 					message:
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma.",
 				};
 			}
 			const fileKey = extractFileKey(url);
@@ -1127,7 +1127,7 @@ export function registerVersionTools(
 				if (!url) {
 					return errorResponse(
 						"no_file_url",
-						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME + " plugin is open in Figma.",
+						"No Figma file URL available. Pass the fileUrl parameter or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma.",
 					);
 				}
 				const fileKey = extractFileKey(url);

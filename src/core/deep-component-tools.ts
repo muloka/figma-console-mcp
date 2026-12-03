@@ -10,7 +10,7 @@
  * with deeper, richer data when the Desktop Bridge plugin is connected.
  */
 
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -90,7 +90,7 @@ export function registerDeepComponentTools(
 							text: JSON.stringify({
 								error: "deep_component_failed",
 								message: `Cannot extract deep component. ${message}`,
-								hint: "This tool requires the " + PLUGIN_NAME + " plugin to be running in Figma. For REST API fallback (depth 4), use figma_get_component_for_development.",
+								hint: "This tool requires the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma. For REST API fallback (depth 4), use figma_get_component_for_development.",
 							}),
 						},
 					],
@@ -152,7 +152,7 @@ export function registerDeepComponentTools(
 							text: JSON.stringify({
 								error: "analyze_component_set_failed",
 								message: `Cannot analyze component set. ${message}`,
-								hint: "This tool requires the " + PLUGIN_NAME + " plugin and a COMPONENT_SET node ID (not an individual variant). Use figma_search_components to find component sets.",
+								hint: "This tool requires the " + PLUGIN_NAME_WITH_OLD + " plugin and a COMPONENT_SET node ID (not an individual variant). Use figma_search_components to find component sets.",
 							}),
 						},
 					],

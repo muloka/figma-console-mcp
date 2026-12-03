@@ -1,4 +1,4 @@
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -106,7 +106,7 @@ export function registerFigJamTools(
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "This tool only works in FigJam files. Make sure the " + PLUGIN_NAME + " plugin is running in a FigJam board.",
+								hint: "This tool only works in FigJam files. Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in a FigJam board.",
 							}),
 						},
 					],
@@ -548,7 +548,7 @@ Nodes must exist on the board (stickies, shapes, etc.). Use their node IDs from 
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "Make sure all node IDs are valid and the " + PLUGIN_NAME + " plugin is running.",
+								hint: "Make sure all node IDs are valid and the " + PLUGIN_NAME_WITH_OLD + " plugin is running.",
 							}),
 						},
 					],
@@ -604,7 +604,7 @@ Use this to understand what's on a board before modifying it, or to extract stru
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "This tool only works in FigJam files. Make sure the " + PLUGIN_NAME + " plugin is running in a FigJam board.",
+								hint: "This tool only works in FigJam files. Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in a FigJam board.",
 							}),
 						},
 					],
@@ -637,7 +637,7 @@ Use this to understand relationships, flowcharts, and diagrams. Returns edges as
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "This tool only works in FigJam files. Make sure the " + PLUGIN_NAME + " plugin is running in a FigJam board.",
+								hint: "This tool only works in FigJam files. Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in a FigJam board.",
 							}),
 						},
 					],

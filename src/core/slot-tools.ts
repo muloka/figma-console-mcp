@@ -1,4 +1,4 @@
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -135,7 +135,7 @@ export function registerSlotTools(
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "Ensure the node is a component or instance with slots, and the " + PLUGIN_NAME + " plugin is connected.",
+								hint: "Ensure the node is a component or instance with slots, and the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 							}),
 						},
 					],

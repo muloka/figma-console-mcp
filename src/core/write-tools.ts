@@ -1,4 +1,4 @@
-import { PLUGIN_NAME } from "./plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -179,7 +179,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to execute code in Figma plugin context",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma",
 								},
 							),
 						},
@@ -307,7 +307,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to update variable",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the variable ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and the variable ID is correct",
 								},
 							),
 						},
@@ -400,7 +400,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to create variable",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the collection ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and the collection ID is correct",
 								},
 							),
 						},
@@ -476,7 +476,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to create variable collection",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma",
 								},
 							),
 						},
@@ -539,7 +539,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to delete variable",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the variable ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and the variable ID is correct",
 								},
 							),
 						},
@@ -604,7 +604,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to delete variable collection",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the collection ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and the collection ID is correct",
 								},
 							),
 						},
@@ -671,7 +671,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to rename variable",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the variable ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and the variable ID is correct",
 								},
 							),
 						},
@@ -740,7 +740,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to add mode to collection",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running, the collection ID is correct, and you haven't exceeded Figma's mode limit",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running, the collection ID is correct, and you haven't exceeded Figma's mode limit",
 								},
 							),
 						},
@@ -816,7 +816,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to rename mode",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running, the collection ID and mode ID are correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running, the collection ID and mode ID are correct",
 								},
 							),
 						},
@@ -937,7 +937,7 @@ return {
 										error: result.error,
 										message:
 											"Batch create failed during execution",
-										hint: "Check that the collection ID is valid and the " + PLUGIN_NAME + " plugin is running",
+										hint: "Check that the collection ID is valid and the " + PLUGIN_NAME_WITH_OLD + " plugin is running",
 									},
 								),
 							},
@@ -976,7 +976,7 @@ return {
 											? error.message
 											: String(error),
 									message: "Failed to batch create variables",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and the collection ID is correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and the collection ID is correct",
 								},
 							),
 						},
@@ -1106,7 +1106,7 @@ return {
 											? error.message
 											: String(error),
 									message: "Failed to batch update variables",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and variable/mode IDs are correct",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and variable/mode IDs are correct",
 								},
 							),
 						},
@@ -1356,7 +1356,7 @@ return {
 										error: result.error,
 										message:
 											"Design token setup failed during execution",
-										hint: "Check the token definitions and ensure the " + PLUGIN_NAME + " plugin is running",
+										hint: "Check the token definitions and ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is running",
 									},
 								),
 							},
@@ -1424,7 +1424,7 @@ return {
 											? error.message
 											: String(error),
 									message: "Failed to setup design tokens",
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running in Figma",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma",
 								},
 							),
 						},
@@ -1553,7 +1553,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									error:
 										error instanceof Error ? error.message : String(error),
 									message: "Failed to instantiate component",
-									hint: "Make sure the component key is correct and the " + PLUGIN_NAME + " plugin is running",
+									hint: "Make sure the component key is correct and the " + PLUGIN_NAME_WITH_OLD + " plugin is running",
 								},
 							),
 						},
@@ -3239,7 +3239,7 @@ Arranges variants in a labeled grid (columns = last property like State, rows = 
 								{
 									error:
 										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running and a component set exists.",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running and a component set exists.",
 								},
 							),
 						},
@@ -3465,7 +3465,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 								{
 									error:
 										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the " + PLUGIN_NAME + " plugin is running. baseComponentId/componentIds must reference COMPONENT nodes that are not already inside a component set. Node IDs are session-specific — re-search components if they may be stale.",
+									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running. baseComponentId/componentIds must reference COMPONENT nodes that are not already inside a component set. Node IDs are session-specific — re-search components if they may be stale.",
 								},
 							),
 						},
@@ -3530,7 +3530,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "Make sure the " + PLUGIN_NAME + " plugin is running in your Figma file.",
+								hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in your Figma file.",
 							}),
 						},
 					],
@@ -3581,7 +3581,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 							type: "text" as const,
 							text: JSON.stringify({
 								error: error instanceof Error ? error.message : String(error),
-								hint: "Make sure the " + PLUGIN_NAME + " plugin is running. Provide a COMPONENT_SET nodeId or select one in Figma.",
+								hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running. Provide a COMPONENT_SET nodeId or select one in Figma.",
 							}),
 						},
 					],
