@@ -2186,8 +2186,9 @@
         var firstLine = params.code.trim().split('\n')[0].trim();
         if (firstLine.indexOf('//') === 0) {
           var comment = firstLine.replace(/^\/\/\s*/, '').replace(/[—–]/g, '-');
-          // A bare "//" names nothing: fall through to the pattern match.
-          if (comment) return truncate(comment);
+          // A bare "//", or a separator such as "// =====", names nothing:
+          // fall through to the pattern match.
+          if (/[\p{L}\p{N}]/u.test(comment)) return truncate(comment);
         }
         var hits = [];
         for (var i = 0; i < FIGMA_API_PATTERNS.length; i++) {

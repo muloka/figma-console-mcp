@@ -2557,6 +2557,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		// figma_create_component_set sets it: its new set has no container of its own
 		{ freshSet = false }: { freshSet?: boolean } = {},
 	): string => `
+// Arrange component set
 // ============================================================================
 // COMPONENT SET ARRANGEMENT WITH PROPER LABELS AND CONTAINER
 // Creates: White container frame -> Row labels (left) -> Column headers (top) -> Component set (center)

@@ -252,6 +252,16 @@ describe("command summaries", () => {
 		expect(summarise("//\nconst r = figma.createRectangle()")).toBe("Create rectangle");
 	});
 
+	it("a separator comment such as // ===== falls through like a bare //", () => {
+		expect(summarise("// =====\nconst r = figma.createRectangle()")).toBe("Create rectangle");
+		expect(summarise("// ---- -- ----\nconst x = 1")).toBe("<Code> const x = 1");
+	});
+
+	it("a name in any script counts as a name", () => {
+		expect(summarise("// カードを作る\nfigma.createFrame()")).toBe("カードを作る");
+		expect(summarise("// 2\nfigma.createFrame()")).toBe("2");
+	});
+
 	it("a // with only spaces falls through to <Code>", () => {
 		expect(summarise("//   \nconst x = 1")).toBe("<Code> const x = 1");
 	});

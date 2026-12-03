@@ -177,6 +177,14 @@ function recordStateAtLoad(page: FakePage, state: () => unknown): { atLoad?: unk
 // ============================================================================
 
 describe("figma_arrange_component_set script", () => {
+	it("the script's first line names it for the plugin's activity log", async () => {
+		const fake = createFakeFigma();
+		const a = componentSet(fake, fake.figma.currentPage, "A");
+		sentScript = null;
+		await arrange(fake, { componentSetId: a.id });
+		expect(sentScript?.trim().split("\n")[0]).toBe("// Arrange component set");
+	});
+
 	it("arranging A leaves B, B's container and B's variants", async () => {
 		const fake = createFakeFigma();
 		const page = fake.figma.currentPage;
