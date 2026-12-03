@@ -421,9 +421,9 @@ Partial-success semantics throughout — per-variable errors don't fail the batc
 
 ## 🎨 Design System Tools
 
-> **⚠️ All Design System tools require `FIGMA_ACCESS_TOKEN`** configured in your MCP client.
+> **⚠️ Most tools in this section need `FIGMA_ACCESS_TOKEN`** in your MCP client: `figma_get_styles`, `figma_get_component_for_development`, `figma_get_component_image`, `figma_get_file_data` and `figma_get_file_for_plugin` read through Figma's REST API. `figma_get_variables` and `figma_get_component` read through the plugin first and work without one.
 >
-> See [Installation Guide](../README.md#step-2-add-your-figma-access-token-for-design-system-tools) for setup instructions.
+> To create one, see [Step 1 of the Setup guide](setup.md#step-1-get-your-figma-token).
 
 ### `figma_get_variables`
 
@@ -722,7 +722,7 @@ figma_get_file_for_plugin({
 
 ### Targeting a file (`fileKey`)
 
-*Fork addition.* When the Desktop Bridge plugin is open in several files, all 31 write tools registered in `src/core/write-tools.ts` (`figma_execute`, variable/collection/mode tools, node manipulation, component instantiation/properties/sets, and design lint/audit tools) take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked.
+*Fork addition.* When the plugin is open in several files, the 31 tools registered in `src/core/write-tools.ts` take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked. They are `figma_execute`, the variable, collection and mode tools, node editing, component instantiation, properties and sets, and two read-only tools, `figma_lint_design` and `figma_audit_component_accessibility`. Other write tools, such as the FigJam, Slides and slot tools, `figma_set_instance_properties` and `figma_set_annotations`, don't take `fileKey` and run in the active file.
 
 - Leave `fileKey` out to use the active file, as before.
 - If that file's plugin isn't connected, the call is refused and nothing runs. The error names the file and lists the connected files with their keys. It never falls back to the active file.

@@ -1,0 +1,56 @@
+# What this fork changes
+
+How `@muloka/figma-console-mcp` differs from the upstream `southleft/figma-console-mcp` **v1.36.0** base it started from. For per-release history, see the [GitHub releases](https://github.com/muloka/figma-console-mcp/releases).
+
+## Clients and protocol
+
+- **MCP SDK v2 and Zod 4.** Serves both the 2025-era protocol and `2026-07-28`, on stdio and on `MCP_HTTP_PORT`. Schemas stay Gemini-clean: the `propertyNames` keyword Zod 4 emits for string-keyed records (which Gemini rejects with a 400) is stripped.
+- **Shared HTTP server and file targeting.** Streamable HTTP under `MCP_HTTP_PORT` ([upstream #48](https://github.com/southleft/figma-console-mcp/issues/48)), per-call `fileKey` on 31 bridge tools, verifiable `fileContext`/`resultAnalysis` from `figma_execute`, and held target pins on `figma_navigate`.
+- **Hints clients can act on.** Every tool declares MCP `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`.
+  - Deletes, `figma_execute`, tools that write local files, and the 22 tools that overwrite values (updates, renames, sets, moves, resizes) are `destructiveHint: true`. Marking overwrite tools destructive is a deliberate difference from upstream: the MCP spec defines `destructiveHint: false` as "only additive updates", and Codex's default `auto` mode runs tools that are neither destructive nor open-world without asking.
+  - `figma_set_annotations` (`mode: "append"`), `figma_arrange_component_set`, `figjam_auto_arrange` and `figma_get_design_changes` (`clear: true`) don't claim `idempotentHint`, because repeating them changes the file again or loses data. Clients won't retry them on their own.
+- **Stdio result cap.** On stdio, a result over 8 MB comes back as an error saying it was withheld, that any changes in Figma still happened, and how to ask for less. Without the cap, clients such as Claude Code drop the whole connection. HTTP results aren't capped.
+
+## Fresh data
+
+- **Live variable reads.** A variable read that the server's 5-minute cache doesn't answer reads the file live through the plugin. That covers `figma_get_variables`, token export and import, the design-system tools, component docs and the MCP Apps. Reads right after a write are current, keep `codeSyntax` and come from the file asked for. Aliased tokens report their resolved value and `aliasOf`.
+- **Caches cleared per file.** A write clears the cached variables and design-system data of the files it sent commands to as soon as it finishes, whether it succeeded or not. An edit or a plugin disconnect in one file clears only that file. Edits made by hand wait for Figma's edit event, which can take about a minute, and Figma doesn't report every variable edit, so pass `refreshCache: true` when a read must be fresh.
+- **Safe concurrent reads.** Concurrent variable reads of one file share one plugin read, and the design-system summary, component search, component details and token values share one build per file. A read that a write or edit overtakes is returned but never cached.
+- **Library variables.** `figma_get_library_variables` lists the file's subscribed library collections, and `figma_import_library_variable` returns the imported variable's id or a real error.
+- **Paging.** `figma_get_variables` honors `page` and `pageSize` with `format: "full"` ([upstream #98](https://github.com/southleft/figma-console-mcp/issues/98)).
+
+## Writes that report and clean up
+
+- **Real errors.** Variable, collection and mode writes return the plugin's own error instead of a false success. `figma_get_variables` names each read method that failed, in `causes`. The design-system tools list a failed scan or read in `warnings` instead of answering "not found". Logged errors keep their message and stack trace.
+- **No half-made changes.** A failed `figma_create_variable` removes the variable it made. `figma_setup_design_tokens` and `figma_create_variable_collection` roll the collection back on a mode-limit failure and report your file's real limit as `planModeLimit`. `figjam_create_connector` checks its endpoints first, node, slide-text and table creation remove a half-made node, and batch creates report by id anything a failed row left behind.
+- **Alias objects and checked values.** `figma_update_variable`, `figma_create_variable`, the two batch variable tools and `figma_setup_design_tokens` accept Figma's alias form, `{ "type": "VARIABLE_ALIAS", "id": "VariableID:…" }`. It's the only form `figma_create_variable` takes. In the other tools a `VariableID:` string still aliases; from 0.7.0, one on a `STRING` variable will be stored as literal text. Colors must be valid `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`, and values are escaped so they can't break the script sent to the plugin ([upstream #52](https://github.com/southleft/figma-console-mcp/issues/52)).
+- **Arranging touches only its own set.** `figma_arrange_component_set`, and `figma_create_component_set` with `autoArrange`, never remove other sets' containers. A re-run replaces its previous container only if that holds nothing else, and builds the new one first. A set on another page is arranged there without moving your view. A failure before the set moves removes the layers that run created.
+- **Real time budgets.** Long plugin commands, such as variable refreshes and component scans (300 s) or lint and audit (120 s), are no longer cut off at 30 s ([upstream #94](https://github.com/southleft/figma-console-mcp/issues/94) lineage).
+
+## The plugin (Toko Relay)
+
+- **Its own name and folder.** The plugin is **Toko Relay**, with its own plugin ID (`toko-relay`) and its own folder, `~/.figma-console-mcp/toko-relay/`. While people switch from Figma Desktop Bridge, messages that send you to the plugin give both names.
+- **Localhost only.** No cloud pairing, and its manifest allows network access to `localhost` only.
+- **A quiet window.** Two status lines and the last action, real Pause and Resume, an Activity log headed by the plugin and server versions, and one-row Minimize remembered across files and restarts. See the [plugin README](../figma-desktop-bridge/README.md).
+- **Update notice.** The plugin reports a fork revision (`FORK_PLUGIN_REVISION`) alongside its vendored `PLUGIN_VERSION` (1.35.0), so the server flags an older plugin even when `PLUGIN_VERSION` hasn't changed.
+- **Steadier connections.** Synchronous-throw handling, socket-identity tracking, a 10 s connect timeout and guarded heartbeats.
+
+## Server and security
+
+- **Cleans up after itself.** The server exits when its client closes stdin, unless it serves `MCP_HTTP_PORT`, and forces the exit after 5 s if a clean shutdown hangs. It clears stale servers with three-way PID checks, so it never stops an unrelated process. It falls back from `::1` to `127.0.0.1` when `localhost` isn't accepting connections.
+- **Less exposed.** Upstream's Cloud Mode is removed. The HTTP endpoint refuses requests without an exact loopback `Host` or with a non-loopback `Origin`. `figma_scan_code_accessibility` never runs scripts in the HTML it checks. See [Security and privacy](security.md).
+- **Guards.** CI runs Node 22 and 24, a clean typecheck, a pinned `tools/list` snapshot with schema checks, and Figma's own import-expression scanner on `code.js` and `ui.html`'s inline scripts, so a comment can't break the plugin loader again.
+
+## Relationship to upstream
+
+- **Frozen at upstream v1.36.0.** This fork does not track upstream releases.
+- **Selective cherry-picks** (original authorship preserved):
+  - v1.38.2: orphan-reaper fix
+  - v1.39.0: relay fix that lets `figma_execute`'s `fileContext`/`resultAnalysis` reach the server
+  - v1.39.1: plugin-update-banner direction fix
+  - v1.41.0: accessibility-scan script isolation (Local Mode)
+  - v1.41.0: exit on stdin EOF and synchronous stdio logging, guarded so an `MCP_HTTP_PORT` daemon keeps serving
+  - v2.3.3: held-pin fix
+  - v2.5.1: IPv6 loopback fallback
+  - v2.x: MCP Apps theming fix
+- **Not in this fork:** upstream's Cloud Mode (Cloudflare Workers deployment, remote SSE, OAuth) and its 2.x feature line. For those, use [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp) and its [documentation](https://docs.figma-console-mcp.southleft.com).
