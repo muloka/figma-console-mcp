@@ -20,7 +20,7 @@ const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
  */
 const REVISION_HASHES: Record<number, string> = {
 	1: "48377a0eda2dcdfba89e44676d1fc2fab509ea3c58e269da875046a662bd34e7",
-	2: "667540d44784f296489c9a1893c0eda01e9640d139593ded38da30efdcf979b5",
+	2: "bd3c6744a534fdf808d2ae4bc1fa24b1649bffee7893e0074d383f9b6e5aacfb",
 };
 
 function pluginFilesHash(): string {

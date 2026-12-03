@@ -219,17 +219,19 @@ describe("the last action counts only what the AI asked for", () => {
 		return uiHtml.slice(start, end + to.length);
 	}
 
-	function load() {
+	type Reply = () => Promise<unknown>;
+
+	function load(reply?: Reply) {
 		const wrapper = slice("    var _origSendPluginCommand = window.sendPluginCommand;", "\n    };\n");
 		const handshake = slice("      function initializeConnection(connWs, port) {", "\n      }\n");
 		const entry = slice("'GET_FILE_INFO': function() {", "\n        }");
 
 		const fileInfo = { fileKey: "k", forkPluginRevision: 2 };
 		const raw = jest.fn((_type: string, _params: Record<string, unknown>) =>
-			Promise.resolve({ success: true, fileInfo }),
+			reply ? reply() : Promise.resolve({ success: true, fileInfo }),
 		);
 		const window: Record<string, unknown> = { sendPluginCommand: raw, __figmaVariablesReady: false };
-		const logged: string[] = [];
+		const logged: Array<{ message: string; level: string }> = [];
 		const env = new Function(
 			"window",
 			"summariseCommand",
@@ -246,7 +248,7 @@ describe("the last action counts only what the AI asked for", () => {
 		)(
 			window,
 			(type: string) => (type === "GET_FILE_INFO" ? "Get file info" : type),
-			(message: string) => logged.push(message),
+			(message: string, level: string) => logged.push({ message, level }),
 			() => {},
 			() => {},
 		);
@@ -256,19 +258,46 @@ describe("the last action counts only what the AI asked for", () => {
 	const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 	it("the connect handshake isn't the AI's action", async () => {
-		const { env, raw, fileInfo } = load();
+		const { env, raw, logged, fileInfo } = load();
 		const ws = { readyState: 1, send: jest.fn() };
 		env.initializeConnection(ws, 9223);
 		await settle();
 		expect(env.lastAction()).toBeNull();
 		expect(raw).toHaveBeenCalledWith("GET_FILE_INFO", {});
 		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "FILE_INFO", data: fileInfo }));
+		expect(logged).toEqual([]);
+	});
+
+	it("a failed handshake is logged once, as an error", async () => {
+		const { env, logged } = load(() => Promise.resolve({ success: false, error: "No document" }));
+		const ws = { readyState: 1, send: jest.fn() };
+		env.initializeConnection(ws, 9223);
+		await settle();
+		expect(logged).toHaveLength(1);
+		expect(logged[0].level).toBe("error");
+		expect(logged[0].message).toContain("No document");
+		expect(ws.send).not.toHaveBeenCalled();
+		expect(env.lastAction()).toBeNull();
+	});
+
+	it("a timed-out handshake is logged once, as an error", async () => {
+		const { env, logged } = load(() =>
+			Promise.reject(new Error("GET_FILE_INFO request timed out after 15000ms")),
+		);
+		const ws = { readyState: 1, send: jest.fn() };
+		env.initializeConnection(ws, 9224);
+		await settle();
+		expect(logged).toHaveLength(1);
+		expect(logged[0].level).toBe("error");
+		expect(logged[0].message).toContain("timed out");
+		expect(ws.send).not.toHaveBeenCalled();
+		expect(env.lastAction()).toBeNull();
 	});
 
 	it("a GET_FILE_INFO the server sends still counts", async () => {
 		const { env, logged } = load();
 		await env.server.GET_FILE_INFO();
 		expect(env.lastAction()).toMatchObject({ summary: "Get file info", failed: false });
-		expect(logged).toEqual(["Get file info"]);
+		expect(logged).toEqual([{ message: "Get file info", level: "info" }]);
 	});
 });

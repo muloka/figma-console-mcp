@@ -542,6 +542,9 @@
       return el;
     }
 
+    // Opens every icon. It sets fill="none", so a filled icon sets fill on
+    // its path: a second fill on the <svg> tag would be dropped by the HTML
+    // parser, which keeps only the first of a repeated attribute.
     var SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" ';
     var STATUS_CIRCLE = 'M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0';
     var STATUS_GLYPHS = {
@@ -567,12 +570,15 @@
 
     var ACTION_BUTTONS = {
       pause:  { label: 'Pause',     svg: SVG_OPEN + 'stroke-width="2.4"><path d="M9 7v10M15 7v10"/></svg>' },
-      resume: { label: 'Resume',    svg: SVG_OPEN + 'stroke-width="2.2" fill="currentColor"><path d="M8.5 5.5v13l10.5-6.5z"/></svg>' },
+      resume: { label: 'Resume',    svg: SVG_OPEN + 'stroke-width="2.2"><path d="M8.5 5.5v13l10.5-6.5z" fill="currentColor"/></svg>' },
       retry:  { label: 'Try again', svg: SVG_OPEN + 'stroke-width="2.2"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>' }
     };
 
     // The action button carries the action windowStatus() chose, in
-    // data-action; its click handler reads it from there.
+    // data-action; its click handler reads it from there. When it hides
+    // while focused (a Resume / Try again press hides it while it polls),
+    // focus moves to Activity, or to Expand in the minimized row, which has
+    // no Activity button, so keyboard users keep their place.
     function renderActionButton(id, action) {
       var el = document.getElementById(id);
       if (!el) return;
@@ -581,8 +587,13 @@
       el.setAttribute('data-action', next);
       el.classList.toggle('is-resume', action === 'resume');
       if (!action) {
+        var hadFocus = document.activeElement === el;
         el.hidden = true;
         el.innerHTML = '';
+        if (hadFocus) {
+          var successor = document.getElementById(id === 'mini-action-btn' ? 'mini-expand-btn' : 'activity-btn');
+          if (successor) successor.focus();
+        }
         return;
       }
       var b = ACTION_BUTTONS[action];
@@ -1326,13 +1337,18 @@
         // Proactively report file identity to this server. This is the
         // plugin's own handshake, so it takes the unwrapped sender (defined
         // later in this script, assigned long before any socket opens): it
-        // isn't logged and isn't the window's last action, which stays
-        // "Ready" until something the AI asked for runs.
+        // isn't the window's last action, which stays "Ready" until something
+        // the AI asked for runs. A success writes nothing to the activity
+        // log; a failure or timeout writes one error entry.
         _origSendPluginCommand('GET_FILE_INFO', {})
           .then(function(info) {
-            if (connWs.readyState === 1 && info && info.success !== false) {
+            if (info && info.success === false) {
+              logWithHistory('Get file info failed (port ' + port + '): ' + (info.error || 'Unknown error'), 'error');
+            } else if (connWs.readyState === 1 && info) {
               connWs.send(JSON.stringify({ type: 'FILE_INFO', data: info.fileInfo || info }));
             }
+          }, function(err) {
+            logWithHistory('Get file info failed (port ' + port + '): ' + (err && err.message ? err.message : String(err)), 'error');
           })
           .catch(function() { /* non-critical */ });
       }
