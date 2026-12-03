@@ -64,10 +64,14 @@ When you start the server with `npx`, npx downloads the package from the npm reg
 
 - It can read, change and delete anything in that file: layers, components, variables and styles.
 - It runs in Figma's plugin sandbox, which has no access to your file system. The plugin's manifest allows network access to `localhost` only.
-- It is marked `destructiveHint: true`, so MCP clients that respect tool hints ask before running it.
+- It is marked `destructiveHint: true`, as is every tool that deletes or overwrites (updates, renames, moves, resizes), so MCP clients that respect tool hints ask before running them.
 - Figma's version history lets you go back to an earlier version of the file.
 
 A file's content, such as layer names, text and comments, reaches your AI app as data. If a file comes from someone you don't trust, check what your AI app asks to run.
+
+## Scanning HTML: `figma_scan_code_accessibility`
+
+`figma_scan_code_accessibility` parses the HTML you give it in jsdom and checks it with axe-core inside the server. The HTML's `<script>` tags and inline event handlers never run, and nothing it links to is fetched.
 
 ## What it can reach
 
