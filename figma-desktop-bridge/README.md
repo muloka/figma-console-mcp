@@ -1,317 +1,143 @@
 # Toko Relay (the Desktop Bridge plugin)
 
-A Figma plugin that bridges the Variables API and Component descriptions to MCP (Model Context Protocol) clients without requiring an Enterprise plan.
+The Figma plugin that connects figma-console-mcp to your Figma file. Your AI app talks to the MCP server, the server sends each request to this plugin, and the plugin carries it out with Figma's Plugin API. That covers reading and writing variables, components, styles and layers, and running scripts.
 
-## Overview
+Before 0.6.6 the plugin was called "Figma Desktop Bridge". The code still calls the component the Desktop Bridge.
 
-This plugin enables AI assistants to access your Figma variables AND component descriptions through the MCP protocol. It connects to local MCP servers:
+## Why a plugin
 
-- **Local MCP bridge** — Connects to a local MCP server via WebSocket on localhost (Claude Code, Claude Desktop, Cursor)
+- **Variables without an Enterprise plan.** Figma's REST API for variables needs Enterprise. The Plugin API doesn't.
+- **Reliable component descriptions.** The REST API often returns `description` and `descriptionMarkdown` missing or out of date. The plugin reads them straight from the file.
+- **Edits.** The REST API can't create or change layers. The plugin can.
 
-The bridge bypasses Figma's plugin sandbox restrictions and the REST API's component description bug.
+## Install
 
-## Architecture
+The plugin runs only in Figma Desktop, not in the browser.
 
-The plugin communicates with MCP servers via WebSocket:
+1. Start your AI app with figma-console-mcp enabled. The server copies the plugin to `~/.figma-console-mcp/toko-relay/` and keeps that folder up to date. `npx @muloka/figma-console-mcp --print-path` prints the exact path.
+2. In Figma Desktop, choose **Plugins → Development → Import plugin from manifest…**
+3. Choose `manifest.json` in that folder. On macOS the folder is hidden, so press **Cmd+Shift+G** in the file dialog and paste the path.
 
-```
-MCP Server ←WebSocket (ports 9223–9232)→ Plugin UI ←postMessage→ Plugin Worker → Figma API
-```
+The plugin appears under **Plugins → Development** as **Toko Relay**. If you still have the old "Figma Desktop Bridge" entry, see [Moving from Figma Desktop Bridge](../docs/setup.md#moving-from-figma-desktop-bridge).
 
-The server supports multi-instance operation — if port 9223 is already in use, it automatically falls back through ports 9224–9232. The plugin scans all ports and connects to every active server.
+**Updates:** when the server ships a newer plugin than the one you're running, the window says **Plugin update available**. Import the manifest again, the same way.
 
-**Key Features:**
-- ✅ No Enterprise plan required for variables
-- ✅ Access all local variables and collections
-- ✅ Reliable component descriptions (bypasses REST API bug)
-- ✅ Supports multiple variable modes
-- ✅ On-demand component data retrieval
-- ✅ Persistent connection (stays open until closed)
-- ✅ Clean, minimal UI
-- ✅ Real-time data updates
-- ✅ WebSocket transport — no debug flags needed
-- ✅ Auto-reconnect on connection loss
-- ✅ Multi-instance: connects to all active MCP servers simultaneously (v1.10.0)
+**Plugin development:** to run your own changes, import `figma-desktop-bridge/manifest.json` from a checkout instead. Keep only one of the two entries, because both manifests use the same plugin ID.
 
-## Installation
+## Run it
 
-### Quick Install (Recommended)
+Open a file in Figma Desktop, then choose **Plugins → Development → Toko Relay**. You can also right-click the canvas and use the same menu.
 
-1. **Open Figma Desktop**
-2. **Go to Plugins → Development → Import plugin from manifest...**
-3. **Navigate to:** `~/.figma-console-mcp/toko-relay/manifest.json`, the folder the MCP server keeps up to date (`npx @muloka/figma-console-mcp --print-path` prints it). On macOS the folder is hidden: press **Cmd+Shift+G** in the file dialog and paste the path.
-4. **Click "Open"**
+Leave the window open. Your AI app can reach a file only while the plugin runs in it, so run the plugin in each file you want the AI to work in.
 
-The plugin will appear in your Development plugins list as "Toko Relay". If you still have the older "Figma Desktop Bridge" entry, see [Moving from Figma Desktop Bridge](../docs/setup.md#moving-from-figma-desktop-bridge).
+## The window
 
-### Manual Installation
+The window is small and quiet by design. It shows one status line, a second line with detail, and a row of controls.
 
-Alternatively, you can install from the plugin directory:
+| Status | Second line | Button |
+|---|---|---|
+| **Connected** · *N* AI apps | **Ready**, or how long ago the last action ran and what it was | Pause |
+| **Paused** | AI can't make changes | Resume |
+| **Looking for your AI app** | Start it, or check it's running | Try again |
+| **Couldn't connect** | Is your AI app open? | Try again |
+| **Something went wrong** | Close this window and run it again | — |
 
-```bash
-# From the figma-console-mcp directory
-cd figma-desktop-bridge
+- **The last action** is named from a leading `// comment` in the AI's script, or from the Figma call it recognises. A script with neither shows as "Ran a script". The line turns red when the action failed.
+- **Pause** disconnects from every AI app and keeps the plugin from reconnecting until you press **Resume**. A command that was already running when you paused still finishes.
+- **Looking for your AI app:** the plugin keeps searching on its own every few seconds. When your AI app starts or restarts, the plugin connects without you doing anything. **Try again** searches straight away.
+- **Couldn't connect** only appears after you press Resume or Try again and nothing answers within 10 seconds.
 
-# Figma will use these files:
-# - manifest.json (plugin configuration)
-# - code.js (plugin worker logic)
-# - ui.html (plugin UI interface)
-```
+### Activity
 
-## Usage
+The **Activity** button opens a log of what the AI did:
 
-### Running the Plugin
+- **Header:** the plugin's revision and the server's version, such as `Plugin r2 · Server 0.6.6`, and a **Copy** button.
+- **Entries:** the time and a readable label, newest at the bottom. Repeats collapse into one line with `×N`. Failed actions are red.
+- **Copy** copies the session's log as plain text, with `[!]` marking failures. It's handy for bug reports.
 
-1. **Open your Figma file** with variables and/or components
-2. **Run the plugin:** Right-click → Plugins → Development → Toko Relay
-3. **Wait for confirmation:** the window shows a green check, **Connected**, and **Ready**
+The log covers this session only.
 
-The plugin will:
-- Fetch all local variables and collections on startup
-- Display counts in the UI (e.g., "Variables: 404 in 2 collections")
-- Store variables in `window.__figmaVariablesData`
-- Provide on-demand component data via `window.requestComponentData(nodeId)`
-- Keep running until manually closed
+### Minimize
 
-### Accessing Data via MCP
+**Minimize** shrinks the window to a single row: the status icon, the status word, the action button and **Expand**. Hover over the status word to see the full status.
 
-Once the plugin is running, MCP clients can access both variables and components:
+Figma remembers the choice across files and restarts. While an update is waiting, **Expand** shows a small blue dot.
 
-**Variables (pre-loaded):**
-```typescript
-// From Claude Code or Claude Desktop
-figma_get_variables({
-  format: "summary"  // or "filtered" or "full"
-})
-```
-
-**Components (on-demand):**
-```typescript
-// Request component with description
-figma_get_component({
-  fileUrl: "https://figma.com/design/YOUR_FILE_KEY",
-  nodeId: "279:2861"
-})
-```
-
-**Important:** Keep the plugin running while querying. Variables are pre-loaded, but component data is fetched on-demand when requested.
-
-## Plugin Interface
-
-The plugin is a compact, collapsible status panel designed to stay out of the way of the canvas. It opens as a small strip and expands only when you ask it to.
-
-### Status strip (always visible)
-
-- **Status** — a coloured dot + label (`READY`, `CONNECTING`, disconnected) showing whether the bridge is live.
-- **Pause / Reconnect** — the action button:
-  - `Pause` (when connected) — disconnects and stops auto-reconnect until you resume.
-  - `Reconnect` (when not connected) — runs a fresh port scan and connects on the spot, with no need to close and reopen the plugin.
-- **`+` / `−`** — expand/collapse the options and panels.
-
-### Options (under `+`)
-
-- **Info** — shows the connected **File** and **Page**, confirming which file the bridge is bound to (useful when several MCP servers or files are in play).
-- **Log** — opens the activity log (below).
-- **`N server(s)` badge** — how many MCP servers the plugin is currently connected to. A surprisingly high count is a useful signal that stale/zombie server instances are lingering (see [Multi-Instance Support](#multi-instance-support-v1100)).
-
-### Activity log
-
-The log tells the story of what the AI did, rather than listing raw API traffic:
-
-- Each entry is a human-readable label taken from a leading `// comment` in executed code (e.g. `// Apply drop shadow` → "Apply drop shadow"), a recognised Figma API call, or a `<Code>` prefix for unrecognised raw JS.
-- Errors are shown in red and prefixed `[!]`.
-- Consecutive duplicate actions collapse to one line with a `×N` repeat count.
-- The ⚠ control filters to errors only; the copy button exports the full session log as plain text (handy for bug reports and demos).
-
-The log records actions as they happen while the panel is in memory — it reflects activity since the plugin connected.
-
-### Theme
-
-The plugin follows Figma's light/dark theme automatically — there is no separate theme control to manage.
-
-### Connection & auto-reconnect
-
-- On launch the plugin scans ports 9223–9232 and connects to every MCP server it finds.
-- If no server is running yet (for example, you opened the plugin before starting your AI client), a background watchdog keeps probing while disconnected and connects automatically as soon as a server appears — **no plugin restart needed**. The `Reconnect` button forces an immediate retry.
-- On the server side, stale/zombie MCP instances that would otherwise squat the port range are reaped automatically (SIGTERM, escalating to SIGKILL), so a freshly launched server can claim its preferred port instead of being pushed onto a fallback the plugin then has to chase.
-
-## How It Works
-
-### Plugin Worker (code.js)
-
-**On Startup (Variables):**
-1. Uses Figma's Variables API to fetch all local variables
-2. Formats data with full mode values
-3. Sends to UI via `postMessage`
-
-**On Request (Components):**
-1. Listens for component requests via `figma.ui.onmessage`
-2. Uses `figma.getNodeByIdAsync(nodeId)` to fetch component
-3. Extracts description, descriptionMarkdown, and metadata
-4. Sends response back to UI via `postMessage` with requestId
-
-### Plugin UI (ui.html)
-
-**Variables Flow:**
-1. Listens for `VARIABLES_DATA` message from worker
-2. Stores data on `window.__figmaVariablesData`
-3. Sets `window.__figmaVariablesReady = true`
-4. Displays status to user
-
-**Components Flow:**
-1. Exposes `window.requestComponentData(nodeId)` function
-2. Returns a Promise that resolves when worker responds
-3. Sends request to worker via `parent.postMessage()`
-4. Resolves promise when `COMPONENT_DATA` message received
-5. Includes 10-second timeout and error handling
-
-### MCP Desktop Connector
-
-**WebSocket Path (Preferred):**
-1. MCP server starts WebSocket server on port 9223 (or next available port in range 9223–9232)
-2. Plugin UI connects as WebSocket client
-3. MCP server sends commands as JSON `{ id, method, params }`
-4. Plugin UI routes to the same `window.*` handlers
-5. Results sent back as `{ id, result }` or `{ id, error }`
+The window follows Figma's light or dark theme.
 
 ## Troubleshooting
 
-### Plugin doesn't appear in menu
-- Make sure Figma Desktop is running (not browser)
-- Check that manifest.json path is correct
-- Try **Plugins → Development → Refresh plugin list**
+### The plugin isn't in the menu
 
-### "No plugin UI found with variables data" or "No plugin UI found with requestComponentData"
-- Ensure the plugin is running (its window shows a green check and **Connected**)
-- Try closing and reopening the plugin
-- Check browser console for errors (Plugins → Development → Open Console)
+- Use Figma Desktop. The browser version can't run development plugins.
+- Import the manifest as described in [Install](#install).
 
-### Variables not updating
-- Close and reopen the plugin to refresh data
-- Use `refreshCache: true` parameter in MCP call
-- Check that you're viewing the correct Figma file
+### It stays on "Looking for your AI app"
 
-### Component descriptions are empty or missing
-- **First, verify in Figma:** Check if the component actually has a description set
-- If using REST API fallback (not Desktop Bridge), descriptions may be missing due to known Figma API bug
-- Ensure the plugin is running - component data requires active plugin connection
-- Check that the nodeId is correct (format: "123:456")
+- Check that your AI app is running with figma-console-mcp enabled. The server starts and stops with the app.
+- The plugin looks for servers on ports 9223 to 9232. If you set `FIGMA_WS_PORT`, keep it within that range.
+- Open Figma's console (**Plugins → Development → Open Console**) and look for messages starting with `[MCP Bridge]`.
+- Ask your AI app to run `figma_diagnose`. It reports what the server can see.
 
-### Component request times out
-- Ensure the plugin is running and shows **Connected**
-- Check that the component exists in the current file
-- Verify nodeId format is correct
-- Timeout is set to 10 seconds - complex files may take longer
+### "Something went wrong"
 
-### WebSocket connection not working
-- Verify the MCP server is running (it starts the WebSocket server on port 9223)
-- Check that the plugin is open in Figma — the WebSocket client is in the plugin UI
-- Check the browser console (Plugins > Development > Open Console) for `[MCP Bridge] WebSocket connected to port 9223`
-- **You usually don't need to restart the plugin.** If you opened it before starting the MCP server, the background watchdog reconnects automatically within ~12s once a server appears; the **Try again** button forces it immediately. The window's first line shows the live connection state, with the number of connected AI apps after **Connected**.
-- As of v1.10.0, multiple MCP servers can run simultaneously on different ports (9223–9232). If tools aren't working on a fallback port, re-import the plugin manifest to enable multi-port scanning.
-- **Custom ports:** the plugin scans ports 9223–9232 automatically. The `FIGMA_WS_PORT` env var sets the preferred starting port. Multi-instance support works out of the box within this range.
+Close the plugin window and run the plugin again.
 
-### Empty or outdated data
-- Plugin fetches variables on load - rerun plugin after making variable changes
-- Component data is fetched on-demand - always returns current state
-- Cache TTL is 5 minutes for variables - use `refreshCache: true` for immediate updates
-- Ensure you're in the correct file (plugin reads current file's data)
+### The AI says the plugin isn't connected to a file
 
-## Multi-Instance Support (v1.10.0)
+The plugin has to be running in that file. With several files open, `figma_list_open_files` shows which ones the server can reach.
 
-The Desktop Bridge plugin supports connecting to **multiple MCP server instances** simultaneously. This is useful when:
+### Variables look out of date
 
-- **Claude Desktop** runs both Chat and Code tabs (each spawns a separate MCP server)
-- **Multiple CLI terminals** are running different projects with the MCP
-- **Claude Desktop + Claude Code CLI** are used together
+Variable reads go to Figma, unless the server answers from its cache, which keeps a read for up to 5 minutes. A file's cache is cleared whenever a tool writes to that file, and whenever Figma reports an edit in it. Those reports can arrive up to about a minute late. For a read that's guaranteed fresh, pass `refreshCache: true` to `figma_get_variables`.
 
-### How It Works
+### Component descriptions are empty
 
-1. The MCP server tries port 9223 first. If it's taken, it falls back to 9224, 9225, etc. (up to 9232)
-2. The plugin scans **all 10 ports** on startup and connects to every active server
-3. All events (selection changes, document changes, variables, console logs) are **broadcast to every connected server**
-4. Each server instance independently receives real-time data from Figma
+- Check in Figma that the component actually has a description.
+- Make sure the plugin is running. Without it, the server falls back to the REST API, which often misses descriptions.
 
-### Automatic cleanup of stale servers
+## Several AI apps at once
 
-When an AI client closes, its MCP server should exit. If a server's shutdown hangs (e.g. a network close blocks), it can be left behind as a **zombie** still holding a port — and enough zombies exhaust the 9223–9232 range, forcing new servers onto fallback ports the plugin then connects to instead of the one your client is using. This is the classic *"server running but no plugin connected — restart the plugin"* symptom.
+Each AI app starts its own server, and so does each Claude Desktop tab or terminal running Claude Code. The first server takes port 9223, and the others take the next free port, up to 9232. The plugin connects to all of them and sends each one its events. The window shows how many are connected after **Connected**.
 
-The server guards against this on two fronts:
+**Stale servers:**
+- An AI app that quits can leave its server running, holding a port. To prevent this, servers force their own exit if a clean shutdown hangs.
+- Servers also clear out stale ones that hold a port without advertising themselves, first with `SIGTERM` and then `SIGKILL`.
+- If the count after **Connected** is higher than the number of AI apps you have open, stale servers are present, and the next server start clears them.
 
-- **On shutdown**, a hard backstop forces the process to exit even if graceful close hangs, so zombies aren't created in the first place.
-- **On startup and periodically**, each server reaps orphaned instances that hold a port without a live advertisement file — escalating from `SIGTERM` to `SIGKILL` so a process that ignores `SIGTERM` is still cleared.
+## How it works
 
-The AI-app count after **Connected** in the plugin window is a quick health check: if it's higher than the number of AI clients you actually have open, stale instances are present (and will be reaped on the next server launch).
+```
+AI app ⇄ MCP server ⇄ WebSocket, localhost:9223–9232 ⇄ plugin window (ui.html) ⇄ postMessage ⇄ plugin worker (code.js) ⇄ Figma Plugin API
+```
 
-### Important: One-Time Plugin Update
-
-If you imported the Desktop Bridge plugin **before v1.10.0**, you need to re-import the manifest once to enable multi-port scanning:
-
-1. In Figma: **Plugins → Development → Import plugin from manifest...**
-2. Select the `manifest.json` file from the `figma-desktop-bridge` directory
-3. Run the plugin — it will now scan all ports and connect to all servers
-
-> **Why?** Figma caches plugin files at the application level. Simply restarting the plugin does NOT reload the code from disk. You must re-import the manifest to force Figma to pick up the new multi-port scanning logic.
-
-Without re-importing, the old plugin code only connects to port 9223. If your server fell back to a different port, the plugin won't find it.
+- **Commands:**
+  1. The server sends each command as JSON, `{ id, method, params }`.
+  2. The window passes it to the worker, which runs it against the Figma API.
+  3. The result comes back as `{ id, result }` or `{ id, error }`.
+- **Events:** the window also sends the server events: which file and page are open, selection and document changes, and console output.
 
 ## Development
 
-### File Structure
 ```
 figma-desktop-bridge/
-├── manifest.json    # Plugin configuration
-├── code.js          # Plugin worker (accesses Figma API)
-├── ui.html          # Plugin UI (stores/requests data for MCP access)
-└── README.md        # This file
+├── manifest.json    # plugin configuration
+├── code.js          # plugin worker (Figma API)
+├── ui.html          # plugin window and WebSocket client
+└── README.md        # this file
 ```
 
-### Console Logging
-
-The plugin logs to Figma's console:
-
-**Variables (startup):**
-```
-🌉 [Desktop Bridge] Plugin loaded and ready
-🌉 [Desktop Bridge] Fetching variables...
-🌉 [Desktop Bridge] Found 404 variables in 2 collections
-🌉 [Desktop Bridge] Variables data sent to UI successfully
-🌉 [Desktop Bridge] UI iframe now has variables data accessible via window.__figmaVariablesData
-```
-
-**Components (on-demand):**
-```
-🌉 [Desktop Bridge] Fetching component: 279:2861
-🌉 [Desktop Bridge] Component data ready. Has description: true
-```
-
-**Ready state:**
-```
-🌉 [Desktop Bridge] Ready to handle component requests
-🌉 [Desktop Bridge] Plugin will stay open until manually closed
-```
-
-View logs: **Plugins → Development → Open Console** (Cmd+Option+I on Mac)
+- **Revisions:** `code.js` declares `FORK_PLUGIN_REVISION`. Any change to `code.js`, `ui.html` or `manifest.json` needs a new revision, and `tests/plugin-revision-guard.test.ts` enforces this. The new revision is what makes the update notice appear for people running an older one.
+- **Figma's loader is strict.** It refuses a `code.js`, or an inline `ui.html` script, that contains the word `import` followed by `(`, `//`, `/*`, `<!--` or `-->`, even in a comment. `tests/plugin-assets-parse.test.ts` checks for this.
+- **Console:** **Plugins → Development → Open Console**. The worker's messages start with `🌉 [Desktop Bridge]`, and the window's start with `[MCP Bridge]`.
 
 ## Security
 
-- Plugin network access limited to `localhost` only (for WebSocket bridge)
-- Data never leaves the local machine
-- WebSocket bridge is local-only and unauthenticated — it relies on `localhost` binding for security. Multiple clients may be connected concurrently (one per Figma file). Do not expose the WebSocket port outside `localhost` (e.g., via port forwarding) on untrusted machines
-
-- Uses standard Figma Plugin API (no unofficial APIs)
-- Component requests are scoped to current file only
-
-## Why Desktop Bridge for Components?
-
-Figma's REST API has a known bug where component `description` and `descriptionMarkdown` fields are often missing or outdated. This is particularly problematic for:
-
-- **Local project components** (not published to team libraries)
-- **Unpublished components** in active development
-- **Team collaboration** where descriptions contain important usage guidelines
-
-The Desktop Bridge plugin bypasses this limitation by using the Figma Plugin API (`figma.getNodeByIdAsync()`), which has reliable, real-time access to all component fields including descriptions. This makes it ideal for teams working with local components in shared project files.
+- The plugin can connect only to `localhost`, on ports 9223 to 9232. This is set in its manifest.
+- The WebSocket connection has no authentication. It relies on staying on `localhost`, so don't forward these ports to other machines.
+- The plugin sends file data to the MCP server on your machine. From there it goes to your AI app, which may send it to its model provider.
+- Commands act only on the file the plugin is running in.
 
 ## License
 
-Part of the figma-console-mcp project.
+Part of the figma-console-mcp project (MIT).
