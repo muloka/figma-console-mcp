@@ -18,7 +18,10 @@
        background is Figma's own --figma-color-bg (showUI themeColors);
        --bg-fallback only applies where Figma injects nothing. */
     body[data-theme="dark"] {
+      color-scheme: dark;
       --bg-fallback: #2c2c2c;
+      --scroll-thumb: rgba(255, 255, 255, 0.28);
+      --scroll-thumb-hover: rgba(255, 255, 255, 0.45);
       --text-1: rgba(255, 255, 255, 0.92);
       --text-2: rgba(255, 255, 255, 0.7);
       --text-3: rgba(255, 255, 255, 0.55);
@@ -37,7 +40,10 @@
       --resume-icon: #3ccf7f;
     }
     body[data-theme="light"] {
+      color-scheme: light;
       --bg-fallback: #ffffff;
+      --scroll-thumb: rgba(0, 0, 0, 0.25);
+      --scroll-thumb-hover: rgba(0, 0, 0, 0.42);
       --text-1: rgba(0, 0, 0, 0.9);
       --text-2: rgba(0, 0, 0, 0.62);
       --text-3: rgba(0, 0, 0, 0.58);
@@ -289,6 +295,34 @@
     .log-entries {
       max-height: 160px;
       overflow-y: auto;
+    }
+    /* Outside macOS, Chromium draws a bright scrollbar with arrows. There the
+       log gets a thin one in the theme's colours; macOS keeps its overlay
+       scrollbar (body[data-scrollbars] is set from the platform at startup). Only
+       ::-webkit-scrollbar: setting scrollbar-width or scrollbar-color would
+       turn these rules off in Chromium. */
+    body[data-scrollbars="thin"] .log-entries {
+      padding-right: 4px;
+    }
+    body[data-scrollbars="thin"] .log-entries::-webkit-scrollbar {
+      width: 8px;
+    }
+    body[data-scrollbars="thin"] .log-entries::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    body[data-scrollbars="thin"] .log-entries::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+    body[data-scrollbars="thin"] .log-entries::-webkit-scrollbar-thumb {
+      background-color: var(--scroll-thumb);
+      border: 1px solid transparent;
+      background-clip: content-box;
+      border-radius: 4px;
+    }
+    body[data-scrollbars="thin"] .log-entries::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scroll-thumb-hover);
     }
     .log-entry {
       display: flex;
@@ -1981,6 +2015,13 @@
     if (window.matchMedia) {
       window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
     }
+
+    // The thin log scrollbar (see the styles) is for platforms other than
+    // macOS, which keeps its own overlay scrollbar.
+    (function markScrollbarPlatform() {
+      var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+      if (!/mac/i.test(platform)) document.body.dataset.scrollbars = 'thin';
+    })();
 
 
     // ============================================================================
