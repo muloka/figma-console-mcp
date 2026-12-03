@@ -20,7 +20,7 @@ This fork is published on npm as **`@muloka/figma-console-mcp`**. The unscoped `
 
 **Best for:** anyone who wants the full set of tools with automatic updates.
 
-**What you get:** all 112 tools, including design creation, variable management, component instantiation and design-to-code workflows, plus the Desktop Bridge plugin.
+**What you get:** all 112 tools, including design creation, variable management, component instantiation and design-to-code workflows, plus the Toko Relay plugin.
 
 ### Before you start
 
@@ -31,6 +31,8 @@ You need:
 - **An MCP client**, such as Claude Code, Claude Desktop, Cursor or Windsurf.
 
 ### Step 1: Get your Figma token
+
+The token is optional. Without it, everything that works through the plugin still works: variable reads, component search and details, writes, screenshots, FigJam, Slides and `figma_execute`, on any Figma plan. The tools that read through Figma's REST API need it: version history, comments, styles, full file data, component images and development specs, the design-system kit, design parity, component docs, library components and PDF screenshots. To go without one, skip this step and leave `FIGMA_ACCESS_TOKEN` out of the configuration in step 2.
 
 1. Open [Manage personal access tokens](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) in Figma's help.
 2. Follow the steps to **create a new personal access token**.
@@ -217,7 +219,7 @@ npm run build:local
 
 ### Step 2: Get a Figma token
 
-Same as [Step 1 of the NPX setup](#step-1-get-your-figma-token).
+Optional. Same as [Step 1 of the NPX setup](#step-1-get-your-figma-token).
 
 ### Step 3: Configure your MCP client
 
@@ -298,7 +300,8 @@ GitHub Copilot supports MCP servers from VS Code 1.102.
 
 - VS Code 1.102 or later
 - The GitHub Copilot extension, installed and active
-- Node.js 22 or later, and a Figma personal access token
+- Node.js 22 or later
+- Optionally, a Figma personal access token ([what it's for](#step-1-get-your-figma-token))
 
 ### Quick setup (CLI)
 
@@ -348,7 +351,7 @@ OpenAI Codex sets up MCP servers in a settings screen instead of a JSON file. Yo
 - The [OpenAI Codex desktop app](https://openai.com/codex/get-started/)
 - Node.js 22 or later
 - Figma Desktop
-- A Figma personal access token ([get one](#step-1-get-your-figma-token))
+- Optionally, a Figma personal access token ([what it's for](#step-1-get-your-figma-token))
 
 ### Step 1: Add the MCP server
 
@@ -400,7 +403,7 @@ The Codex fields match the [JSON config](#step-2-configure-your-mcp-client) that
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | "Cannot connect to Figma Desktop" | The plugin isn't running | Install the plugin and run it in your Figma file |
-| "FIGMA_ACCESS_TOKEN not configured" | Missing or wrong token | Check the token in your config. It must start with `figd_` |
+| "FIGMA_ACCESS_TOKEN not configured" | The tool reads through Figma's REST API, and no token is set | Add a token to your config ([Step 1](#step-1-get-your-figma-token)). It starts with `figd_` |
 | "Command not found: node" | Node.js isn't installed | Install Node.js 22 or later from nodejs.org |
 | Tools don't appear in the MCP client | Config not loaded | Quit and reopen your MCP client |
 | Port 9223 already in use | Another server, or a stale one | Nothing to do: the server takes the next free port up to 9232 and clears stale servers on start |
