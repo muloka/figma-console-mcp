@@ -157,7 +157,7 @@ figma_get_status()
   "mode": "local",
   "setup": {
     "valid": true,
-    "message": "✅ Figma Desktop connected via WebSocket (Desktop Bridge Plugin)"
+    "message": "✅ Connected to Figma Desktop via WebSocket Bridge"
   }
 }
 ```
@@ -170,8 +170,7 @@ figma_get_status()
     "valid": false,
     "message": "❌ No connection to Figma Desktop",
     "setupInstructions": {
-      "step1": "Install Desktop Bridge Plugin: Figma → Plugins → Development → Import from manifest",
-      "step2": "Run the plugin in your Figma file"
+      "instructions": "Open the Toko Relay plugin in Figma (Plugins → Development → Toko Relay (formerly Figma Desktop Bridge)). No special launch flags needed. Plugin manifest: /Users/you/.figma-console-mcp/toko-relay/manifest.json"
     }
   }
 }
@@ -3000,7 +2999,7 @@ Common errors:
 - `"Failed to connect to browser"` - Browser initializing or connection issue
 - `"Invalid Figma URL"` - Check URL format
 - `"Node not found"` - Verify node ID is correct
-- `"Desktop Bridge plugin not found"` - Ensure plugin is running in Figma
+- `"Toko Relay plugin not found"` - Ensure the plugin is running in Figma
 - `"Invalid hex color"` - Check hex format (use #RGB, #RGBA, #RRGGBB, or #RRGGBBAA)
 
 See [Troubleshooting Guide](TROUBLESHOOTING.md) for detailed solutions.

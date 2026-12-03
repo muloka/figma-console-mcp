@@ -171,26 +171,36 @@ Find your client's MCP config file and add:
 
 ### Step 3: Connect to Figma Desktop (~2 min)
 
-#### Install the Desktop Bridge Plugin
+#### Install the plugin
 
-The Desktop Bridge Plugin connects via WebSocket — no special Figma launch flags needed, and it persists across Figma restarts.
+The plugin, the Desktop Bridge in these docs, is called **Toko Relay** in Figma's menus. It connects via WebSocket — no special Figma launch flags needed, and it persists across Figma restarts.
 
-> **Stable import path:** The MCP server automatically copies plugin files to `~/.figma-console-mcp/plugin/` on startup. Import from this path — it never changes between npm updates.
+> **Import folder:** The MCP server automatically copies the plugin files to `~/.figma-console-mcp/toko-relay/` on startup. Import from this folder — it never changes between npm updates.
 
 1. **Open Figma Desktop** (normal launch, no special flags)
 2. In Figma, go to **Plugins** → **Development** → **Import plugin from manifest...**
-3. Navigate to `~/.figma-console-mcp/plugin/manifest.json` and select it
-4. Click **"Open"** — the plugin appears in your Development plugins list
-5. **Run the plugin** in your Figma file (Plugins → Development → Figma Desktop Bridge)
-6. The plugin scans ports 9223–9232 on launch, connects to the first available MCP server, and shows `Local · ready` in its status pill.
+3. Navigate to `~/.figma-console-mcp/toko-relay/manifest.json` and select it. On macOS the folder is hidden: press **Cmd+Shift+G** in the file dialog and paste the path.
+4. Click **"Open"** — the plugin appears in your Development plugins list as Toko Relay
+5. **Run the plugin** in your Figma file (Plugins → Development → Toko Relay)
+6. The plugin scans ports 9223–9232 on launch and connects to your MCP server. Its window shows a green check, **Connected**, and **Ready**.
 
-> **About plugin updates.** Figma caches plugin files (`code.js` and `ui.html`) at the application level. The MCP server keeps the stable path at `~/.figma-console-mcp/plugin/` in sync with the running build on every startup, but Figma uses its cached copy until you re-import.
+> **About plugin updates.** Figma caches plugin files (`code.js` and `ui.html`) at the application level. The MCP server keeps `~/.figma-console-mcp/toko-relay/` in sync with the running build on every startup, but Figma uses its cached copy until you re-import.
 >
-> **Re-importing is _required_ only when the release notes call it out** (typically when the plugin adds a new method the server needs — e.g. v1.22.4 and v1.10.0). For wire-compatible upgrades, re-importing is optional and only refreshes plugin-side cosmetic touches (status-pill copy, `pluginVersion` reporting). When you do re-import: Plugins → Manage plugins → re-import `~/.figma-console-mcp/plugin/manifest.json`.
+> **Re-importing is _required_ only when the release notes call it out** (typically when the plugin adds a new method the server needs). When the server ships a newer plugin than yours, `figma_get_status` reports `pluginUpdateAvailable` and the plugin window shows **Plugin update available**. To re-import: Plugins → Development → Import plugin from manifest…, then choose `~/.figma-console-mcp/toko-relay/manifest.json` again.
 
-> **Alternative path:** If `~/.figma-console-mcp/plugin/` doesn't exist yet (first run), you can find the path by running `npx figma-console-mcp@latest --print-path` or checking the `pluginPath` field in `figma_get_status`.
+> **Alternative path:** If `~/.figma-console-mcp/toko-relay/` doesn't exist yet (first run), you can find the path by running `npx @muloka/figma-console-mcp --print-path` or checking the `pluginPath` field in `figma_get_status`.
 
-**📖 [Desktop Bridge Plugin Documentation](https://github.com/southleft/figma-console-mcp/tree/main/figma-desktop-bridge)**
+**📖 [Plugin documentation](https://github.com/muloka/figma-console-mcp/tree/main/figma-desktop-bridge)**
+
+#### Moving from Figma Desktop Bridge
+
+From 0.6.6 the plugin has its own name, **Toko Relay**, and its own plugin ID, so Figma treats it as a new plugin rather than an update of the one you have. The server copies it to `~/.figma-console-mcp/toko-relay/` and leaves the old `~/.figma-console-mcp/plugin/` folder alone.
+
+1. **Import the new folder, not the old one:** Plugins → Development → Import plugin from manifest…, then choose `~/.figma-console-mcp/toko-relay/manifest.json`. Re-importing `~/.figma-console-mcp/plugin/manifest.json` keeps you on the old plugin.
+2. **Run Toko Relay** in your files: Plugins → Development → Toko Relay.
+3. **Remove the old entry:** Plugins → Development → Manage plugins in development, then remove Figma Desktop Bridge.
+
+Until you switch, the old plugin keeps working with the new server. Its window shows an update notice, and `figma_get_status` reports `pluginUpdateAvailable` with these steps.
 
 #### Multi-Instance / Port Conflicts
 
@@ -315,7 +325,7 @@ Edit your client's MCP config file:
 
 ### Step 4: Connect to Figma Desktop
 
-Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min) above — install the Desktop Bridge Plugin.
+Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min) above — install the plugin.
 
 ### Step 5: Restart Your MCP Client and Test
 
@@ -434,7 +444,7 @@ Here's what the completed configuration looks like:
 
 ### Step 2: Connect to Figma Desktop
 
-Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min) above — install the Desktop Bridge Plugin in Figma.
+Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min) above — install the plugin in Figma.
 
 ### Step 3: Test It
 
@@ -444,7 +454,7 @@ Start a new thread in Codex and try:
 Use the Figma Console connector to check Figma status
 ```
 
-If the Desktop Bridge plugin isn't running yet, the server will connect but report that Figma Desktop isn't linked. Run the plugin in your Figma file (Plugins → Development → Figma Desktop Bridge) and ask Codex to check again.
+If the Desktop Bridge plugin isn't running yet, the server will connect but report that Figma Desktop isn't linked. Run the plugin in your Figma file (Plugins → Development → Toko Relay) and ask Codex to check again.
 
 ### Equivalent JSON Config
 
@@ -458,7 +468,7 @@ For reference, the Codex GUI fields map directly to the [NPX JSON configuration]
 
 | Symptom | Likely Cause | Fix |
 |---------|--------------|-----|
-| "Failed to connect to Figma Desktop" | No transport available | Install Desktop Bridge Plugin and run it in your Figma file |
+| "Failed to connect to Figma Desktop" | No transport available | Install the plugin and run it in your Figma file |
 | "FIGMA_ACCESS_TOKEN not configured" | Missing or wrong token | Check token in config, must start with `figd_` |
 | "Command not found: node" | Node.js not installed | Install Node.js 18+ from nodejs.org |
 | Tools not appearing in MCP client | Config not loaded | Restart your MCP client completely |
@@ -534,7 +544,7 @@ If you set up before v1.10.0, add `"ENABLE_MCP_APPS": "true"` to the `env` secti
 
 1. **Try example prompts:** See [Use Cases](use-cases) for workflow examples
 2. **Explore all tools:** See [Tools Reference](tools) for the complete tool list
-3. **Learn about the Desktop Bridge plugin:** See [Desktop Bridge README](https://github.com/southleft/figma-console-mcp/tree/main/figma-desktop-bridge) for advanced configuration
+3. **Learn about the plugin:** See its [README](https://github.com/muloka/figma-console-mcp/tree/main/figma-desktop-bridge) for advanced configuration
 
 ---
 

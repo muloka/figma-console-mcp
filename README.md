@@ -52,9 +52,9 @@ claude mcp add figma-console -s user -e FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN -- np
 
 Restart the client afterwards.
 
-### 3. Import the Desktop Bridge plugin
+### 3. Import the plugin
 
-The server keeps the plugin at a stable path, `~/.figma-console-mcp/plugin/manifest.json`, and refreshes it on every start. To print the exact path:
+The plugin is called **Toko Relay** in Figma's menus. The server keeps it in its own folder, `~/.figma-console-mcp/toko-relay/`, and refreshes the files on every start. To print the exact path of its `manifest.json`:
 
 ```bash
 npx @muloka/figma-console-mcp --print-path
@@ -62,7 +62,9 @@ npx @muloka/figma-console-mcp --print-path
 
 In Figma Desktop, open a file, then **Plugins → Development → Import plugin from manifest…** and pick that `manifest.json`. On macOS the folder is hidden, so the file dialog won't show it: press **Cmd+Shift+G** in the dialog and paste the path.
 
-Run the plugin in each file you want the agent to work in. It scans ports 9223–9232 and connects to your running server on its own. Ask your agent to *"check Figma status"* (`figma_get_status`) to confirm the connection.
+Run it from **Plugins → Development → Toko Relay** in each file you want the agent to work in. It scans ports 9223–9232 and connects to your running server on its own. Ask your agent to *"check Figma status"* (`figma_get_status`) to confirm the connection.
+
+**Already using Figma Desktop Bridge?** From 0.6.6 the plugin has its own name and plugin ID, so Figma treats it as a new plugin rather than an update. Import the new folder's `manifest.json` as above, not the old `~/.figma-console-mcp/plugin/` one, then remove the old entry: **Plugins → Development → Manage plugins in development**. Until you switch, the old plugin keeps working and shows an update notice.
 
 ### When to re-import the plugin
 
@@ -71,9 +73,9 @@ Figma caches plugin files (`code.js`, `ui.html`) and keeps using its cached copy
 - **Re-import when a release says `figma-desktop-bridge/` changed.** Otherwise the new server stays compatible with the plugin you have.
 - **The server tells you when a re-import is needed (from 0.6.1).**
   - The plugin's `PLUGIN_VERSION` tracks the upstream lineage it was vendored from (currently 1.35.0), so it never changes for this fork's own plugin edits.
-  - The plugin therefore also reports a fork revision. When yours is older than the one the server ships, `figma_get_status` and `figma_diagnose` report `pluginUpdateAvailable`, and the plugin shows its update banner.
+  - The plugin therefore also reports a fork revision. When yours is older than the one the server ships, `figma_get_status` and `figma_diagnose` report `pluginUpdateAvailable`, and the plugin window shows **Plugin update available**.
   - Plugins imported before 0.6.1 don't report a revision, so they're flagged once; re-importing clears it.
-- To re-import: **Plugins → Manage plugins**, then import the same `manifest.json` again.
+- To re-import: **Plugins → Development → Import plugin from manifest…**, then choose the same `manifest.json` again.
 
 ---
 
@@ -178,6 +180,11 @@ With `ENABLE_MCP_APPS=true`, hosts that support [MCP Apps](https://github.com/mo
   - Read-only tools clear nothing, and neither does a write rejected before it reaches Figma.
   - Edits you make by hand in Figma still wait for the edit event, as before.
 - **Fetch warnings in every design-system tool (0.6.5)** — when the plugin's component scan or variable read fails, `figma_get_component_details` and `figma_get_token_values` now say so in a `warnings` list, as `figma_get_design_system_summary` and `figma_search_components` already did. Before, they answered from the partial data without a word, so a failed component scan read as "component not found".
+- **The plugin's own name and folder (0.6.6)** — the plugin is **Toko Relay**, with its own plugin ID, so Figma lists it apart from upstream's Figma Desktop Bridge. The server copies it to `~/.figma-console-mcp/toko-relay/` and no longer writes `~/.figma-console-mcp/plugin/`. While people switch, messages that send you to the plugin give both names, and an older plugin gets the steps: import the new folder, then remove the old entry (see [step 3](#3-import-the-plugin)).
+- **No cloud pairing (0.6.6)** — the plugin no longer carries upstream's cloud pairing, and its manifest allows network access to localhost only.
+- **A quieter plugin window (0.6.6)** — two short status lines, with Pause or Resume, Activity and Minimize on one row underneath. It reads "Ready" until your AI acts, then the time and the last action; a failed action turns that line red. Minimize shrinks the window to one row at the same width, and the plugin remembers that across files and restarts. The plugin and server versions are at the top of the open activity log.
+- **Logged errors keep their details (0.6.6)** — an error the server logs keeps its message and stack trace. Before, many came out as `{}`.
+- **The arranger cleans up after a failure (0.6.6)** — when `figma_arrange_component_set` fails before the set moves into its new container, it removes the layers it created in that run. Once the set has moved it removes nothing, and a layer it couldn't remove is reported.
 - **Honest error reporting** — the eight single-op variable/collection/mode write tools check the bridge's result envelope, so a plugin-side failure surfaces its real error text instead of a false success or a masking TypeError; batch-create failure rows identify variables that were created before the throw (`created`/`id`/`valueSet: false`).
 - **Mode-limit safety** — `figma_setup_design_tokens` and `figma_create_variable_collection` roll the collection back on a mode-limit failure instead of orphaning it, and the setup tool returns your file's real ceiling as `planModeLimit`; the schema's stale 4-mode cap is now a 40 sanity bound (current Figma plans allow 10/20/unlimited — the runtime limit governs).
 - **No orphaned nodes on failure** — `figma_create_connector` validates endpoints before creating, and create-child / add-text-to-slide / create-table remove their partially-created node on error; batch stickies report the id of any sticky a failed row left behind. `figma_create_child` also gains the POLYGON/STAR/VECTOR types the plugin always supported.

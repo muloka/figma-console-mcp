@@ -16,8 +16,8 @@ The fix lives in **both** the server and the redesigned Desktop Bridge plugin, s
 1. **Update the package** so your MCP client launches v1.31.0+ (NPX users get it automatically on next launch; pinned versions should bump to `figma-console-mcp@1.31.0` or later).
 2. **Re-import the plugin** — Figma caches plugin files at the application level, so restarting your MCP client alone will *not* pick up the new plugin UI:
    - Figma Desktop → **Plugins → Development → Import plugin from manifest…**
-   - Select `~/.figma-console-mcp/plugin/manifest.json` (the stable path the server maintains automatically)
-3. Run the Desktop Bridge plugin in your file. It auto-connects.
+   - Select `~/.figma-console-mcp/toko-relay/manifest.json` (the folder the server maintains automatically)
+3. Run the plugin in your file (**Plugins → Development → Toko Relay**). It auto-connects.
 
 > **You only have to do this once.** After you're on v1.31.0+, future updates go back to *not* needing a re-import unless a release explicitly says so.
 
@@ -55,7 +55,7 @@ Then reload the Desktop Bridge plugin in Figma — the watchdog reconnects to th
 >
 > 1. Open Figma Desktop normally (no special flags needed)
 > 2. Go to **Plugins → Development → Import plugin from manifest...**
-> 3. Select `~/.figma-console-mcp/plugin/manifest.json` (stable path created automatically by the MCP server)
+> 3. Select `~/.figma-console-mcp/toko-relay/manifest.json` (folder created automatically by the MCP server)
 > 4. Run the plugin in your Figma file — it auto-connects via WebSocket
 >
 > ✅ Re-importing the manifest after a package update is **optional**. Most upgrades stay wire-compatible with the previous plugin — you'll still get all functional changes. Re-import only when release notes specifically call for it (typical for plugin-side method additions), or when you want the latest cosmetic touches (status-pill copy, `pluginVersion` reporting).
@@ -73,7 +73,7 @@ You should see something like:
 {
   "setup": {
     "valid": true,
-    "message": "✅ Figma Desktop connected via WebSocket (Desktop Bridge Plugin)"
+    "message": "✅ Connected to Figma Desktop via WebSocket Bridge"
   }
 }
 ```
@@ -90,25 +90,25 @@ If you see `"valid": false`, the AI will provide step-by-step setup instructions
 
 #### Plugin Not Appearing in Development Plugins
 **Cause:** Plugin manifest not imported.
-**Fix:** Go to Figma → Plugins → Development → Import plugin from manifest... → select `figma-desktop-bridge/manifest.json`.
+**Fix:** Go to Figma → Plugins → Development → Import plugin from manifest... → select `~/.figma-console-mcp/toko-relay/manifest.json` (`npx @muloka/figma-console-mcp --print-path` prints the path). It's listed as **Toko Relay**.
 
 #### Port 9223 Already in Use
 **Cause:** Another MCP server instance or orphaned process is running on port 9223.
 **Fix:** The server automatically cleans up orphaned MCP processes on startup and falls back to the next available port in the range 9223–9232. The plugin scans the whole range on launch and picks up whichever port the server bound to.
 
-#### Plugin Shows "MCP scanning" or "Retry"
+#### Plugin Shows "Looking for your AI app"
 **Cause:** The MCP server is not running yet, or all ports 9223–9232 are occupied.
 **Fix:** Start your MCP client (Claude Code, Cursor, etc.) so the MCP server process starts. On v1.31.0+ the plugin's watchdog keeps probing and connects on its own the moment a server appears — you don't need to restart anything. If ports are jammed by stale processes from *before* you upgraded, see [Start Here → Last resort](#last-resort--manually-clear-leftover-zombies-rarely-needed); going forward the server's reaper clears orphans on startup and every 5 minutes automatically.
 
-#### Plugin Shows "No MCP server found"
-**Cause:** The plugin scanned every port in 9223–9232 and got no response.
+#### Plugin Shows "Couldn't connect"
+**Cause:** You pressed Try again or Resume, and no MCP server answered on ports 9223–9232 within 10 seconds.
 **Fix:** Make sure an MCP client is running with figma-console-mcp configured. Check `figma_get_status` from your AI client.
 
 #### Orphaned MCP Processes Filling Port Range
 **Cause:** MCP clients can leave orphaned MCP server processes running after tabs/windows close (a known Claude Desktop issue, and the original root cause of the recurring "not connected until restart" reports).
 **Fix (v1.31.0+):** The server now force-kills orphans it finds — escalating `SIGTERM` → `SIGKILL` so even a hung process that ignores a graceful shutdown is cleared — on startup *and* on a 5-minute background sweep. A shutdown backstop also prevents a server from zombifying in the first place. In normal use you should never need to intervene. To inspect (not kill) what's holding ports: `lsof -i :9223-9232 | grep LISTEN`. To force-clear leftovers from before you upgraded, see [Start Here → Last resort](#last-resort--manually-clear-leftover-zombies-rarely-needed).
 
-> **Stable plugin path:** The MCP server automatically copies plugin files to `~/.figma-console-mcp/plugin/` on startup. Import from this path instead of the volatile npx cache path. Re-importing after a package update is optional — only required when the release notes call for it.
+> **Plugin folder:** The MCP server automatically copies plugin files to `~/.figma-console-mcp/toko-relay/` on startup. Import from this path instead of the volatile npx cache path. Re-importing after a package update is optional — only required when the release notes call for it.
 
 #### Running in Docker
 **Cause:** The WebSocket server binds to `localhost` by default, which is unreachable from the Docker host.
@@ -180,7 +180,7 @@ figma_get_status()
 `bridge.connected` should be `true`, and `bridge.file.name` should match the file you're working in.
 
 #### Re-run the plugin in Figma
-The Desktop Bridge plugin captures `console.log/warn/error/info/debug` from its own QuickJS sandbox. Open the file, run **Plugins → Development → Figma Console Desktop Bridge**, then trigger your work.
+The Desktop Bridge plugin captures `console.log/warn/error/info/debug` from its own QuickJS sandbox. Open the file, run **Plugins → Development → Toko Relay**, then trigger your work.
 
 #### Check log levels
 ```
@@ -289,7 +289,7 @@ figma_clear_console()
 **4. Re-import the Manifest Only When Needed**
 - Figma Desktop caches plugin files at the application level
 - Re-importing is **optional for most updates** (wire-compatible upgrades) and only required when the release notes specifically say so (e.g. when the plugin adds new methods)
-- When required: re-import `~/.figma-console-mcp/plugin/manifest.json` (Plugins → Manage plugins → re-import)
+- When required: re-import `~/.figma-console-mcp/toko-relay/manifest.json` (Plugins → Development → Import plugin from manifest…)
 
 **5. Check Error Messages**
 - Errors are prefixed `[figma-console-mcp]` so you can tell them apart from other MCPs

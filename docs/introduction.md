@@ -179,7 +179,7 @@ Get all 112 tools including design creation, variable management, and component 
     Add the server config with your token to Claude Code, Cursor, Windsurf, Claude Desktop, or any MCP client
   </Step>
   <Step title="Connect to Figma Desktop">
-    Install the Desktop Bridge Plugin — one-time import, no debug flags needed. Run it in your Figma file to connect.
+    Install the plugin — one-time import, no debug flags needed. Run it in your Figma file to connect.
   </Step>
   <Step title="Restart Your MCP Client">
     Restart your MCP client to load the new config

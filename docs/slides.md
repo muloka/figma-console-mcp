@@ -245,8 +245,8 @@ If a Slides tool is called while connected to a Figma Design file or FigJam boar
   <Step title="Open a Figma Slides Presentation">
     Open any Figma Slides presentation in Figma Desktop. You can create a new presentation from the Figma home screen or open an existing one.
   </Step>
-  <Step title="Run the Desktop Bridge Plugin">
-    Launch the Desktop Bridge plugin from **Plugins > Development > Figma Desktop Bridge**. The plugin connects to the MCP server and reports that the editor type is Slides.
+  <Step title="Run the Plugin">
+    Launch the plugin from **Plugins > Development > Toko Relay**. The plugin connects to the MCP server and reports that the editor type is Slides.
   </Step>
   <Step title="Ask Your AI Assistant to Help">
     Start with a simple prompt like *"List all slides in my presentation"* to verify the connection, then move on to more complex workflows like setting transitions, restructuring decks, and adding content.

@@ -1,4 +1,4 @@
-# Figma Desktop Bridge
+# Toko Relay (the Desktop Bridge plugin)
 
 A Figma plugin that bridges the Variables API and Component descriptions to MCP (Model Context Protocol) clients without requiring an Enterprise plan.
 
@@ -39,10 +39,10 @@ The server supports multi-instance operation — if port 9223 is already in use,
 
 1. **Open Figma Desktop**
 2. **Go to Plugins → Development → Import plugin from manifest...**
-3. **Navigate to:** `/path/to/figma-console-mcp/figma-desktop-bridge/manifest.json`
+3. **Navigate to:** `~/.figma-console-mcp/toko-relay/manifest.json`, the folder the MCP server keeps up to date (`npx @muloka/figma-console-mcp --print-path` prints it). On macOS the folder is hidden: press **Cmd+Shift+G** in the file dialog and paste the path.
 4. **Click "Open"**
 
-The plugin will appear in your Development plugins list as "Figma Desktop Bridge".
+The plugin will appear in your Development plugins list as "Toko Relay". If you still have the older "Figma Desktop Bridge" entry, see [Moving from Figma Desktop Bridge](../docs/setup.md#moving-from-figma-desktop-bridge).
 
 ### Manual Installation
 
@@ -63,8 +63,8 @@ cd figma-desktop-bridge
 ### Running the Plugin
 
 1. **Open your Figma file** with variables and/or components
-2. **Run the plugin:** Right-click → Plugins → Development → Figma Desktop Bridge
-3. **Wait for confirmation:** the status strip turns green and shows `READY`
+2. **Run the plugin:** Right-click → Plugins → Development → Toko Relay
+3. **Wait for confirmation:** the window shows a green check, **Connected**, and **Ready**
 
 The plugin will:
 - Fetch all local variables and collections on startup
@@ -182,7 +182,7 @@ The plugin follows Figma's light/dark theme automatically — there is no separa
 - Try **Plugins → Development → Refresh plugin list**
 
 ### "No plugin UI found with variables data" or "No plugin UI found with requestComponentData"
-- Ensure plugin is running (check for open plugin window showing "✓ Desktop Bridge active")
+- Ensure the plugin is running (its window shows a green check and **Connected**)
 - Try closing and reopening the plugin
 - Check browser console for errors (Plugins → Development → Open Console)
 
@@ -198,7 +198,7 @@ The plugin follows Figma's light/dark theme automatically — there is no separa
 - Check that the nodeId is correct (format: "123:456")
 
 ### Component request times out
-- Ensure plugin is running and shows "Desktop Bridge active"
+- Ensure the plugin is running and shows **Connected**
 - Check that the component exists in the current file
 - Verify nodeId format is correct
 - Timeout is set to 10 seconds - complex files may take longer
@@ -207,7 +207,7 @@ The plugin follows Figma's light/dark theme automatically — there is no separa
 - Verify the MCP server is running (it starts the WebSocket server on port 9223)
 - Check that the plugin is open in Figma — the WebSocket client is in the plugin UI
 - Check the browser console (Plugins > Development > Open Console) for `[MCP Bridge] WebSocket connected to port 9223`
-- **You usually don't need to restart the plugin.** If you opened it before starting the MCP server, the background watchdog reconnects automatically within ~12s once a server appears; the `Reconnect` button forces it immediately. The status strip and the `N server(s)` badge reflect the live connection state.
+- **You usually don't need to restart the plugin.** If you opened it before starting the MCP server, the background watchdog reconnects automatically within ~12s once a server appears; the **Try again** button forces it immediately. The window's first line shows the live connection state, with the number of connected AI apps after **Connected**.
 - As of v1.10.0, multiple MCP servers can run simultaneously on different ports (9223–9232). If tools aren't working on a fallback port, re-import the plugin manifest to enable multi-port scanning.
 - **Custom ports:** the plugin scans ports 9223–9232 automatically. The `FIGMA_WS_PORT` env var sets the preferred starting port. Multi-instance support works out of the box within this range.
 
@@ -241,7 +241,7 @@ The server guards against this on two fronts:
 - **On shutdown**, a hard backstop forces the process to exit even if graceful close hangs, so zombies aren't created in the first place.
 - **On startup and periodically**, each server reaps orphaned instances that hold a port without a live advertisement file — escalating from `SIGTERM` to `SIGKILL` so a process that ignores `SIGTERM` is still cleared.
 
-The `N server(s)` badge in the plugin is a quick health check: if it's higher than the number of AI clients you actually have open, stale instances are present (and will be reaped on the next server launch).
+The AI-app count after **Connected** in the plugin window is a quick health check: if it's higher than the number of AI clients you actually have open, stale instances are present (and will be reaped on the next server launch).
 
 ### Important: One-Time Plugin Update
 

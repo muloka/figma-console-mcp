@@ -208,8 +208,8 @@ If a FigJam tool is called while connected to a Figma Design file, it returns a 
   <Step title="Open a FigJam Board">
     Open any FigJam board in Figma Desktop. You can create a new board from the Figma home screen or open an existing one.
   </Step>
-  <Step title="Run the Desktop Bridge Plugin">
-    Launch the Desktop Bridge plugin from **Plugins > Development > Figma Desktop Bridge**. The plugin connects to the MCP server and reports that the editor type is FigJam.
+  <Step title="Run the Plugin">
+    Launch the plugin from **Plugins > Development > Toko Relay**. The plugin connects to the MCP server and reports that the editor type is FigJam.
   </Step>
   <Step title="Ask Your AI Assistant to Create">
     Start with a simple prompt like *"Create a yellow sticky note that says Hello from AI"* to verify the connection, then move on to more complex workflows like flowcharts, tables, and batch operations.
