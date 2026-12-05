@@ -1427,7 +1427,18 @@ function compareMetadata(node: any, componentMeta: any, codeSpec: CodeSpec, disc
 // Action Item Generator
 // ============================================================================
 
-function generateActionItems(
+/**
+ * A figma_execute script that sets one numeric property on a node. Returns
+ * undefined when the value is not a finite number (a CSS string such as "8px"),
+ * so no suggested code fails to parse.
+ */
+function setPropertyCode(nodeId: string, prop: string, value: unknown): string | undefined {
+	const n = typeof value === "number" ? value : Number(value);
+	if (!Number.isFinite(n)) return undefined;
+	return `const node = await figma.getNodeByIdAsync(${JSON.stringify(nodeId)}); if (node && "${prop}" in node) { node.${prop} = ${n}; }`;
+}
+
+export function generateActionItems(
 	discrepancies: ParityDiscrepancy[],
 	nodeId: string,
 	canonicalSource: "design" | "code",
@@ -1462,15 +1473,17 @@ function generateActionItems(
 							strokes: [{ type: "SOLID", color: String(d.codeValue) }],
 						};
 					} else if (d.property === "borderRadius" && d.codeValue) {
-						item.figmaTool = "figma_execute";
-						item.figmaToolParams = {
-							code: `const node = figma.getNodeById("${nodeId}"); if (node && "cornerRadius" in node) { node.cornerRadius = ${d.codeValue}; }`,
-						};
+						const code = setPropertyCode(nodeId, "cornerRadius", d.codeValue);
+						if (code) {
+							item.figmaTool = "figma_execute";
+							item.figmaToolParams = { code };
+						}
 					} else if (d.property === "borderWidth" && d.codeValue) {
-						item.figmaTool = "figma_execute";
-						item.figmaToolParams = {
-							code: `const node = figma.getNodeById("${nodeId}"); if (node && "strokeWeight" in node) { node.strokeWeight = ${d.codeValue}; }`,
-						};
+						const code = setPropertyCode(nodeId, "strokeWeight", d.codeValue);
+						if (code) {
+							item.figmaTool = "figma_execute";
+							item.figmaToolParams = { code };
+						}
 					}
 					break;
 
@@ -1479,10 +1492,11 @@ function generateActionItems(
 						const prop = d.property;
 						if (["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap"].includes(prop)) {
 							const figmaProp = prop === "gap" ? "itemSpacing" : prop;
-							item.figmaTool = "figma_execute";
-							item.figmaToolParams = {
-								code: `const node = figma.getNodeById("${nodeId}"); if (node && "${figmaProp}" in node) { node.${figmaProp} = ${d.codeValue}; }`,
-							};
+							const code = setPropertyCode(nodeId, figmaProp, d.codeValue);
+							if (code) {
+								item.figmaTool = "figma_execute";
+								item.figmaToolParams = { code };
+							}
 						} else if (prop === "width" || prop === "height") {
 							item.figmaTool = "figma_resize_node";
 							item.figmaToolParams = {

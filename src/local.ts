@@ -89,6 +89,7 @@ import { registerSlidesTools } from "./core/slides-tools.js";
 import { registerSlotTools } from "./core/slot-tools.js";
 import { applyToolAnnotations } from "./core/tool-annotations.js";
 import { currentCallFiles } from "./core/call-context.js";
+import { buildSelectionDetailsScript, selectionDetailsFields } from "./core/selection-details.js";
 
 const logger = createChildLogger({ component: "local-server" });
 
@@ -1669,32 +1670,12 @@ class LocalFigmaConsoleMCP {
 					if (verbose && selection.nodes.length > 0 && selection.nodes.length <= 10) {
 						try {
 							const connector = await this.getDesktopConnector();
-							const nodeIds = selection.nodes.map((n: any) => `"${n.id}"`).join(",");
+							const nodeIds = selection.nodes.map((n: any) => String(n.id));
 							const details = await connector.executeCodeViaUI(
-								`var ids = [${nodeIds}];
-								var results = [];
-								for (var i = 0; i < ids.length; i++) {
-									var node = figma.getNodeById(ids[i]);
-									if (!node) continue;
-									var info = { id: node.id, name: node.name, type: node.type };
-									if ('fills' in node) info.fills = node.fills;
-									if ('strokes' in node) info.strokes = node.strokes;
-									if ('effects' in node) info.effects = node.effects;
-									if ('characters' in node) info.characters = node.characters;
-									if ('fontSize' in node) info.fontSize = node.fontSize;
-									if ('fontName' in node) info.fontName = node.fontName;
-									if ('opacity' in node) info.opacity = node.opacity;
-									if ('cornerRadius' in node) info.cornerRadius = node.cornerRadius;
-									if ('componentProperties' in node) info.componentProperties = node.componentProperties;
-									if ('annotations' in node && node.annotations && node.annotations.length > 0) info.annotations = node.annotations;
-									results.push(info);
-								}
-								return results;`,
+								buildSelectionDetailsScript(nodeIds),
 								10000,
 							);
-							if (details.success && details.result) {
-								result.details = details.result;
-							}
+							Object.assign(result, selectionDetailsFields(details));
 						} catch (err) {
 							result.detailsError = "Could not fetch detailed properties";
 						}
