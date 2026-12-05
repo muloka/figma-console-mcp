@@ -60,7 +60,7 @@ Restart your client afterwards. For VS Code (GitHub Copilot), OpenAI Codex, or r
 
 ### 2. Import and run the Toko Relay plugin
 
-The server keeps the plugin files in `~/.figma-console-mcp/toko-relay/` and refreshes them on every start. Print the exact path to its `manifest.json`:
+The server keeps the plugin files in `~/.figma-console-mcp/toko-relay/` and updates them when they change, for example after an upgrade. Print the exact path to its `manifest.json`:
 
 ```bash
 npx @muloka/figma-console-mcp --print-path

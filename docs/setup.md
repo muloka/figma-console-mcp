@@ -124,7 +124,7 @@ Find your client's MCP config file and add:
 
 The plugin, **Toko Relay**, connects over a local WebSocket, so Figma needs no special launch flags, and it stays installed across Figma restarts.
 
-**Import folder:** the MCP server copies the plugin files to `~/.figma-console-mcp/toko-relay/` every time it starts. Import from this folder. Its path doesn't change between updates.
+**Import folder:** the MCP server copies the plugin files to `~/.figma-console-mcp/toko-relay/` and updates them when they change, such as after an upgrade. Import from this folder. Its path doesn't change between updates.
 
 1. **Open Figma Desktop** the normal way.
 2. Go to **Plugins → Development → Import plugin from manifest…**
@@ -135,7 +135,7 @@ The plugin, **Toko Relay**, connects over a local WebSocket, so Figma needs no s
 
 If `~/.figma-console-mcp/toko-relay/` doesn't exist yet, run `npx @muloka/figma-console-mcp --print-path`. It creates the folder and prints the path of its `manifest.json`. Once the server is running, `figma_get_status` reports the same path as `pluginPath`.
 
-**About plugin updates:** Figma caches plugin files (`code.js` and `ui.html`) and keeps using its cached copy until you import the manifest again, even though the server refreshes the files on disk at every start.
+**About plugin updates:** Figma caches plugin files (`code.js` and `ui.html`) and keeps using its cached copy until you import the manifest again, even though the server updates the files on disk when they change.
 
 - Re-import when a release says the plugin changed. Otherwise the new server keeps working with the plugin you have.
 - When the server ships a newer plugin than yours, `figma_get_status` reports `pluginUpdateAvailable` and the plugin window shows **Plugin update available**.

@@ -3799,8 +3799,8 @@ if (currentFile === entryFile) {
 				console.log(stablePath);
 				console.error(
 					"\nImport this manifest in Figma (Plugins → Development →\n" +
-					"Import plugin from manifest). The MCP server refreshes the\n" +
-					"plugin files in this directory on every startup.\n" +
+					"Import plugin from manifest). The MCP server updates the\n" +
+					"plugin files in this directory when they change.\n" +
 					"\n" +
 					"In 0.6.6 the plugin was renamed, so importing this manifest\n" +
 					"adds it as a new entry. Then remove the old \"" + OLD_PLUGIN_NAME + "\"\n" +

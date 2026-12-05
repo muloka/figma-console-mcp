@@ -82,7 +82,7 @@ Close the plugin window and run the plugin again.
 
 ### Re-importing the plugin
 
-Figma caches plugin files and keeps using its cached copy until you import the manifest again, even though the server refreshes the files on disk at every start.
+Figma caches plugin files and keeps using its cached copy until you import the manifest again, even though the server updates the files on disk when they change.
 
 - Re-import when a release says the plugin changed, or when the plugin window shows **Plugin update available**.
 - `figma_get_status` reports `pluginUpdateAvailable` when the server ships a newer plugin than yours.

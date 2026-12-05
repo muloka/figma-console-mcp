@@ -84,7 +84,7 @@ On your machine, it reads and writes only the files listed in the next section.
 
 ## Files on your machine
 
-- **Plugin folder:** `~/.figma-console-mcp/toko-relay/`. The server copies the plugin's `manifest.json`, `code.js` and `ui.html` there at every start, with a `.version` file.
+- **Plugin folder:** `~/.figma-console-mcp/toko-relay/`. The server copies the plugin's `manifest.json`, `code.js` and `ui.html` there when they change, such as after an upgrade, with a `.version` file.
 - **Port files:** each running server writes `figma-console-mcp-<port>.json` to the system temp folder. It holds the port, the process ID, the bind address, the start time, the last heartbeat and, if set, the HTTP port.
 - **Token files:** `figma_export_tokens` writes token files when it's given an output path or finds a `tokens.config.json` (it looks in the server's working folder and the folders above it). `figma_import_tokens` reads token files from the folder that `tokens.config.json` names.
 - **Your code:** given a `codebasePath`, `figma_get_component_for_development` lists the component folders there and reads their `index` files to find existing components.

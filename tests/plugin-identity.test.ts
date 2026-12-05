@@ -4,7 +4,16 @@
  * manifest.json, never from literals here.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -60,6 +69,63 @@ describe("plugin identity", () => {
 		} finally {
 			rmSync(home, { recursive: true, force: true });
 		}
+	});
+
+	describe("on a repeat start", () => {
+		const FILES = ["manifest.json", "code.js", "ui.html"];
+		const past = new Date("2020-01-01T00:00:00Z");
+		const mtimes = (dir: string, names: string[]) =>
+			Object.fromEntries(names.map((n) => [n, statSync(join(dir, n)).mtimeMs]));
+
+		function withCopy(run: (dir: string, home: string) => void) {
+			const home = mkdtempSync(join(tmpdir(), "plugin-identity-"));
+			try {
+				setupStablePluginDir(PLUGIN_DIR, home);
+				const dir = pluginImportDir(home);
+				for (const n of [...FILES, ".version"]) utimesSync(join(dir, n), past, past);
+				run(dir, home);
+			} finally {
+				rmSync(home, { recursive: true, force: true });
+			}
+		}
+
+		it("rewrites nothing when nothing changed", () => {
+			withCopy((dir, home) => {
+				const before = mtimes(dir, [...FILES, ".version"]);
+				setupStablePluginDir(PLUGIN_DIR, home);
+				expect(mtimes(dir, [...FILES, ".version"])).toEqual(before);
+			});
+		});
+
+		it("rewrites only the file whose bytes changed", () => {
+			withCopy((dir, home) => {
+				writeFileSync(join(dir, "code.js"), "stale");
+				utimesSync(join(dir, "code.js"), past, past);
+				setupStablePluginDir(PLUGIN_DIR, home);
+				expect(readFileSync(join(dir, "code.js"))).toEqual(readFileSync(join(PLUGIN_DIR, "code.js")));
+				expect(statSync(join(dir, "code.js")).mtimeMs).not.toBe(past.getTime());
+				const others = mtimes(dir, ["manifest.json", "ui.html", ".version"]);
+				for (const t of Object.values(others)) expect(t).toBe(past.getTime());
+			});
+		});
+
+		it("restores a missing file", () => {
+			withCopy((dir, home) => {
+				rmSync(join(dir, "ui.html"));
+				setupStablePluginDir(PLUGIN_DIR, home);
+				expect(readFileSync(join(dir, "ui.html"))).toEqual(readFileSync(join(PLUGIN_DIR, "ui.html")));
+				expect(statSync(join(dir, "code.js")).mtimeMs).toBe(past.getTime());
+			});
+		});
+
+		it("rewrites a stale .version marker", () => {
+			withCopy((dir, home) => {
+				writeFileSync(join(dir, ".version"), "0.0.0");
+				setupStablePluginDir(PLUGIN_DIR, home);
+				const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
+				expect(readFileSync(join(dir, ".version"), "utf8")).toBe(pkg.version);
+			});
+		});
 	});
 });
 
