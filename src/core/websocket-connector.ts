@@ -153,13 +153,14 @@ export class WebSocketConnector implements IFigmaConnector {
     // { success: false, error } rather than rejecting; the payload arrives
     // nested under `data`.
     //
-    // FigJam and Slides have no variables API: the plugin's own copy for them
-    // is an empty list (code.js skips figma.variables there), but
-    // REFRESH_VARIABLES has no such guard. Answer empty without asking the
-    // plugin, as 0.6.0's plain reads did. A fileKey that isn't connected falls
+    // Only FigJam lacks the variables API (its figma.variables is undefined):
+    // the plugin's own copy for it is an empty list (code.js skips
+    // figma.variables there), but REFRESH_VARIABLES has no such guard. Answer
+    // empty without asking the plugin. Slides has the API, so a Slides deck is
+    // read live like a design file. A fileKey that isn't connected falls
     // through, so sendCommand's refusal still reaches the caller.
     const editorType = this.wsServer.getFileEditorType(fileKey);
-    if (editorType === 'figjam' || editorType === 'slides') {
+    if (editorType === 'figjam') {
       return { success: true, timestamp: Date.now(), fileKey: fileKey ?? null, variables: [], variableCollections: [] };
     }
     // Concurrent reads of one file share a single REFRESH_VARIABLES: tools that

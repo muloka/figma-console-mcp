@@ -914,13 +914,14 @@ describe('WebSocketConnector.readVariables', () => {
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
-  test('readVariables(undefined) returns an empty snapshot when the active file is a Slides deck', async () => {
+  test('readVariables(undefined) reads a Slides deck live', async () => {
     const { connector, sendCommand } = connectorWith(async () => ({ success: true, data: SNAPSHOT }), [
       { fileKey: 'DECK', editorType: 'slides', isActive: true },
     ]);
     const result = await connector.readVariables(undefined);
-    expect(result.variables).toEqual([]);
-    expect(sendCommand).not.toHaveBeenCalled();
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+    expect(sendCommand.mock.calls[0][0]).toBe('REFRESH_VARIABLES');
+    expect(result.variables).toEqual(SNAPSHOT.variables);
   });
 
   test('a connector bound to a FigJam file returns an empty snapshot for readVariables(undefined)', async () => {
