@@ -105,7 +105,14 @@ export function registerWriteTools(
 
 **COMPONENT INSTANCES:** For instances (node.type === 'INSTANCE'), use figma_set_instance_properties — direct text editing FAILS SILENTLY. Check instance.componentProperties for available props (may have #nodeId suffixes).
 
-**RESULT ANALYSIS:** Check resultAnalysis.warning for silent failures (empty arrays, null returns).
+**RESULT ANALYSIS:** Check resultAnalysis.warning for silent failures (empty arrays, null returns, values that came back as { id } only). If the reply has scriptRan: true, the script's changes are in the file: don't run it again.
+
+**RUNTIME (${PLUGIN_NAME} runs with documentAccess "dynamic-page"):**
+- Look nodes up with await figma.getNodeByIdAsync(id). The sync lookups throw: use getMainComponentAsync(), getStyleByIdAsync() and setCurrentPageAsync(), and await page.loadAsync() before reading another page.
+- Return plain values. Nodes, pages, variables and styles come back as { id } only, and a return value containing figma.mixed or a function fails after the script has run. Return fields, e.g. { id: n.id, name: n.name, type: n.type }.
+- fills, strokes and effects are frozen: copy, change, reassign. Bind paint variables with figma.variables.setBoundVariableForPaint.
+- Append to an auto-layout parent before setting layoutSizingHorizontal/Vertical to 'FILL', and set it after any resize(), which resets FILL and HUG to FIXED.
+- Load fonts before editing text. fontName can be figma.mixed, and style names are exact ("Semi Bold").
 
 **VALIDATION:** After creating/modifying visuals: screenshot with figma_capture_screenshot, check alignment/spacing/proportions, iterate up to 3x.
 
