@@ -41,6 +41,33 @@ SDD="$(jq -r '[.plugins | to_entries[] | select(.key | startswith("workspace-jj@
 **Record each task's BASE as a change ID.** This is the change-ID rule above, in the one place it bites hardest. A commit ID captured before a review round is stale after it — and a stale commit ID still *resolves*, merely hidden, so `jj diff` returns a plausible review package built against the code as it was **before** the fix and nothing anywhere errors. A reviewer reads it as current and reports clean. `sdd-review-package` rejects a hidden revision outright — except a fix round's own pre-fix copy, where it hands back a `--evolution-diff` rerun instead. Either way the change ID is what should have been recorded in the first place.
 
 **Implementers share the default workspace.** Serial SDD deliberately uses no isolation, so an implementer subagent running `jj describe` or `jj new` moves `@` for the orchestrator too. Dispatch one implementer at a time: that constraint is what makes the shared working copy safe, not an incidental scheduling choice.
+
+### In T3 Code: superpowers without workspace-jj
+
+`workspace-jj` doesn't run in T3 Code (sessions there have `CLAUDE_CODE_ENTRYPOINT=t3-code`), so `kaisen`, `/finish` and the `$SDD` scripts above aren't available. Superpowers itself works: it's the user-scope plugin `superpowers@claude-plugins-official`. Run every plan through the serial path in the default workspace, including plans that could run in parallel, and do these steps by hand.
+
+**Each step and what replaces it:**
+- **`scripts/sdd-workspace <plan>`:** run this instead. The `.gitignore` also keeps the artifacts out of jj's snapshots.
+  ```bash
+  R="$(jj root)"; D="$R/.superpowers/sdd/<plan basename without .md>"; mkdir -p "$D"
+  [ -e "$R/.superpowers/sdd/.gitignore" ] || printf '*\n' > "$R/.superpowers/sdd/.gitignore"
+  ```
+- **`scripts/task-brief`:** works as-is when given an explicit outfile: `task-brief <plan> <n> "$D/task-<n>-brief.md"`.
+- **`scripts/review-package <plan> BASE HEAD`:** use the block below.
+- **`git rev-parse HEAD` for BASE:** record `jj log -r @- --no-graph -T 'change_id.short()'` before dispatching. HEAD is `@-` again after the implementer's `jj describe … && jj new`. Both are change IDs.
+- **Final review, `git merge-base main HEAD`:** use `trunk()` as BASE and `@-` as HEAD. Never add `--ignore-working-copy`.
+- **`finishing-a-development-branch` / `/finish`:** ask the user what to push, then use `jj bookmark set main -r <change>` and `jj git push --remote origin --bookmark main`.
+- **`using-git-worktrees`:** skip it. The default workspace is the plan's workspace.
+
+```bash
+{ echo "# Review package: $BASE..$HEAD"; echo
+  echo "## Changes"; jj log --no-graph -r "$BASE..$HEAD" -T 'change_id.short() ++ "  " ++ description.first_line() ++ "\n"'; echo
+  echo "## Files changed"; jj diff --from "$BASE" --to "$HEAD" --stat; echo
+  echo "## Diff"; jj diff --from "$BASE" --to "$HEAD" --git --context 10
+} > "$D/review-task-<n>-round-<k>.diff"
+```
+
+**Fix rounds:** the implementer makes each fix as a new change on top (`jj new`, then `jj describe`), so the re-review's FIX_BASE..HEAD is a plain range of change IDs. Name each package file by task and round, so a re-review never reads an older package.
 <!-- jj-project-setup:end -->
 
 # Figma Console MCP
