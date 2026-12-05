@@ -37,9 +37,12 @@ export function attachCacheInvalidation(
 		if (data.fileKey) invalidate(data.fileKey);
 	});
 
-	// Figma's documentchange API doesn't expose a specific variable change type —
-	// variable operations manifest as node PROPERTY_CHANGE events, so we invalidate
-	// on any style or node change to be safe.
+	// Edits made through the Plugin API (creating collections and variables, setting
+	// values, renaming, describing) fired no documentchange event within 90 s when
+	// measured, so attachWriteInvalidation and onVariableWrite clear the cache after
+	// the server's own writes. Hand edits in the Variables panel fire none either, so
+	// only the cache TTL or refreshCache: true picks those up. This listener still
+	// invalidates on any style or node change, which covers node edits.
 	events.on("documentChange", (data: any) => {
 		if (!(data.hasStyleChanges || data.hasNodeChanges)) return;
 		if (data.fileKey) {
