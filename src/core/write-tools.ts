@@ -11,7 +11,7 @@ const logger = createChildLogger({ component: "write-tools" });
  * runs in the active file, as before. With it, the connector is built for that
  * file and every command it sends goes only to that file's plugin.
  */
-const fileKeyArg = z
+export const fileKeyArg = z
 	.string()
 	.optional()
 	.describe(

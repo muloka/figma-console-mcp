@@ -18,6 +18,8 @@ export interface IFigmaConnector {
   // Lifecycle
   initialize(): Promise<void>;
   getTransportType(): 'websocket';
+  /** The file commands go to (the bound file, or the active one), when the transport knows it. */
+  getTargetFile?(): { fileKey?: string; fileName?: string };
 
   // Core execution
   executeInPluginContext<T = any>(code: string): Promise<T>;

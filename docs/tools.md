@@ -288,6 +288,7 @@ figma_take_screenshot({
 - `format` (optional): Image format (default: 'png')
 - `quality` (optional): JPEG quality 0-100 (default: 90)
 - `filename` (optional): Custom filename
+- `fileKey` (optional): Capture from this connected file instead of the active one. A node that isn't in the file gets a clear error, not a 10 s connection error. `figma_capture_screenshot` takes `fileKey` the same way. With a `fileKey`, `figma_take_screenshot` can still render that same file through the REST API when a token is set and the plugin fails (or for PDF); it never renders the active file.
 
 **Returns:**
 - Screenshot image
@@ -722,10 +723,10 @@ figma_get_file_for_plugin({
 
 ### Targeting a file (`fileKey`)
 
-*Fork addition.* When the plugin is open in several files, the 31 tools registered in `src/core/write-tools.ts` take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked. They are `figma_execute`, the variable, collection and mode tools, node editing, component instantiation, properties and sets, and two read-only tools, `figma_lint_design` and `figma_audit_component_accessibility`. Other write tools, such as the FigJam, Slides and slot tools, `figma_set_instance_properties` and `figma_set_annotations`, don't take `fileKey` and run in the active file.
+*Fork addition.* When the plugin is open in several files, the 31 tools registered in `src/core/write-tools.ts`, and the two screenshot tools `figma_take_screenshot` and `figma_capture_screenshot`, take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked. They are `figma_execute`, the variable, collection and mode tools, node editing, component instantiation, properties and sets, and two read-only tools, `figma_lint_design` and `figma_audit_component_accessibility`. Other write tools, such as the FigJam, Slides and slot tools, `figma_set_instance_properties` and `figma_set_annotations`, don't take `fileKey` and run in the active file.
 
 - Leave `fileKey` out to use the active file, as before.
-- If that file's plugin isn't connected, the call is refused and nothing runs. The error names the file and lists the connected files with their keys. It never falls back to the active file.
+- If that file's plugin isn't connected, the call is refused and nothing runs (`figma_take_screenshot` with a REST token may still render that same file through the REST API). The error names the file and lists the connected files with their keys. It never falls back to the active file.
 - `figma_list_open_files` lists the connected files and their keys.
 
 ```javascript

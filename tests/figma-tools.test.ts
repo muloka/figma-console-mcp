@@ -403,6 +403,53 @@ describe("Figma API Tools", () => {
 			const parsed = parseResult(result);
 			expect(parsed.error).toContain("Plugin not running");
 		});
+
+		describe("fileKey and node-not-in-file", () => {
+			const FIGMA_10S =
+				"Unable to establish connection to Figma after 10 seconds. Please check your internet connection.";
+
+			it("passes fileKey to getDesktopConnector", async () => {
+				const spy = jest.fn(async () => mockConnector as any);
+				const s = createMockServer();
+				registerFigmaAPITools(s as any, async () => createMockFigmaAPI() as any, () => null, undefined, undefined, spy);
+				await s._getTool("figma_capture_screenshot").handler({ fileKey: "abc", format: "PNG", scale: 1 });
+				expect(spy).toHaveBeenCalledWith("abc");
+			});
+
+			it("calls getDesktopConnector with undefined without fileKey", async () => {
+				const spy = jest.fn(async () => mockConnector as any);
+				const s = createMockServer();
+				registerFigmaAPITools(s as any, async () => createMockFigmaAPI() as any, () => null, undefined, undefined, spy);
+				await s._getTool("figma_capture_screenshot").handler({ format: "PNG", scale: 1 });
+				expect(spy).toHaveBeenCalledWith(undefined);
+			});
+
+			it("explains Figma's 10 s error when a nodeId was given", async () => {
+				(mockConnector as any).getTargetFile = jest.fn(() => ({ fileKey: "K1", fileName: "Deck" }));
+				mockConnector.captureScreenshot.mockRejectedValue(new Error(FIGMA_10S));
+				const result = await server._getTool("figma_capture_screenshot").handler({ nodeId: "1:2", format: "PNG", scale: 1 });
+				expect(result.isError).toBe(true);
+				const parsed = parseResult(result);
+				expect(parsed.error).toContain(`Node 1:2 isn't in "Deck" (K1), the active file.`);
+				expect(parsed.error).not.toContain("Unable to establish");
+				expect(parsed.suggestion).toBe("Pass the fileKey of the file the node is in.");
+				expect(parsed.message).toBeDefined();
+			});
+
+			it("says 'the file you passed' with a fileKey", async () => {
+				mockConnector.captureScreenshot.mockRejectedValue(new Error("Node not found: 1:2"));
+				const result = await server._getTool("figma_capture_screenshot").handler({ nodeId: "1:2", fileKey: "K9", format: "PNG", scale: 1 });
+				expect(parseResult(result).error).toContain("(K9), the file you passed.");
+			});
+
+			it("passes the same error through unchanged without a nodeId", async () => {
+				mockConnector.captureScreenshot.mockRejectedValue(new Error(FIGMA_10S));
+				const result = await server._getTool("figma_capture_screenshot").handler({ format: "PNG", scale: 1 });
+				const parsed = parseResult(result);
+				expect(parsed.error).toBe(FIGMA_10S);
+				expect(parsed.suggestion).toBe("Ensure Figma Desktop is open with the plugin running");
+			});
+		});
 	});
 
 	// ========================================================================

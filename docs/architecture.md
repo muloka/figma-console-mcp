@@ -73,7 +73,7 @@ Every registered tool passes through three centralized layers at startup:
 | Status, console, selection, design changes, `figma_execute` | Plugin WebSocket | No REST token needed |
 | Variable reads & token export/import | Plugin WebSocket | `figma_get_variables` and MCP Apps fall back to REST (Enterprise only) if disconnected |
 | All write tools (variables, nodes, components, slots, FigJam, Slides) | Plugin WebSocket | No REST token needed |
-| Screenshots (`figma_take_screenshot`, `figma_capture_screenshot`) | Plugin WebSocket | `figma_take_screenshot` uses REST for PDF or when no plugin is connected |
+| Screenshots (`figma_take_screenshot`, `figma_capture_screenshot`) | Plugin WebSocket | `figma_take_screenshot` uses REST for PDF, and when a REST token is set and the plugin can't capture from the target file (not connected there, or the capture fails for a reason other than a missing node) |
 | Component search & details (design-system manifest) | Plugin WebSocket | Built from live plugin variable & component scans |
 | Styles, file data, versions, comments, component images/dev specs, design-system kit, parity, component docs, library components | Figma REST API | Requires `FIGMA_ACCESS_TOKEN` (`src/core/figma-api.ts`) |
 
@@ -87,7 +87,7 @@ Every registered tool passes through three centralized layers at startup:
 `FigmaWebSocketServer` (`src/core/websocket-server.ts`) tracks one WebSocket entry per open Figma file, keyed by `fileKey` from the plugin's `FILE_INFO` handshake. `WebSocketConnector` (`src/core/websocket-connector.ts`) adapts it to the `IFigmaConnector` interface (`src/core/figma-connector.ts`).
 
 - **Active file & target pins:** Untargeted commands go to the active file (following the most recently connected or interacted file). Calling `figma_navigate` with `lock: true` pins that file; if a pinned file disconnects, the pin is held so untargeted commands are refused instead of silently routing to another open file.
-- **Explicit `fileKey` targeting:** The 31 tools registered in `src/core/write-tools.ts` (including `figma_execute`, variable/collection/mode tools, node editing, component creation/instantiation, `figma_lint_design`, and `figma_audit_component_accessibility`) accept an optional `fileKey` and bind a connector directly to that file — refusing with the list of connected files if it isn't open.
+- **Explicit `fileKey` targeting:** The 31 tools registered in `src/core/write-tools.ts` (including `figma_execute`, variable/collection/mode tools, node editing, component creation/instantiation, `figma_lint_design`, and `figma_audit_component_accessibility`), plus the two screenshot tools `figma_take_screenshot` and `figma_capture_screenshot`, accept an optional `fileKey` and bind a connector directly to that file — refusing with the list of connected files if it isn't open. The one exception: with a REST token, `figma_take_screenshot` renders that file through REST instead.
 - **Verification:** `figma_execute` returns `fileContext` (`{ fileName, fileKey }`) alongside `resultAnalysis` so callers can confirm which file executed the code.
 
 ---

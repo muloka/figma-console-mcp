@@ -62,7 +62,7 @@ export function componentSetTimeoutMs(params: {
  */
 type BridgeServer = Pick<
   FigmaWebSocketServer,
-  'sendCommand' | 'isClientConnected' | 'getFileEditorType' | 'shareRead' | 'getActiveFileKey'
+  'sendCommand' | 'isClientConnected' | 'getFileEditorType' | 'shareRead' | 'getActiveFileKey' | 'getConnectedFiles'
 >;
 
 /**
@@ -83,6 +83,7 @@ function fileBoundServer(server: FigmaWebSocketServer, fileKey: string): BridgeS
     // join everyone else's reads of that file.
     shareRead: (key, read) => server.shareRead(key, read),
     getActiveFileKey: () => fileKey,
+    getConnectedFiles: () => server.getConnectedFiles(),
   };
 }
 
@@ -101,6 +102,15 @@ export class WebSocketConnector implements IFigmaConnector {
       );
     }
     logger.info('WebSocket connector initialized');
+  }
+
+  /** The file this connector's commands go to: its bound file, or the active one. */
+  getTargetFile(): { fileKey?: string; fileName?: string } {
+    const fileKey = this.wsServer.getActiveFileKey() ?? undefined;
+    const fileName = fileKey
+      ? this.wsServer.getConnectedFiles().find((f) => f.fileKey === fileKey)?.fileName
+      : undefined;
+    return { fileKey, fileName: fileName || undefined };
   }
 
   getTransportType(): 'websocket' {

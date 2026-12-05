@@ -46,7 +46,8 @@ import { registerAccessibilityTools } from "./core/accessibility-tools.js";
 import { registerDiagnoseTool } from "./core/diagnose-tool.js";
 import { PLUGIN_MENU_PATH, PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, OLD_PLUGIN_NAME, pluginUpdateHint } from "./core/plugin-name.js";
 import { pluginImportDir, setupStablePluginDir } from "./core/plugin-import-dir.js";
-import { registerWriteTools } from "./core/write-tools.js";
+import { registerWriteTools, fileKeyArg } from "./core/write-tools.js";
+import { isNodeNotInFileError, nodeNotInFileMessage } from "./core/screenshot-errors.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
 import { MAX_TOOL_RESPONSE_BYTES, withToolIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
@@ -608,7 +609,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_take_screenshot",
 			{
-				description: `Export an image of the current Figma page or specific node. Uses the ${PLUGIN_NAME} plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
+				description: `Export an image of the current Figma page or specific node. Uses the ${PLUGIN_NAME} plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Captures from the active file (figma_list_open_files shows which); pass fileKey to capture from another connected file. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
 				inputSchema: z.object({
 					nodeId: z
 						.string()
@@ -628,25 +629,39 @@ class LocalFigmaConsoleMCP {
 						.optional()
 						.default("png")
 						.describe("Image format (default: png)"),
+					fileKey: fileKeyArg.describe(
+						"Capture from this file (its fileKey, as figma_list_open_files reports it) instead of the active file; never falls back to the active file. " +
+							"If the " + PLUGIN_NAME + " plugin can't capture from that file (it isn't connected there, or the capture fails for a reason other than a missing node) and FIGMA_ACCESS_TOKEN is set, renders the file through the Figma REST API instead (its saved cloud state, not the live canvas); without a token it fails. " +
+							"Ignores the active file and the target lock. Leave it out to use the active file.",
+					),
 				}),
 			},
-			async ({ nodeId, scale, format }) => {
+			async ({ nodeId, scale, format, fileKey: fileKeyArgValue }) => {
 				// Callers routinely paste URL-format ids (123-456); both the Plugin
 				// API and REST response maps use colon format (123:456).
 				nodeId = nodeId?.replace(/-/g, ":");
 				// Bridge-first: exportAsync via the Desktop Bridge works on any plan
 				// (no REST token) and reflects the current runtime state. PDF is the
 				// only format exportAsync can't produce, so it goes straight to REST.
-				if (format !== "pdf" && this.wsServer?.isClientConnected()) {
+				// With a fileKey the bridge is tried for that file alone, and a
+				// failure never falls back to the active file's REST render.
+				let bridgeErrorMessage: string | undefined;
+				if (format !== "pdf" && (fileKeyArgValue || this.wsServer?.isClientConnected())) {
+					let targetFile: { fileKey?: string; fileName?: string } | undefined;
 					try {
-						const connector = await this.getDesktopConnector();
+						const connector = await this.getDesktopConnector(fileKeyArgValue);
+						targetFile = connector.getTargetFile?.();
 
 						// Resolve the target node the same way the REST path does;
 						// empty string means the plugin captures the current page.
 						let bridgeNodeId = nodeId || "";
 						if (!bridgeNodeId) {
 							const currentUrl = this.getCurrentFileUrl();
-							const nodeIdParam = currentUrl
+							// The URL's node-id belongs to the active file, so it is
+							// used only when that is the file asked for.
+							const urlIsTarget =
+								!!currentUrl && (!fileKeyArgValue || extractFileKey(currentUrl) === fileKeyArgValue);
+							const nodeIdParam = currentUrl && urlIsTarget
 								? new URL(currentUrl).searchParams.get("node-id")
 								: null;
 							if (nodeIdParam) {
@@ -708,6 +723,29 @@ class LocalFigmaConsoleMCP {
 							],
 						};
 					} catch (bridgeError) {
+						bridgeErrorMessage = bridgeError instanceof Error ? bridgeError.message : String(bridgeError);
+						if (nodeId && isNodeNotInFileError(bridgeErrorMessage)) {
+							// A REST render of the same file can only fail the same way,
+							// about 9 s later, so say what happened now.
+							return {
+								content: [
+									{
+										type: "text" as const,
+										text: JSON.stringify({
+											error: nodeNotInFileMessage({
+												nodeId,
+												fileName: targetFile?.fileName,
+												fileKey: fileKeyArgValue ?? targetFile?.fileKey,
+												fileKeyGiven: !!fileKeyArgValue,
+											}),
+											message: "Failed to capture screenshot via the " + PLUGIN_NAME + " plugin",
+											hint: "Pass the fileKey of the file the node is in.",
+										}),
+									},
+								],
+								isError: true,
+							};
+						}
 						logger.warn(
 							{ error: bridgeError },
 							"Desktop Bridge screenshot failed, falling back to REST API",
@@ -721,21 +759,28 @@ class LocalFigmaConsoleMCP {
 					// Get current URL to extract file key and node ID if not provided
 					const currentUrl = this.getCurrentFileUrl();
 
-					if (!currentUrl) {
+					// With a fileKey, the REST call is for that file, never the active one.
+					if (!currentUrl && !fileKeyArgValue) {
 						throw new Error(
 							"No Figma file open. Either provide a nodeId parameter, call figma_navigate, or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 						);
 					}
 
-					const fileKey = extractFileKey(currentUrl);
+					const fileKey = fileKeyArgValue ?? extractFileKey(currentUrl as string);
 					if (!fileKey) {
 						throw new Error(`Invalid Figma URL: ${currentUrl}`);
 					}
 
-					// Extract node ID from URL if not provided
+					// Extract node ID from URL if not provided. The URL's node-id
+					// is the active file's, so it counts only for that file.
 					let targetNodeId = nodeId;
+					if (!targetNodeId && (!currentUrl || extractFileKey(currentUrl) !== fileKey)) {
+						throw new Error(
+							"No node ID found. Provide a nodeId parameter when fileKey names a file other than the active one.",
+						);
+					}
 					if (!targetNodeId) {
-						const urlObj = new URL(currentUrl);
+						const urlObj = new URL(currentUrl as string);
 						const nodeIdParam = urlObj.searchParams.get("node-id");
 						if (nodeIdParam) {
 							// Convert 123-456 to 123:456
@@ -817,8 +862,15 @@ class LocalFigmaConsoleMCP {
 					};
 				} catch (error) {
 					logger.error({ error }, "Failed to capture screenshot");
-					const errorMessage =
+					let errorMessage =
 						error instanceof Error ? error.message : String(error);
+					if (bridgeErrorMessage) {
+						// With a fileKey the bridge is the primary path for that file, so
+						// its reason leads; the REST error follows.
+						errorMessage = fileKeyArgValue
+							? bridgeErrorMessage + " (REST fallback also failed: " + errorMessage + ")"
+							: errorMessage + " (the " + PLUGIN_NAME + " plugin also failed: " + bridgeErrorMessage + ")";
+					}
 					// FigmaAPI.request() tags real token failures with isAuthError —
 					// a bare "403" substring also matches node IDs like "403:12"
 					// and permission-denied responses, which are not token problems.
@@ -836,7 +888,9 @@ class LocalFigmaConsoleMCP {
 										message: "Failed to capture screenshot via Figma API",
 										hint: isAuthError
 											? "Your FIGMA_ACCESS_TOKEN is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. Alternatively, open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop — screenshots work through the bridge without any REST token."
-											: "Make sure you've called figma_navigate to open a file, or provide a valid nodeId parameter. Tip: with the " + PLUGIN_NAME_WITH_OLD + " plugin open, screenshots don't need a REST token at all.",
+											: fileKeyArgValue
+												? "Check the fileKey with figma_list_open_files, or open the " + PLUGIN_NAME_WITH_OLD + " plugin in that file. Screenshots through the plugin don't need a REST token."
+												: "Make sure you've called figma_navigate to open a file, or provide a valid nodeId parameter. Tip: with the " + PLUGIN_NAME_WITH_OLD + " plugin open, screenshots don't need a REST token at all.",
 									},
 								),
 							},
@@ -2846,7 +2900,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			() => this.getCurrentFileUrl(),
 			this.variablesCache, // Pass cache for efficient variable queries
 			undefined, // options (use default)
-			() => this.getDesktopConnector(), // Transport-aware connector factory
+			(fileKey) => this.getDesktopConnector(fileKey), // Transport-aware connector factory
 		);
 
 		// Register Design-Code Parity & Documentation tools

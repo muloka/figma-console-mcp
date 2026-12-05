@@ -128,7 +128,7 @@ claude mcp add --transport http figma-console http://localhost:3333/mcp
 
 ### Working in several files at once
 
-- **`fileKey` targeting:** 31 bridge tools (`figma_execute`, variable/collection/mode tools, node editing, component creation/instantiation, `figma_lint_design`, `figma_audit_component_accessibility`) take an optional `fileKey` and run only in that file — refusing rather than falling back if it isn't connected. Other write tools (FigJam, Slides, Slots, `figma_set_instance_properties`, `figma_set_annotations`) target the active file. See [docs/tools.md](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md#targeting-a-file-filekey).
+- **`fileKey` targeting:** 33 bridge tools (`figma_execute`, variable/collection/mode tools, node editing, component creation/instantiation, `figma_lint_design`, `figma_audit_component_accessibility`, `figma_take_screenshot`, `figma_capture_screenshot`) take an optional `fileKey` and run only in that file — refusing rather than falling back to another file if it isn't connected (`figma_take_screenshot` may still render that same file through the REST API when a token is set). Other write tools (FigJam, Slides, Slots, `figma_set_instance_properties`, `figma_set_annotations`) target the active file. See [docs/tools.md](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md#targeting-a-file-filekey).
 - **Verifiable targeting & pins:** `figma_execute` returns `fileContext` (`{ fileName, fileKey }`) and `resultAnalysis`. `figma_navigate` with `lock: true` pins the active file so untargeted commands never drift if another file connects or disconnects.
 
 ---

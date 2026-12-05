@@ -13,6 +13,8 @@ import { extractFileKey, extractFigmaUrlInfo, formatVariables, restVariablesCach
 import { createChildLogger } from "./logger.js";
 import { cacheGeneration, evictCacheEntry, setCacheIfCurrent } from "./variables-cache.js";
 import { identifiedError, withIdentity } from "./identity.js";
+import { fileKeyArg } from "./write-tools.js";
+import { isNodeNotInFileError, nodeNotInFileMessage } from "./screenshot-errors.js";
 import { EnrichmentService } from "./enrichment/index.js";
 import type { EnrichmentOptions } from "./types/enriched.js";
 import { extractNodeSpec, validateReconstructionSpec, listVariants } from "./figma-reconstruction-spec.js";
@@ -822,7 +824,7 @@ export function registerFigmaAPITools(
 	getCurrentUrl: () => string | null,
 	variablesCache?: Map<string, { data: any; timestamp: number }>,
 	options?: FigmaAPIToolsOptions,
-	getDesktopConnector?: () => Promise<any>,
+	getDesktopConnector?: (fileKey?: string) => Promise<any>,
 ) {
 	const isRemoteMode = options?.isRemoteMode ?? false;
 
@@ -3865,7 +3867,7 @@ export function registerFigmaAPITools(
 	server.registerTool(
 		"figma_capture_screenshot",
 		{
-			description: "Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Requires a connection to the " + PLUGIN_NAME + " plugin (Figma Desktop with the plugin running).",
+			description: "Capture a screenshot of a node using the plugin's exportAsync API. IMPORTANT: This tool captures the CURRENT state from the plugin runtime (not cloud state like REST API), making it reliable for validating changes immediately after making them. Use this instead of figma_get_component_image when you need to verify that changes were applied correctly. Defaults are AI-optimized: PNG at 1x with automatic downscaling so the longest side stays within the 1568px AI vision processing ceiling. PNG is the default because design tool content (flat colors, text, UI components) compresses significantly better as PNG. Use JPG for photographic or gradient-heavy content. Captures from the active file (figma_list_open_files shows which); pass fileKey to capture from another connected file. Requires a connection to the " + PLUGIN_NAME + " plugin (Figma Desktop with the plugin running).",
 			inputSchema: z.object({
 				nodeId: z
 					.string()
@@ -3885,9 +3887,11 @@ export function registerFigmaAPITools(
 					.optional()
 					.default(1)
 					.describe("Scale factor (default: 1). The plugin automatically caps the effective scale so the exported image does not exceed 1568px on its longest side (the AI vision processing ceiling)."),
+				fileKey: fileKeyArg,
 			}),
 		},
-		async ({ nodeId, format, scale }) => {
+		async ({ nodeId, format, scale, fileKey }) => {
+			let targetFile: { fileKey?: string; fileName?: string } | undefined;
 			try {
 				logger.info({ nodeId, format, scale }, "Capturing screenshot via Desktop Bridge");
 
@@ -3895,7 +3899,8 @@ export function registerFigmaAPITools(
 
 				// Use the connector abstraction (WebSocket transport)
 				if (getDesktopConnector) {
-					const connector = await getDesktopConnector();
+					const connector = await getDesktopConnector(fileKey);
+					targetFile = connector.getTargetFile?.();
 					logger.info({ transport: connector.getTransportType?.() || 'unknown' }, "Screenshot via connector");
 					result = await connector.captureScreenshot(nodeId || '', { format, scale });
 					// Wrap in expected format only if connector returns raw data without a success flag
@@ -3949,7 +3954,17 @@ export function registerFigmaAPITools(
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to capture screenshot");
-				const errorMessage = error instanceof Error ? error.message : String(error);
+				let errorMessage = error instanceof Error ? error.message : String(error);
+				let suggestion = "Ensure Figma Desktop is open with the plugin running";
+				if (nodeId && isNodeNotInFileError(errorMessage)) {
+					errorMessage = nodeNotInFileMessage({
+						nodeId,
+						fileName: targetFile?.fileName,
+						fileKey: fileKey ?? targetFile?.fileKey,
+						fileKeyGiven: !!fileKey,
+					});
+					suggestion = "Pass the fileKey of the file the node is in.";
+				}
 				return {
 					content: [
 						{
@@ -3957,7 +3972,7 @@ export function registerFigmaAPITools(
 							text: JSON.stringify({
 								error: errorMessage,
 								message: "Failed to capture screenshot via the " + PLUGIN_NAME + " plugin",
-								suggestion: "Ensure Figma Desktop is open with the plugin running",
+								suggestion,
 							}),
 						},
 					],
