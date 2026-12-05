@@ -82,10 +82,35 @@ jj git push --remote origin --bookmark main
 command npm publish --ignore-scripts --tag next --otp=<6-digit code>
 command npm view @muloka/figma-console-mcp dist-tags --prefer-online   # next = the new version, latest unchanged; can 404 for ~5 min, see below
 
-# 6. release notes (optional) — on the fork's own repo, written by hand.
-#    --prerelease keeps GitHub's "Latest" badge on the version npm calls latest.
+# 6. release notes — on the fork's own repo, written by hand. See "Writing release
+#    notes" below. --prerelease keeps GitHub's "Latest" badge on the version npm
+#    calls latest.
 gh release create v0.2.0 --repo muloka/figma-console-mcp --prerelease --notes "..."
 ```
+
+## Writing release notes
+
+**Start with what changes for the person using it, then give the technical detail.** Most people who read the notes aren't developers. They want to know two things: do I have to do anything, and what's better now. Up to 0.6.7, the notes answered the first question well ("re-import once", with steps), but they explained the changes through tool names, Plugin API properties and `PLUGIN_VERSION`, which leaves the second question unanswered.
+
+Use this order:
+
+1. **One line: what they have to do.**
+   - "Nothing to do." when only the server changed.
+   - "Re-import Toko Relay once (steps below)." when the plugin changed.
+   - On a `next` release, also say that it's on `@next` and that most people get it later, in a batched update.
+2. **What you get.** Three to six bullets, written from the user's side of the screen: what they or their AI app can do now, or what stops going wrong.
+   - Say what it was like before, then what's different now.
+   - No tool names, API names, file paths or issue numbers in this section. If a tool name helps someone search, put it in parentheses at the end.
+   - Each bullet has to pass this test: could someone who has never seen the code tell whether it matters to them?
+3. **Steps**, if any, numbered and in plain words, as the re-import steps in 0.6.6 and 0.6.7 already are.
+4. **Details,** under a heading. This is the place for tool names, causes, upstream status, issue links and invariants like `PLUGIN_VERSION`, for developers and future maintainers.
+
+An example, rewriting the lead of 0.6.7's notes:
+
+- **Before:** "`figma_get_component_for_development_deep` promises a `mainComponent` reference … The plugin runs with `documentAccess: "dynamic-page"`, where Figma makes an instance's `mainComponent` property write-only, so reading it threw…"
+- **After:** "When your AI app looks at a component in depth, it now sees which component each nested instance comes from. Before, that information was silently missing, so the app could misread how the component was built." The `dynamic-page` explanation moves to Details.
+
+**When promoting to `latest`,** people jump from the old `latest` straight to the new one, so they never read the `next` releases in between. Write one note that covers the whole batch, in the same order: what to do, then what you get since the previous `latest`. Put it on the promoted version's GitHub release, and keep a short version that can be sent to people directly.
 
 ## Two channels: `next` and `latest`
 
@@ -100,7 +125,7 @@ gh release create v0.2.0 --repo muloka/figma-console-mcp --prerelease --notes ".
 
 ### Promote to `latest`
 
-Do it when a version on `next` has run on your own machine for a while, and the batch it completes is worth one update for everyone. The bar is higher when the batch changes the plugin (a `FORK_PLUGIN_REVISION` bump): that's what asks people to re-import, so collect plugin changes into as few promotions as possible, and announce one before it goes out.
+Do it when a version on `next` has run on your own machine for a while, and the batch it completes is worth one update for everyone. The bar is higher when the batch changes the plugin (a `FORK_PLUGIN_REVISION` bump): that's what asks people to re-import, so collect plugin changes into as few promotions as possible, and announce one before it goes out. Write the batch's release note first, following "Writing release notes".
 
 ```sh
 command npm dist-tag add @muloka/figma-console-mcp@<version> latest --otp=<6-digit code>
