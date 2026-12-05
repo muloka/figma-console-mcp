@@ -2,6 +2,7 @@ import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
+import { reviewExecuteReply } from "./execute-reply.js";
 
 const logger = createChildLogger({ component: "write-tools" });
 
@@ -148,17 +149,20 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					options?.onVariableWrite?.();
 				}
 
+				const reviewed = reviewExecuteReply(result);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									success: result.success,
-									result: result.result,
-									error: result.error,
-									resultAnalysis: result.resultAnalysis,
-									fileContext: result.fileContext,
+									success: reviewed.success,
+									result: reviewed.result,
+									error: reviewed.error,
+									scriptRan: reviewed.scriptRan,
+									hint: reviewed.hint,
+									resultAnalysis: reviewed.resultAnalysis,
+									fileContext: reviewed.fileContext,
 									timestamp: Date.now(),
 								},
 							),

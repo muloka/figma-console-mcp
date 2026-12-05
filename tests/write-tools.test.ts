@@ -143,7 +143,28 @@ describe("Write Tools", () => {
 			expect(mockConnector.executeCodeViaUI).toHaveBeenCalledWith("return 1", 3000);
 		});
 
+		it("reports a returned node as { id } only, and a postMessage unwrap failure as a script that ran", async () => {
+			const tool = server._getTool("figma_execute");
+			const stripped = parseResult(await tool.handler({ code: "return n", timeout: 5000 }));
+			expect(stripped.resultAnalysis.strippedValues).toEqual({ count: 1, paths: ["result"] });
+
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+				success: false,
+				error: "Error: in postMessage: Cannot unwrap symbol",
+			});
+			const failed = parseResult(await tool.handler({ code: "return figma.mixed", timeout: 5000 }));
+			expect(failed.scriptRan).toBe(true);
+			expect(failed.hint).toMatch(/^The script ran to completion/);
+		});
+
 		it("returns resultAnalysis and fileContext in response", async () => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+				success: true,
+				result: { id: "1:1", name: "Frame" },
+				error: null,
+				resultAnalysis: { type: "object", warning: null },
+				fileContext: { fileName: "Test", fileKey: "abc" },
+			});
 			const tool = server._getTool("figma_execute");
 			const result = await tool.handler({ code: "return 42", timeout: 5000 });
 			const parsed = parseResult(result);
