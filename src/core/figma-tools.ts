@@ -3749,7 +3749,7 @@ export function registerFigmaAPITools(
 
 					// Component relationships (important for plugins)
 					if (node.componentId) result.componentId = node.componentId;
-					if (node.mainComponent) result.mainComponent = node.mainComponent;
+					if (node.mainComponent) result.mainComponent = node.mainComponent; // dynamic-page-guard: allow (REST node, not the Plugin API)
 					if (node.componentPropertyReferences) result.componentPropertyReferences = node.componentPropertyReferences;
 					if (node.instanceOf) result.instanceOf = node.instanceOf;
 					if (node.exposedInstances) result.exposedInstances = node.exposedInstances;

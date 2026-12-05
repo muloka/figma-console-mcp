@@ -1,0 +1,162 @@
+/**
+ * CI guard: calls that throw under `documentAccess: "dynamic-page"`.
+ * Ported from the figma-plugin-field-notes linter (dynamic-page-sync-api rules).
+ * Scans figma-desktop-bridge/code.js and every src/**\/*.ts, including scripts
+ * the server builds as strings. A line carrying `dynamic-page-guard: allow` is skipped.
+ */
+import * as fs from "fs";
+import * as path from "path";
+
+interface GuardFinding {
+	file: string;
+	line: number;
+	text: string;
+	fix: string;
+}
+
+interface Rule {
+	re: RegExp;
+	fix: string;
+	mainComponent?: boolean;
+}
+
+const RULES: Rule[] = [
+	{ re: /\bfigma\.getNodeById\s*\(/, fix: "use await figma.getNodeByIdAsync()" },
+	{ re: /\bfigma\.getStyleById\s*\(/, fix: "use await figma.getStyleByIdAsync()" },
+	{ re: /\bfigma\.currentPage\s*=(?!=)/, fix: "use await figma.setCurrentPageAsync(page)" },
+	{
+		re: /\bfigma\.getLocal(Paint|Text|Effect|Grid)Styles\s*\(/,
+		fix: "use the getLocal…StylesAsync() form",
+	},
+	{
+		re: /\.\s*(fill|stroke|effect|text|grid)StyleId\s*=(?!=)/,
+		fix: "use await node.set…StyleIdAsync(id)",
+	},
+	{
+		re: /(?:\b([A-Za-z0-9_$]+))?\.\s*mainComponent\b(?!\s*Async|\s*=(?!=))/,
+		fix: "use await instance.getMainComponentAsync()",
+		mainComponent: true,
+	},
+];
+
+const ALLOW = "dynamic-page-guard: allow";
+const DTO_WINDOW = 25;
+
+function scanSource(file: string, source: string): GuardFinding[] {
+	const lines = source.split(/\r?\n/);
+	const findings: GuardFinding[] = [];
+	lines.forEach((text, i) => {
+		const trimmed = text.trim();
+		if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) return;
+		if (text.includes(ALLOW)) return;
+		for (const rule of RULES) {
+			// Every match on the line, not just the first; one finding per line per rule.
+			for (const m of text.matchAll(new RegExp(rule.re.source, "g"))) {
+				if (rule.mainComponent && m[1]) {
+					const recv = m[1].replace(/\$/g, "\\$");
+					const assign = new RegExp(`\\b${recv}\\s*\\.\\s*mainComponent\\s*=\\s*\\{`);
+					const before = text.slice(0, m.index);
+					const window = [...lines.slice(Math.max(0, i - DTO_WINDOW), i), before];
+					if (window.some((l) => assign.test(l))) continue;
+				}
+				findings.push({ file, line: i + 1, text: trimmed, fix: rule.fix });
+				break;
+			}
+		}
+	});
+	return findings;
+}
+
+const fmt = (f: GuardFinding) => `${f.file}:${f.line}  ${f.text}  → ${f.fix}`;
+
+describe("dynamic-page guard rules", () => {
+	const flagged = (src: string) => scanSource("x.ts", src);
+
+	it.each([
+		['figma.getNodeById("1:2")'],
+		["figma.getStyleById(id)"],
+		["figma.currentPage = p"],
+		["figma.getLocalPaintStyles()"],
+		["node.fillStyleId = id"],
+	])("flags %s", (src) => {
+		expect(flagged(src)).toHaveLength(1);
+	});
+
+	it("flags the 0.6.6 read, and only the n.mainComponent reads", () => {
+		const src = "if (n.mainComponent) { props.mainComponent = { id: n.mainComponent.id } }";
+		const f = flagged(src);
+		expect(f).toHaveLength(1);
+		expect(f[0].line).toBe(1);
+		const multi = [
+			"if (n.mainComponent) {",
+			"  props.mainComponent = { id: n.mainComponent.id }",
+			"}",
+		].join("\n");
+		expect(flagged(multi).map((x) => x.line)).toEqual([1, 2]);
+	});
+
+	it("examines every match on a line, not only the first", () => {
+		const src = ["props.mainComponent = {", "  id: 1,", "};", "x = props.mainComponent.id + n.mainComponent.id"].join("\n");
+		expect(flagged(src).map((x) => x.line)).toEqual([4]);
+	});
+
+	it("flags a read with no receiver name", () => {
+		expect(flagged("const c = foo().mainComponent")).toHaveLength(1);
+	});
+
+	it.each([
+		['await figma.getNodeByIdAsync("1:2")'],
+		["await figma.getStyleByIdAsync(id)"],
+		["await figma.setCurrentPageAsync(p)"],
+		["await figma.getLocalPaintStylesAsync()"],
+		["await node.setFillStyleIdAsync(id)"],
+		["if (figma.currentPage === p) {}"],
+		["instance.mainComponent = component"],
+		["props.mainComponent = { id: 1 }; x = props.mainComponent.id"],
+		["// reading n.mainComponent throws"],
+		["  * n.mainComponent is async"],
+		["/* n.mainComponent */"],
+		["const c = await n.getMainComponentAsync()"],
+		["r.mainComponent = n.mainComponent; // dynamic-page-guard: allow (REST node, not the Plugin API)"],
+	])("does not flag %s", (src) => {
+		expect(flagged(src)).toEqual([]);
+	});
+
+	it("skips a receiver assigned a plain object within the previous 25 lines", () => {
+		const src = ["props.mainComponent = {", "  id: 1,", "};", "x = props.mainComponent.id"].join("\n");
+		expect(flagged(src)).toEqual([]);
+		const far = [
+			"props.mainComponent = { id: 1 };",
+			...Array(26).fill("noop();"),
+			"x = props.mainComponent.id",
+		].join("\n");
+		expect(flagged(far)).toHaveLength(1);
+	});
+});
+
+describe("dynamic-page guard scan", () => {
+	const root = path.resolve(__dirname, "..");
+
+	function sourceFiles(): string[] {
+		const srcDir = path.join(root, "src");
+		const ts = (fs.readdirSync(srcDir, { recursive: true }) as string[])
+			.filter((p) => p.endsWith(".ts"))
+			.map((p) => path.join("src", p));
+		return [path.join("figma-desktop-bridge", "code.js"), ...ts.sort()];
+	}
+
+	it("actually reads the files it scans", () => {
+		const files = sourceFiles();
+		expect(files.filter((f) => f.endsWith(".ts")).length).toBeGreaterThan(50);
+		expect(fs.readFileSync(path.join(root, files[0]), "utf8").length).toBeGreaterThan(0);
+	});
+
+	it("finds no call that throws under dynamic-page", () => {
+		const findings: GuardFinding[] = [];
+		for (const rel of sourceFiles()) {
+			const source = fs.readFileSync(path.join(root, rel), "utf8");
+			findings.push(...scanSource(rel.split(path.sep).join("/"), source));
+		}
+		expect(findings.map(fmt)).toEqual([]);
+	});
+});
