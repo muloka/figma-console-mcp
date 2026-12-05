@@ -60,7 +60,7 @@ Jest runs without `forceExit`. Tests that spawn a process mark it with `testRunM
 
 ## Release Process
 
-Before any release, read `.notes/RELEASING.md` and follow its **Minimal release** procedure (version bump + lockfile only, verify, push, CI green, publish with `--otp`). **Never run `scripts/release.sh`** — it is upstream's script and corrupts fork artifacts (PLUGIN_VERSION stamping, upstream URLs, doc-wide tool-count rewrites); see the landmines section in RELEASING.md.
+Before any release, read `.notes/RELEASING.md` and follow its **Minimal release** procedure (version bump + lockfile only, verify, push, CI green, publish with `--tag next --otp`). **Releases go to the `next` dist-tag. Never move `latest` unless the user asks for that promotion**, because every README install follows `latest` (see "Two channels" in RELEASING.md). **Never run `scripts/release.sh`** — it is upstream's script and corrupts fork artifacts (PLUGIN_VERSION stamping, upstream URLs, doc-wide tool-count rewrites); see the landmines section in RELEASING.md.
 
 ## Known Issues
 

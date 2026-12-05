@@ -77,13 +77,38 @@ command npm pack --dry-run 2>&1 | grep -cE 'dist/apps/.*/mcp-app\.html'   # must
 jj bookmark set main -r @
 jj git push --remote origin --bookmark main
 
-# 5. publish — REQUIRES a 2FA code, see below
-command npm publish --ignore-scripts --otp=<6-digit code>
-command npm view @muloka/figma-console-mcp version dist-tags --prefer-online   # can 404 for ~5 min, see below
+# 5. publish to `next` — REQUIRES a 2FA code, see below. Never to `latest`:
+#    see "Two channels" below.
+command npm publish --ignore-scripts --tag next --otp=<6-digit code>
+command npm view @muloka/figma-console-mcp dist-tags --prefer-online   # next = the new version, latest unchanged; can 404 for ~5 min, see below
 
-# 6. release notes (optional) — on the fork's own repo, written by hand
-gh release create v0.2.0 --repo muloka/figma-console-mcp --notes "..."
+# 6. release notes (optional) — on the fork's own repo, written by hand.
+#    --prerelease keeps GitHub's "Latest" badge on the version npm calls latest.
+gh release create v0.2.0 --repo muloka/figma-console-mcp --prerelease --notes "..."
 ```
+
+## Two channels: `next` and `latest`
+
+**Since 2026-12-05, every release is published to the `next` dist-tag. `latest` moves only by hand, rarely.** The README's install commands use `@latest`, so every setup installed from it picks up whatever `latest` points at on its next session. Before this, ten releases in five days (0.5.6–0.6.7) reached those setups, and three of them (0.6.1, 0.6.6, 0.6.7) asked people to re-import the plugin. Frequent updates distract people who aren't developers, and they shouldn't have to learn version pinning to avoid them.
+
+- **`next`:** where every release goes. Run it with `npx -y @muloka/figma-console-mcp@next`, or from a checkout with `node <checkout>/dist/local.js`.
+- **`latest`:** the stable channel. It stays on a version until you choose to promote a newer one.
+- **The safeguard:** `package.json` has `"publishConfig": { "tag": "next" }`, so a publish without `--tag` still lands on `next`.
+  - **npm 11 prints the wrong tag here.** It says "Publishing to … with tag latest" whenever the tag comes only from `publishConfig`. Checked in npm 11.20.0's `lib/commands/publish.js`: the notice prints the tag from npm's config, read before `publishConfig` is applied, but the publish itself sends the `publishConfig` tag.
+  - Step 5 passes `--tag next` explicitly anyway, so the notice is right. Check the actual result with `npm view … dist-tags`.
+  - Don't move the tag into a project `.npmrc` (`tag=next`). That setting also changes what a plain `npm install <pkg>` installs in this repo.
+
+### Promote to `latest`
+
+Do it when a version on `next` has run on your own machine for a while, and the batch it completes is worth one update for everyone. The bar is higher when the batch changes the plugin (a `FORK_PLUGIN_REVISION` bump): that's what asks people to re-import, so collect plugin changes into as few promotions as possible, and announce one before it goes out.
+
+```sh
+command npm dist-tag add @muloka/figma-console-mcp@<version> latest --otp=<6-digit code>
+command npm view @muloka/figma-console-mcp dist-tags --prefer-online
+gh release edit v<version> --repo muloka/figma-console-mcp --prerelease=false --latest
+```
+
+To undo a promotion, point `latest` back at the previous version the same way. No republish is needed.
 
 Notes on the non-obvious bits:
 
@@ -109,8 +134,8 @@ Notes on the non-obvious bits:
   registry itself, not just npm's local cache, kept the old `latest` and answered E404
   for the new version for about 5 minutes. That is not a failed publish. Compare the
   publish output's `shasum` with step 3's `npm pack --dry-run` right away, then poll
-  `command npm view @muloka/figma-console-mcp dist-tags.latest --prefer-online` every
-  15 s for up to ~10 minutes before calling it published.
+  `command npm view @muloka/figma-console-mcp dist-tags.next --prefer-online` every
+  15 s for up to ~10 minutes before calling it published. While a new version is processing, `latest` must still read as the version it was.
 - **Do not add a `CHANGELOG.md` entry.** Both this fork and upstream *prepend* to the
   same location, so any fork entry conflicts on every sync. Put release notes in a
   GitHub Release on `muloka/figma-console-mcp` instead.

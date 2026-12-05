@@ -51,7 +51,8 @@
 	"author": "muloka",
 	"license": "MIT",
 	"publishConfig": {
-		"access": "public"
+		"access": "public",
+		"tag": "next"
 	},
 	"repository": {
 		"type": "git",
