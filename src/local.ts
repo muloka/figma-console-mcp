@@ -26,6 +26,7 @@ import { realpathSync, existsSync, readFileSync } from "fs";
 import { getConfig } from "./core/config.js";
 import { createChildLogger } from "./core/logger.js";
 import { attachCacheInvalidation, attachWriteInvalidation } from "./core/cache-invalidation.js";
+import { attachEditorGuards } from "./core/editor-guards.js";
 import { onStdinClosed } from "./core/stdin-lifecycle.js";
 import {
 	FigmaAPI,
@@ -3335,6 +3336,8 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 		const unclassified = applyToolAnnotations(server);
 		attachWriteInvalidation(server, { variablesCache: this.variablesCache, manifestCache: this.manifestCache });
+		// Outermost, so a refused call sends nothing.
+		attachEditorGuards(server, { getFileEditorType: (fileKey) => this.wsServer?.getFileEditorType(fileKey) });
 		if (unclassified.length > 0) logger.warn({ unclassified }, "Tools registered without annotation hints");
 
 		logger.info(
