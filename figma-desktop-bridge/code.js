@@ -16,7 +16,7 @@ var PLUGIN_VERSION = '1.35.0'; // Last release in which plugin files changed.
 // so the server compares this too (only when the versions are equal) to spot
 // a stale imported plugin. Bump it on every fork change to figma-desktop-bridge/;
 // tests/plugin-revision-guard.test.ts fails until you do.
-var FORK_PLUGIN_REVISION = 2;
+var FORK_PLUGIN_REVISION = 3;
 
 console.log('🌉 [Desktop Bridge] Plugin loaded (v' + PLUGIN_VERSION + ')');
 
@@ -1505,7 +1505,7 @@ figma.ui.onmessage = async (msg) => {
       }
 
       // Extract visual properties from a node
-      function extractNodeProps(n) {
+      async function extractNodeProps(n) {
         var props = {};
 
         // Layout
@@ -1595,19 +1595,22 @@ figma.ui.onmessage = async (msg) => {
           }
         } catch (e) {}
 
-        // Component instance reference
+        // Component instance reference. Under documentAccess "dynamic-page",
+        // reading n.mainComponent throws (the property is write-only), so use
+        // the async getter.
         if (n.type === 'INSTANCE') {
           try {
-            if (n.mainComponent) {
+            var mainComponent = await n.getMainComponentAsync();
+            if (mainComponent) {
               props.mainComponent = {
-                id: n.mainComponent.id,
-                name: n.mainComponent.name,
-                key: n.mainComponent.key || null,
-                isVariant: n.mainComponent.parent && n.mainComponent.parent.type === 'COMPONENT_SET'
+                id: mainComponent.id,
+                name: mainComponent.name,
+                key: mainComponent.key || null,
+                isVariant: mainComponent.parent && mainComponent.parent.type === 'COMPONENT_SET'
               };
-              if (props.mainComponent.isVariant && n.mainComponent.parent) {
-                props.mainComponent.componentSetName = n.mainComponent.parent.name;
-                props.mainComponent.componentSetId = n.mainComponent.parent.id;
+              if (props.mainComponent.isVariant && mainComponent.parent) {
+                props.mainComponent.componentSetName = mainComponent.parent.name;
+                props.mainComponent.componentSetId = mainComponent.parent.id;
               }
             }
           } catch (e) {}
@@ -1640,7 +1643,7 @@ figma.ui.onmessage = async (msg) => {
       }
 
       // Recursive tree walker
-      function walkNode(n, currentDepth) {
+      async function walkNode(n, currentDepth) {
         var nodeData = {
           id: n.id,
           name: n.name,
@@ -1655,7 +1658,7 @@ figma.ui.onmessage = async (msg) => {
         }
 
         // Extract all properties
-        var props = extractNodeProps(n);
+        var props = await extractNodeProps(n);
         var propKeys = Object.keys(props);
         for (var pk = 0; pk < propKeys.length; pk++) {
           nodeData[propKeys[pk]] = props[propKeys[pk]];
@@ -1666,7 +1669,7 @@ figma.ui.onmessage = async (msg) => {
           nodeData.children = [];
           for (var i = 0; i < n.children.length; i++) {
             try {
-              nodeData.children.push(walkNode(n.children[i], currentDepth + 1));
+              nodeData.children.push(await walkNode(n.children[i], currentDepth + 1));
             } catch (e) {
               // Skip inaccessible slot sublayers
             }
@@ -1680,7 +1683,7 @@ figma.ui.onmessage = async (msg) => {
         return nodeData;
       }
 
-      var result = walkNode(rootNode, 0);
+      var result = await walkNode(rootNode, 0);
       result._variableMapSize = Object.keys(varNameMap).length;
       result._maxDepthUsed = maxDepth;
 

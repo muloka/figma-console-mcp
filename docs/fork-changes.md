@@ -33,6 +33,7 @@ How `@muloka/figma-console-mcp` differs from the upstream `southleft/figma-conso
 - **Localhost only.** No cloud pairing, and its manifest allows network access to `localhost` only.
 - **A quiet window.** Two status lines and the last action, real Pause and Resume, an Activity log headed by the plugin and server versions, and one-row Minimize remembered across files and restarts. See the [plugin README](../figma-desktop-bridge/README.md).
 - **Update notice.** The plugin reports a fork revision (`FORK_PLUGIN_REVISION`) alongside its vendored `PLUGIN_VERSION` (1.35.0), so the server flags an older plugin even when `PLUGIN_VERSION` hasn't changed.
+- **Instance references in deep reads.** `figma_get_component_for_development_deep` reports each instance's main component. Upstream's plugin reads it in a way Figma refuses for plugins that load pages on demand, so every instance came back without one.
 - **Steadier connections.** Synchronous-throw handling, socket-identity tracking, a 10 s connect timeout and guarded heartbeats.
 
 ## Server and security
