@@ -25,7 +25,9 @@ import { dirname, resolve, join } from "path";
 import { realpathSync, existsSync, readFileSync } from "fs";
 import { getConfig } from "./core/config.js";
 import { createChildLogger, isTerminal } from "./core/logger.js";
-import { connectionLine, startupBanner } from "./core/startup-banner.js";
+import { StartScreen } from "./core/start-screen.js";
+import { terminalStyle, streamHasColors } from "./core/terminal-style.js";
+import { readRelayRecord, rememberConnectedRelay, startState } from "./core/relay-record.js";
 import { attachCacheInvalidation, attachWriteInvalidation } from "./core/cache-invalidation.js";
 import { attachEditorGuards } from "./core/editor-guards.js";
 import { onStdinClosed } from "./core/stdin-lifecycle.js";
@@ -233,6 +235,7 @@ class LocalFigmaConsoleMCP {
 	private server: McpServer;
 	private figmaAPI: FigmaAPI | null = null;
 	private wsServer: FigmaWebSocketServer | null = null;
+	private startScreen: StartScreen | null = null;
 	private wsStartupError: { code: string; port: number } | null = null;
 	/** The port the WebSocket server actually bound to (may differ from preferred if fallback occurred) */
 	private wsActualPort: number | null = null;
@@ -3546,6 +3549,20 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				// Non-critical — stable dir is a convenience feature
 			}
 
+			// A person at a terminal gets a friendly start screen on stderr (stdout
+			// carries JSON-RPC); an AI app that started the server sees nothing new.
+			this.startScreen?.stop();
+			this.startScreen = null;
+			if (isTerminal()) {
+				this.startScreen = new StartScreen({
+					write: (t) => process.stderr.write(t),
+					style: terminalStyle(streamHasColors(process.stderr)),
+					platform: process.platform,
+					manifestPath: this.getPluginPath() ?? join(pluginImportDir(), "manifest.json"),
+					state: startState(readRelayRecord(), getBundledPluginVersion(), getBundledForkPluginRevision()),
+				});
+			}
+
 			// Start WebSocket bridge server with port range fallback.
 			// If the preferred port is taken (e.g., Claude Desktop Chat tab already bound it),
 			// try subsequent ports in the range (9223-9232) so multiple instances can coexist.
@@ -3674,9 +3691,10 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 			if (this.wsServer) {
 				// Log when plugin files connect/disconnect (with file identity)
-				this.wsServer.on("fileConnected", (data: { fileKey: string; fileName: string }) => {
+				this.wsServer.on("fileConnected", (data: { fileKey: string; fileName: string; pluginVersion: string | null; forkPluginRevision: number | null; pluginUpdateAvailable: boolean }) => {
 					logger.info({ fileKey: data.fileKey, fileName: data.fileName }, "Desktop Bridge plugin connected via WebSocket");
-					if (isTerminal()) process.stderr.write(connectionLine("connected", data));
+					rememberConnectedRelay(data);
+					this.startScreen?.fileConnected(data);
 				});
 
 				// Cache invalidation on disconnect and document changes lives in
@@ -3684,7 +3702,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				attachCacheInvalidation(this.wsServer, { variablesCache: this.variablesCache, manifestCache: this.manifestCache });
 				this.wsServer.on("fileDisconnected", (data: { fileKey: string; fileName: string }) => {
 					logger.info({ fileKey: data.fileKey, fileName: data.fileName }, "Desktop Bridge plugin disconnected from WebSocket");
-					if (isTerminal()) process.stderr.write(connectionLine("disconnected", data));
+					this.startScreen?.fileDisconnected(data);
 				});
 			}
 
@@ -3712,18 +3730,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				setAdvertisedMcpHttpPort(this.wsActualPort, this.mcpHttpPort);
 			}
 
-			// A person at a terminal gets a short setup summary on stderr (stdout
-			// carries JSON-RPC); an AI app that started the server sees nothing new.
-			if (isTerminal()) {
-				process.stderr.write(
-					startupBanner({
-						version: SERVER_VERSION,
-						manifestPath: this.getPluginPath(),
-						platform: process.platform,
-						httpPort: this.mcpHttpPort ?? null,
-					}),
-				);
-			}
+			// The start screen goes to stderr (stdout carries JSON-RPC) and only in a
+			// terminal; an AI app that started the server sees nothing new.
+			this.startScreen?.start({ version: SERVER_VERSION, httpPort: this.mcpHttpPort ?? null, bridgeStarted: this.wsServer !== null });
 
 			// Serve stdio for both protocol eras: 2025-era clients (initialize
 			// handshake) and 2026-07-28 clients (server/discover + per-request
@@ -3769,6 +3778,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		logger.info("Shutting down MCP server...");
 
 		try {
+			this.startScreen?.stop();
 			// Stop heartbeat timer
 			if (this.wsHeartbeatTimer) {
 				clearInterval(this.wsHeartbeatTimer);

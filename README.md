@@ -118,7 +118,7 @@ stdio serves only the client that launched the server. Set `MCP_HTTP_PORT` and t
 MCP_HTTP_PORT=3333 npx -y @muloka/figma-console-mcp@latest
 ```
 
-In a terminal it shows a short summary instead of its log: where Toko Relay's `manifest.json` is, how to import it, and the address AI apps connect to. `LOG_LEVEL=info` shows the full log.
+In a terminal it shows a short start screen instead of its log, in the terminal theme's colors: the import steps the first time and after a Toko Relay update, the address AI apps connect to, a line each time Toko Relay connects or disconnects in a file, and a reminder if nothing connects within 20 seconds. It remembers the Toko Relay version that last connected in `~/.figma-console-mcp/toko-relay-seen.json`. `NO_COLOR` turns the colors off, and `LOG_LEVEL=info` shows the full log.
 
 ```bash
 claude mcp add --transport http figma-console http://localhost:3333/mcp

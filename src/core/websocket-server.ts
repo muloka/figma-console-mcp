@@ -865,7 +865,7 @@ export class FigmaWebSocketServer extends EventEmitter {
 
     // Emit both events for backward compat and new features
     this.emit('connected');
-    this.emit('fileConnected', { fileKey, fileName: data.fileName });
+    this.emit('fileConnected', { fileKey, fileName: data.fileName, pluginVersion, forkPluginRevision, pluginUpdateAvailable });
   }
 
   /**

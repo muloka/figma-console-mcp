@@ -9,11 +9,13 @@ if (process.argv.includes("--tty")) {
 
 const { LocalFigmaConsoleMCP } = await import("../../src/local.js");
 
+const { getBundledPluginVersion, getBundledForkPluginRevision } = await import("../../src/core/websocket-server.js");
+
 const instance = new LocalFigmaConsoleMCP();
 await instance.start();
 const file = { fileKey: "K1", fileName: "Brand Library" };
 const ws = (instance as unknown as { wsServer: { emit(event: string, data: unknown): boolean } }).wsServer;
-ws.emit("fileConnected", file);
+ws.emit("fileConnected", { ...file, pluginVersion: getBundledPluginVersion(), forkPluginRevision: getBundledForkPluginRevision(), pluginUpdateAvailable: false });
 ws.emit("fileDisconnected", file);
 await instance.shutdown();
 process.stdout.write(`${JSON.stringify({ id: 0, done: true })}\n`, () => process.exit(0));
