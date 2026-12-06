@@ -5,7 +5,7 @@
  * setup that, under Node, writes to stdout (fd 1).
  */
 import pino from "pino";
-import { LOG_SERIALIZERS } from "../src/core/logger";
+import { LOG_SERIALIZERS, resolveLogLevel } from "../src/core/logger";
 
 describe("createLogger in MCP stdio mode", () => {
 	const isTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
@@ -52,6 +52,16 @@ describe("createLogger in MCP stdio mode", () => {
 	// never exits.
 	it("writes to stderr synchronously", () => {
 		expect(stdioStream()?.sync).toBe(true);
+	});
+});
+
+describe("resolveLogLevel", () => {
+	it("defaults to warn in a terminal and the fallback elsewhere; LOG_LEVEL wins", () => {
+		expect(resolveLogLevel(undefined, true, "info")).toBe("warn");
+		expect(resolveLogLevel(undefined, false, "info")).toBe("info");
+		expect(resolveLogLevel("", true, "info")).toBe("warn");
+		expect(resolveLogLevel("info", true, "info")).toBe("info");
+		expect(resolveLogLevel("debug", false, "info")).toBe("debug");
 	});
 });
 
@@ -122,6 +132,29 @@ describe("logged errors", () => {
 			const s = serializers();
 			expect(s.error).toBe(s.std);
 			expect(s.err).toBe(s.std);
+		});
+
+		it("createLogger defaults to warn in a terminal and honours LOG_LEVEL", () => {
+			Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+			process.env.NODE_ENV = "production";
+			const saved = process.env.LOG_LEVEL;
+			const levelOf = (): string => {
+				let level = "";
+				jest.isolateModules(() => {
+					const { createLogger } = require("../src/core/logger");
+					level = createLogger("info").level;
+				});
+				return level;
+			};
+			try {
+				delete process.env.LOG_LEVEL;
+				expect(levelOf()).toBe("warn");
+				process.env.LOG_LEVEL = "info";
+				expect(levelOf()).toBe("info");
+			} finally {
+				if (saved === undefined) delete process.env.LOG_LEVEL;
+				else process.env.LOG_LEVEL = saved;
+			}
 		});
 
 		it("createLogger serializes error in terminal mode", () => {

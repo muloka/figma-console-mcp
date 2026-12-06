@@ -118,6 +118,8 @@ stdio serves only the client that launched the server. Set `MCP_HTTP_PORT` and t
 MCP_HTTP_PORT=3333 npx -y @muloka/figma-console-mcp@latest
 ```
 
+In a terminal it shows a short summary instead of its log: where Toko Relay's `manifest.json` is, how to import it, and the address AI apps connect to. `LOG_LEVEL=info` shows the full log.
+
 ```bash
 claude mcp add --transport http figma-console http://localhost:3333/mcp
 ```
@@ -142,7 +144,7 @@ claude mcp add --transport http figma-console http://localhost:3333/mcp
 | `FIGMA_WS_PORT` | `9223` | Preferred plugin WebSocket port (falls back across `9223–9232`). |
 | `FIGMA_WS_HOST` | `localhost` | Interface the WebSocket server binds. The plugin WebSocket has no auth — keep it on loopback. See [security](https://github.com/muloka/figma-console-mcp/blob/main/docs/security.md#the-plugin-and-its-websocket). |
 | `ENABLE_MCP_APPS` | off | Set to `true` to register the two optional MCP App views. |
-| `LOG_LEVEL` | `info` | Server log level (`trace`–`fatal`; logs go to stderr). |
+| `LOG_LEVEL` | `info` (`warn` when started in a terminal) | Server log level (`trace`–`fatal`; logs go to stderr). |
 
 ---
 

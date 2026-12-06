@@ -33,6 +33,7 @@ How `@muloka/figma-console-mcp` differs from the upstream `southleft/figma-conso
 
 - **Its own name and folder.** The plugin is **Toko Relay**, with its own plugin ID (`toko-relay`) and its own folder, `~/.figma-console-mcp/toko-relay/`. While people switch from Figma Desktop Bridge, messages that send you to the plugin give both names.
 - **No restart on server start.** The server rewrites the plugin files in its folder only when they changed, for example after an upgrade. Starting a new AI session no longer restarts Toko Relay in every open file.
+- **Setup at a glance.** Started in a terminal, the server shows where the plugin's `manifest.json` is and how to import it (with the Command+Shift+G tip on a Mac), then a line each time Toko Relay connects or disconnects in a file. Routine log lines are hidden there; `LOG_LEVEL=info` shows them. AI apps' logs don't change.
 - **Localhost only.** No cloud pairing, and its manifest allows network access to `localhost` only.
 - **A quiet window.** Two status lines and the last action, real Pause and Resume, an Activity log headed by the plugin and server versions, and one-row Minimize remembered across files and restarts. See the [plugin README](../figma-desktop-bridge/README.md).
 - **Update notice.** The plugin reports a fork revision (`FORK_PLUGIN_REVISION`) alongside its vendored `PLUGIN_VERSION` (1.35.0), so the server flags an older plugin even when `PLUGIN_VERSION` hasn't changed.

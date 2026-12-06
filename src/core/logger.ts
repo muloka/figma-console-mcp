@@ -21,13 +21,25 @@ export const LOG_SERIALIZERS: { err: pino.SerializerFn; error: pino.SerializerFn
   error: pino.stdSerializers.err,
 };
 
+/** True when a person started the server in a terminal (stdout is a TTY). */
+export function isTerminal(): boolean {
+  return process.stdout.isTTY === true;
+}
+
+/** LOG_LEVEL when set and non-empty; otherwise `warn` in a terminal, else the fallback. */
+export function resolveLogLevel(envLevel: string | undefined, terminal: boolean, fallback: LogLevel): string {
+  return envLevel || (terminal ? 'warn' : fallback);
+}
+
 /**
  * Create logger instance
  */
 export function createLogger(level: LogLevel = 'info'): pino.Logger {
   // Detect MCP stdio mode
   // When stdout is not a TTY, we're likely in MCP stdio mode
-  const isMCPStdio = !process.stdout.isTTY;
+  const terminal = isTerminal();
+  const isMCPStdio = !terminal;
+  const resolvedLevel = resolveLogLevel(process.env.LOG_LEVEL, terminal, level);
 
   // MCP stdio mode: NO pretty printing, stderr only.
   // Sync writes: with sync: false pino flushes leftover lines on exit, and once
@@ -35,7 +47,7 @@ export function createLogger(level: LogLevel = 'info'): pino.Logger {
   // process never exits. Sync mode has no exit flush and stops logging on EPIPE.
   if (isMCPStdio) {
     return pino(
-      { level: process.env.LOG_LEVEL || level, serializers: LOG_SERIALIZERS },
+      { level: resolvedLevel, serializers: LOG_SERIALIZERS },
       pino.destination({ dest: 2, sync: true })
     );
   }
@@ -43,7 +55,7 @@ export function createLogger(level: LogLevel = 'info'): pino.Logger {
   // Development/terminal mode: use pretty printing
   return pino(
     {
-      level: process.env.LOG_LEVEL || level,
+      level: resolvedLevel,
       serializers: LOG_SERIALIZERS,
       transport:
         process.env.NODE_ENV !== 'production'

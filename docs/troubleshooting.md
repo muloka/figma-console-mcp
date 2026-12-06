@@ -267,4 +267,4 @@ Please report problems with this fork here, not upstream.
 | `FIGMA_WS_PORT` | `9223` | Preferred plugin WebSocket port. If it's taken, the server tries the next ports up to 9232 |
 | `FIGMA_WS_HOST` | `localhost` | Interface the WebSocket server binds. Set it to `0.0.0.0` only inside a container |
 | `ENABLE_MCP_APPS` | off | `true` registers the two [MCP Apps](mcp-apps.md) |
-| `LOG_LEVEL` | `info` | Server log level: `trace`, `debug`, `info`, `warn`, `error` or `fatal`. Logs go to stderr |
+| `LOG_LEVEL` | `info` (`warn` when started in a terminal) | Server log level: `trace`, `debug`, `info`, `warn`, `error` or `fatal`. Logs go to stderr |

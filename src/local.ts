@@ -24,7 +24,8 @@ import { fileURLToPath } from "url";
 import { dirname, resolve, join } from "path";
 import { realpathSync, existsSync, readFileSync } from "fs";
 import { getConfig } from "./core/config.js";
-import { createChildLogger } from "./core/logger.js";
+import { createChildLogger, isTerminal } from "./core/logger.js";
+import { connectionLine, startupBanner } from "./core/startup-banner.js";
 import { attachCacheInvalidation, attachWriteInvalidation } from "./core/cache-invalidation.js";
 import { attachEditorGuards } from "./core/editor-guards.js";
 import { onStdinClosed } from "./core/stdin-lifecycle.js";
@@ -456,9 +457,11 @@ class LocalFigmaConsoleMCP {
 
 		if (wsAvailable) {
 			logger.info("Transport: WebSocket bridge connected");
-		} else {
+		} else if (!isTerminal()) {
 			// Not available yet — log guidance but don't throw
-			// The user may open the plugin later
+			// The user may open the plugin later. In a terminal the startup
+			// banner already says to run the plugin, and this runs before it
+			// can have connected, so the warning would always show there.
 			logger.warn(
 				`WebSocket transport not available yet.\n\n` +
 				`Open the ${PLUGIN_NAME} plugin in Figma (${PLUGIN_MENU_PATH}).\n` +
@@ -3671,6 +3674,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				// Log when plugin files connect/disconnect (with file identity)
 				this.wsServer.on("fileConnected", (data: { fileKey: string; fileName: string }) => {
 					logger.info({ fileKey: data.fileKey, fileName: data.fileName }, "Desktop Bridge plugin connected via WebSocket");
+					if (isTerminal()) process.stderr.write(connectionLine("connected", data));
 				});
 
 				// Cache invalidation on disconnect and document changes lives in
@@ -3678,6 +3682,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 				attachCacheInvalidation(this.wsServer, { variablesCache: this.variablesCache, manifestCache: this.manifestCache });
 				this.wsServer.on("fileDisconnected", (data: { fileKey: string; fileName: string }) => {
 					logger.info({ fileKey: data.fileKey, fileName: data.fileName }, "Desktop Bridge plugin disconnected from WebSocket");
+					if (isTerminal()) process.stderr.write(connectionLine("disconnected", data));
 				});
 			}
 
@@ -3703,6 +3708,19 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			// rewritten or re-created (a one-off edit here was lost on the first re-create).
 			if (this.mcpHttpPort && this.wsActualPort) {
 				setAdvertisedMcpHttpPort(this.wsActualPort, this.mcpHttpPort);
+			}
+
+			// A person at a terminal gets a short setup summary on stderr (stdout
+			// carries JSON-RPC); an AI app that started the server sees nothing new.
+			if (isTerminal()) {
+				process.stderr.write(
+					startupBanner({
+						version: SERVER_VERSION,
+						manifestPath: this.getPluginPath(),
+						platform: process.platform,
+						httpPort: this.mcpHttpPort ?? null,
+					}),
+				);
 			}
 
 			// Serve stdio for both protocol eras: 2025-era clients (initialize
