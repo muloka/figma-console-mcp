@@ -1,6 +1,7 @@
 /**
  * CI guard: calls that throw under `documentAccess: "dynamic-page"`.
- * Ported from the figma-plugin-field-notes linter (dynamic-page-sync-api rules).
+ * Ported from the figma-plugin-field-notes linter (dynamic-page-sync-api rules),
+ * plus the sync variable lookups, which that linter doesn't cover.
  * Scans figma-desktop-bridge/code.js and every src/**\/*.ts, including scripts
  * the server builds as strings. A line carrying `dynamic-page-guard: allow` is skipped.
  */
@@ -23,6 +24,14 @@ interface Rule {
 const RULES: Rule[] = [
 	{ re: /\bfigma\.getNodeById\s*\(/, fix: "use await figma.getNodeByIdAsync()" },
 	{ re: /\bfigma\.getStyleById\s*\(/, fix: "use await figma.getStyleByIdAsync()" },
+	{
+		re: /\bfigma\.variables\.getVariableById\s*\(/,
+		fix: "use await figma.variables.getVariableByIdAsync()",
+	},
+	{
+		re: /\bfigma\.variables\.getVariableCollectionById\s*\(/,
+		fix: "use await figma.variables.getVariableCollectionByIdAsync()",
+	},
 	{ re: /\bfigma\.currentPage\s*=(?!=)/, fix: "use await figma.setCurrentPageAsync(page)" },
 	{
 		re: /\bfigma\.getLocal(Paint|Text|Effect|Grid)Styles\s*\(/,
@@ -40,6 +49,19 @@ const RULES: Rule[] = [
 ];
 
 const ALLOW = "dynamic-page-guard: allow";
+
+/**
+ * Findings the scan tolerates for now, matched on file and trimmed line text
+ * (not line numbers). Only for code.js lines a server-only release can't
+ * change: any edit to code.js, even a comment, changes the plugin's hash.
+ * Fix the line in a plugin release and remove its entry; the scan test
+ * fails while an entry no longer matches a finding.
+ */
+const KNOWN_FINDINGS: { file: string; text: string }[] = [
+	// LINT_DESIGN's token-misuse rule: the lookup throws under dynamic-page and
+	// a try swallows it, so the rule never reports anything (#34).
+	{ file: "figma-desktop-bridge/code.js", text: "var tmVar = figma.variables.getVariableById(tmVarId);" },
+];
 const DTO_WINDOW = 25;
 
 function scanSource(file: string, source: string): GuardFinding[] {
@@ -75,11 +97,22 @@ describe("dynamic-page guard rules", () => {
 	it.each([
 		['figma.getNodeById("1:2")'],
 		["figma.getStyleById(id)"],
+		["figma.variables.getVariableById(id)"],
+		["figma.variables.getVariableCollectionById(id)"],
 		["figma.currentPage = p"],
 		["figma.getLocalPaintStyles()"],
 		["node.fillStyleId = id"],
 	])("flags %s", (src) => {
 		expect(flagged(src)).toHaveLength(1);
+	});
+
+	it("suggests the async variable lookups", () => {
+		expect(flagged("figma.variables.getVariableById(id)")[0].fix).toBe(
+			"use await figma.variables.getVariableByIdAsync()",
+		);
+		expect(flagged("figma.variables.getVariableCollectionById(id)")[0].fix).toBe(
+			"use await figma.variables.getVariableCollectionByIdAsync()",
+		);
 	});
 
 	it("flags the 0.6.6 read, and only the n.mainComponent reads", () => {
@@ -107,6 +140,8 @@ describe("dynamic-page guard rules", () => {
 	it.each([
 		['await figma.getNodeByIdAsync("1:2")'],
 		["await figma.getStyleByIdAsync(id)"],
+		["await figma.variables.getVariableByIdAsync(id)"],
+		["await figma.variables.getVariableCollectionByIdAsync(id)"],
 		["await figma.setCurrentPageAsync(p)"],
 		["await figma.getLocalPaintStylesAsync()"],
 		["await node.setFillStyleIdAsync(id)"],
@@ -151,12 +186,25 @@ describe("dynamic-page guard scan", () => {
 		expect(fs.readFileSync(path.join(root, files[0]), "utf8").length).toBeGreaterThan(0);
 	});
 
-	it("finds no call that throws under dynamic-page", () => {
+	function scanAll(): GuardFinding[] {
 		const findings: GuardFinding[] = [];
 		for (const rel of sourceFiles()) {
 			const source = fs.readFileSync(path.join(root, rel), "utf8");
 			findings.push(...scanSource(rel.split(path.sep).join("/"), source));
 		}
+		return findings;
+	}
+
+	const isKnown = (f: GuardFinding, k: { file: string; text: string }) => f.file === k.file && f.text === k.text;
+
+	it("finds no call that throws under dynamic-page, apart from the known findings", () => {
+		const findings = scanAll().filter((f) => !KNOWN_FINDINGS.some((k) => isKnown(f, k)));
 		expect(findings.map(fmt)).toEqual([]);
+	});
+
+	it("every known finding still occurs (remove an entry once its line is fixed)", () => {
+		const findings = scanAll();
+		const stale = KNOWN_FINDINGS.filter((k) => !findings.some((f) => isKnown(f, k)));
+		expect(stale).toEqual([]);
 	});
 });
