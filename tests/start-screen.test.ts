@@ -111,4 +111,43 @@ describe("the reminder timer", () => {
 			spy.mockRestore();
 		}
 	});
+
+	it("a connect alert after an update start is the one-line form", () => {
+		const { screen, all, banner } = make("update");
+		screen.start(info);
+		screen.fileConnected({ ...A, pluginUpdateAvailable: true });
+		expect(all()).toBe(banner + connectedLine(A, text.style) + updateAlert(A, false, text));
+		screen.stop();
+	});
+
+	it("a repeat connect of a connected file with the same flag writes nothing", () => {
+		const { screen, all, banner } = make();
+		screen.start(info);
+		screen.fileConnected({ ...A, pluginUpdateAvailable: true });
+		screen.fileConnected({ ...A, pluginUpdateAvailable: true });
+		expect(all()).toBe(banner + connectedLine(A, text.style) + updateAlert(A, true, text));
+		const b = make();
+		b.screen.start(info);
+		b.screen.fileConnected(A);
+		b.screen.fileConnected({ ...A, pluginUpdateAvailable: false });
+		expect(b.all()).toBe(b.banner + connectedLine(A, text.style));
+	});
+
+	it("a connected file whose flag changes prints its connected line again, alerting only the first time", () => {
+		const { screen, all, banner } = make();
+		screen.start(info);
+		screen.fileConnected({ ...A, pluginUpdateAvailable: true });
+		screen.fileConnected({ ...A, pluginUpdateAvailable: false });
+		expect(all()).toBe(banner + connectedLine(A, text.style) + updateAlert(A, true, text) + connectedLine(A, text.style));
+	});
+
+	it("connect, disconnect, connect writes all three lines", () => {
+		const { screen, all, banner } = make();
+		screen.start(info);
+		screen.fileConnected(A);
+		screen.fileDisconnected(A);
+		screen.fileConnected(A);
+		const c = connectedLine(A, text.style);
+		expect(all()).toBe(banner + c + disconnectedLine(A, text.style) + c);
+	});
 });

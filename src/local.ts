@@ -463,8 +463,8 @@ class LocalFigmaConsoleMCP {
 			logger.info("Transport: WebSocket bridge connected");
 		} else if (!isTerminal()) {
 			// Not available yet — log guidance but don't throw
-			// The user may open the plugin later. In a terminal the startup
-			// banner already says to run the plugin, and this runs before it
+			// The user may open the plugin later. In a terminal the start
+			// screen already says to run the plugin, and this runs before it
 			// can have connected, so the warning would always show there.
 			logger.warn(
 				`WebSocket transport not available yet.\n\n` +

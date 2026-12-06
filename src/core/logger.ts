@@ -3,6 +3,7 @@
  */
 
 import pino from 'pino';
+import { streamHasColors } from './terminal-style.js';
 
 /**
  * Log levels
@@ -62,7 +63,7 @@ export function createLogger(level: LogLevel = 'info'): pino.Logger {
           ? {
               target: 'pino-pretty',
               options: {
-                colorize: true,
+                colorize: streamHasColors(process.stderr),
                 translateTime: 'HH:MM:ss',
                 ignore: 'pid,hostname',
                 destination: 2, // Explicit stderr for transport

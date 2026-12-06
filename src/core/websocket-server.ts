@@ -780,7 +780,7 @@ export class FigmaWebSocketServer extends EventEmitter {
       bundledForkPluginRevision
     );
     if (pluginUpdateAvailable) {
-      logger.warn(
+      logger.info(
         {
           fileKey,
           pluginVersion,

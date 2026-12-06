@@ -21,7 +21,7 @@ jest.setTimeout(10000);
 function connectClient(
   server: FigmaWebSocketServer,
   port: number,
-  fileInfo?: { fileKey: string; fileName: string; currentPage?: string; pluginVersion?: string }
+  fileInfo?: { fileKey: string; fileName: string; currentPage?: string; pluginVersion?: string; forkPluginRevision?: number }
 ): Promise<WebSocket> {
   const info = fileInfo || { fileKey: 'test-file-key', fileName: 'Test File', currentPage: 'Page 1' };
   return new Promise((resolve, reject) => {
@@ -2352,6 +2352,28 @@ describe('Multi-client WebSocket', () => {
       const event = await eventPromise;
       expect(event.fileKey).toBe('file-x');
       expect(event.fileName).toBe('My File');
+    });
+
+    test('fileConnected carries the plugin version, fork revision and update flag', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT });
+      await server.start();
+
+      const eventPromise = new Promise<any>((resolve) =>
+        server.once('fileConnected', resolve)
+      );
+
+      const c = await connectClient(server, TEST_PORT, {
+        fileKey: 'file-x',
+        fileName: 'My File',
+        pluginVersion: '1.0.0',
+        forkPluginRevision: 1,
+      });
+      clients.push(c);
+
+      const event = await eventPromise;
+      expect(event.pluginVersion).toBe('1.0.0');
+      expect(event.forkPluginRevision).toBe(1);
+      expect(event.pluginUpdateAvailable).toBe(true);
     });
 
     test('emits fileDisconnected after grace period', async () => {

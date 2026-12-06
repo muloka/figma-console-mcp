@@ -25,10 +25,15 @@ export class StartScreen {
 	private started = false;
 	private held = "";
 	private anyConnected = false;
-	private updateAlertShown = false;
+	private updateAlertShown: boolean;
+	// Connected files and whether each one's Toko Relay was out of date.
+	private readonly connected = new Map<string, boolean>();
 	private timer: NodeJS.Timeout | null = null;
 
-	constructor(private readonly options: StartScreenOptions) {}
+	constructor(private readonly options: StartScreenOptions) {
+		// An "update" start screen already shows the update steps.
+		this.updateAlertShown = options.state === "update";
+	}
 
 	start(info: { version: string; httpPort: number | null; bridgeStarted: boolean }): void {
 		const { write, state, reminderDelayMs, manifestPath, platform, style } = this.options;
@@ -51,8 +56,12 @@ export class StartScreen {
 	fileConnected(file: { fileKey: string; fileName?: string; pluginUpdateAvailable?: boolean }): void {
 		this.anyConnected = true;
 		this.clearTimer();
+		const outdated = file.pluginUpdateAvailable === true;
+		// A reconnect inside the server's grace period emits no disconnect.
+		if (this.connected.get(file.fileKey) === outdated) return;
+		this.connected.set(file.fileKey, outdated);
 		let out = connectedLine(file, this.options.style);
-		if (file.pluginUpdateAvailable) {
+		if (outdated) {
 			out += updateAlert(file, !this.updateAlertShown, this.options);
 			this.updateAlertShown = true;
 		}
@@ -60,6 +69,7 @@ export class StartScreen {
 	}
 
 	fileDisconnected(file: { fileKey: string; fileName?: string }): void {
+		this.connected.delete(file.fileKey);
 		this.emit(disconnectedLine(file, this.options.style));
 	}
 
