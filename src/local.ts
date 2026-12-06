@@ -49,6 +49,7 @@ import { PLUGIN_MENU_PATH, PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, OLD_PLUGIN_NAME, p
 import { pluginImportDir, setupStablePluginDir } from "./core/plugin-import-dir.js";
 import { registerWriteTools, fileKeyArg } from "./core/write-tools.js";
 import { isNodeNotInFileError, nodeNotInFileMessage } from "./core/screenshot-errors.js";
+import { isFigmaTimeoutError } from "./core/figma-timeout-error.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
 import { MAX_TOOL_RESPONSE_BYTES, withToolIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
@@ -740,6 +741,7 @@ class LocalFigmaConsoleMCP {
 												fileName: targetFile?.fileName,
 												fileKey: fileKeyArgValue ?? targetFile?.fileKey,
 												fileKeyGiven: !!fileKeyArgValue,
+												figmaTimedOut: isFigmaTimeoutError(bridgeErrorMessage),
 											}),
 											message: "Failed to capture screenshot via the " + PLUGIN_NAME + " plugin",
 											hint: "Pass the fileKey of the file the node is in.",

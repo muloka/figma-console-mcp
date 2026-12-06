@@ -15,6 +15,7 @@ import { cacheGeneration, evictCacheEntry, setCacheIfCurrent } from "./variables
 import { identifiedError, withIdentity } from "./identity.js";
 import { fileKeyArg } from "./write-tools.js";
 import { isNodeNotInFileError, nodeNotInFileMessage } from "./screenshot-errors.js";
+import { isFigmaTimeoutError } from "./figma-timeout-error.js";
 import { EnrichmentService } from "./enrichment/index.js";
 import type { EnrichmentOptions } from "./types/enriched.js";
 import { extractNodeSpec, validateReconstructionSpec, listVariants } from "./figma-reconstruction-spec.js";
@@ -3962,6 +3963,7 @@ export function registerFigmaAPITools(
 						fileName: targetFile?.fileName,
 						fileKey: fileKey ?? targetFile?.fileKey,
 						fileKeyGiven: !!fileKey,
+						figmaTimedOut: isFigmaTimeoutError(errorMessage),
 					});
 					suggestion = "Pass the fileKey of the file the node is in.";
 				}

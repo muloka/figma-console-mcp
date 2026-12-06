@@ -83,6 +83,10 @@ async function main(): Promise<void> {
 	const rc = await c.tool.executor({ nodeId: "5:6", format: "png", scale: 1 }, {});
 	out.nodeError = { isError: rc.isError === true, text: text(rc), restCalls: c.restCalls() };
 
+	const c2 = build({ error: "Node not found: 5:6" });
+	const rc2 = await c2.tool.executor({ nodeId: "5:6", format: "png", scale: 1 }, {});
+	out.nodeNotFound = { isError: rc2.isError === true, text: text(rc2), restCalls: c2.restCalls() };
+
 	// REST fallback is keyed by the fileKey asked for, never the active file's URL.
 	const d = build({ error: "boom", pageId: "9:9", withApi: true });
 	const rd = await d.tool.executor({ fileKey: "B", nodeId: "5:6", format: "png", scale: 1 }, {});

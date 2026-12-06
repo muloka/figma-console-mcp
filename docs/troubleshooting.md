@@ -80,6 +80,14 @@ Close the plugin window and run the plugin again.
 
 **Fix:** the server sends commands to the active file. Run the plugin in the file you want to work in. `figma_get_status` shows the active file, and `figma_list_open_files` lists every connected file. Write tools also take a `fileKey` to target one file directly; see [`docs/tools.md`](tools.md#targeting-a-file-filekey).
 
+### "Unable to establish connection to Figma after 10 seconds"
+
+**Cause:** usually not the connection. Figma gives this error, after 10 seconds, when a command asks for a node id that isn't in the file the command ran in. The server adds a note that says so and names that file.
+
+**Fix:** check the node id, and that the command went to the file the node is in (`figma_list_open_files` lists the connected files). Pass that file's `fileKey` where the tool takes one, or make it the active file with `figma_navigate`.
+
+A command with a time limit shorter than Figma's wait times out first instead, for example `figma_execute` at its default 5 seconds. When that command looks up a node, the server adds a note that a missing node may be why. For `figma_execute`, a `timeout` of 15000 or more gets Figma's own answer.
+
 ### Re-importing the plugin
 
 Figma caches plugin files and keeps using its cached copy until you import the manifest again, even though the server updates the files on disk when they change.

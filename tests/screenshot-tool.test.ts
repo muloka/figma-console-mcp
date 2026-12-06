@@ -59,5 +59,14 @@ describe("figma_take_screenshot over a fake bridge with two connected files", ()
 		const parsed = JSON.parse(out.nodeError.text);
 		expect(parsed.error).toContain(`Node 5:6 isn't in "Active deck" (A), the active file.`);
 		expect(parsed.error).not.toContain("Unable to establish");
+		expect(parsed.error).toContain("connection error after 10 seconds");
+	});
+
+	it("a quick Node not found is explained without the 10-second sentence", () => {
+		expect(out.nodeNotFound.isError).toBe(true);
+		expect(out.nodeNotFound.restCalls).toBe(0);
+		const parsed = JSON.parse(out.nodeNotFound.text);
+		expect(parsed.error).toContain(`Node 5:6 isn't in "Active deck" (A), the active file.`);
+		expect(parsed.error).not.toContain("10 seconds");
 	});
 });

@@ -8,6 +8,7 @@
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "../src/core/plugin-name";
 import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerFigmaAPITools } from "../src/core/figma-tools";
+import { explainFigmaTimeoutError } from "../src/core/figma-timeout-error";
 import { VariablesCache, setCacheIfCurrent, cacheGeneration } from "../src/core/variables-cache";
 import { restVariablesCacheData } from "../src/core/figma-api";
 
@@ -432,8 +433,30 @@ describe("Figma API Tools", () => {
 				const parsed = parseResult(result);
 				expect(parsed.error).toContain(`Node 1:2 isn't in "Deck" (K1), the active file.`);
 				expect(parsed.error).not.toContain("Unable to establish");
+				expect(parsed.error).toContain("connection error after 10 seconds");
 				expect(parsed.suggestion).toBe("Pass the fileKey of the file the node is in.");
 				expect(parsed.message).toBeDefined();
+			});
+
+			it("explains the error as the server delivers it, with its note already added", async () => {
+				(mockConnector as any).getTargetFile = jest.fn(() => ({ fileKey: "K1", fileName: "Deck" }));
+				mockConnector.captureScreenshot.mockRejectedValue(
+					new Error(explainFigmaTimeoutError(FIGMA_10S, { fileName: "Deck", fileKey: "K1" })),
+				);
+				const result = await server._getTool("figma_capture_screenshot").handler({ nodeId: "1:2", format: "PNG", scale: 1 });
+				const parsed = parseResult(result);
+				expect(parsed.error).toContain(`Node 1:2 isn't in "Deck" (K1), the active file.`);
+				expect(parsed.error).toContain("connection error after 10 seconds");
+				expect(parsed.error).not.toContain("Unable to establish");
+			});
+
+			it("leaves out the 10-second sentence after a quick Node not found", async () => {
+				(mockConnector as any).getTargetFile = jest.fn(() => ({ fileKey: "K1", fileName: "Deck" }));
+				mockConnector.captureScreenshot.mockRejectedValue(new Error("Node not found: 1:2"));
+				const result = await server._getTool("figma_capture_screenshot").handler({ nodeId: "1:2", format: "PNG", scale: 1 });
+				const parsed = parseResult(result);
+				expect(parsed.error).toContain(`Node 1:2 isn't in "Deck" (K1), the active file.`);
+				expect(parsed.error).not.toContain("10 seconds");
 			});
 
 			it("says 'the file you passed' with a fileKey", async () => {

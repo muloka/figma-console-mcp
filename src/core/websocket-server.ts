@@ -23,6 +23,7 @@ import { connect as netConnect } from 'net';
 import { join } from 'path';
 import { createChildLogger } from './logger.js';
 import { recordCommandTarget } from './call-context.js';
+import { explainFigmaTimeoutError, explainShortTimeout, nodeLookupOf, type NodeLookup } from './figma-timeout-error.js';
 import { PACKAGE_ROOT } from './resolve-package-root.js';
 import type { ConsoleLogEntry } from './types/index.js';
 
@@ -186,6 +187,8 @@ interface PendingRequest {
   timeoutId: ReturnType<typeof setTimeout>;
   createdAt: number;
   targetFileKey: string;
+  /** What the command looks up, for the note on a time-out shorter than Figma's missing-node wait. */
+  lookup?: NodeLookup;
 }
 
 export interface ConnectedFileInfo {
@@ -571,10 +574,19 @@ export class FigmaWebSocketServer extends EventEmitter {
         clearTimeout(pending.timeoutId);
         this.pendingRequests.delete(message.id);
 
+        // Figma's 10 s "connection" error usually means a node id that isn't in
+        // this file, and a shorter time limit can run out before it arrives;
+        // say so, in both shapes a plugin error takes.
+        const file = { fileName: this.clients.get(pending.targetFileKey)?.fileInfo?.fileName, fileKey: pending.targetFileKey };
+        const explain = (error: string) => explainShortTimeout(explainFigmaTimeoutError(error, file), pending.lookup, file);
         if (message.error) {
-          pending.reject(new Error(message.error));
+          pending.reject(new Error(explain(String(message.error))));
         } else {
-          pending.resolve(message.result);
+          const result = message.result;
+          if (result && result.success === false && typeof result.error === 'string') {
+            result.error = explain(result.error);
+          }
+          pending.resolve(result);
         }
         return;
       }
@@ -947,11 +959,13 @@ export class FigmaWebSocketServer extends EventEmitter {
       }
 
       const id = `ws_${++this.requestIdCounter}_${Date.now()}`;
+      const lookup = nodeLookupOf(method, params);
 
       const timeoutId = setTimeout(() => {
         if (this.pendingRequests.has(id)) {
           this.pendingRequests.delete(id);
-          reject(new Error(`WebSocket command ${method} timed out after ${timeoutMs}ms`));
+          const file = { fileName: this.clients.get(fileKey)?.fileInfo?.fileName, fileKey };
+          reject(new Error(explainShortTimeout(`WebSocket command ${method} timed out after ${timeoutMs}ms`, lookup, file)));
         }
       }, timeoutMs);
 
@@ -962,6 +976,7 @@ export class FigmaWebSocketServer extends EventEmitter {
         timeoutId,
         createdAt: Date.now(),
         targetFileKey: fileKey,
+        lookup,
       });
 
       const message = JSON.stringify({ id, method, params, timeoutMs });
