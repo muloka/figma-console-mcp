@@ -90,8 +90,6 @@ export function parseDtcg(input: ParseInput): ParseResult {
 
   return {
     document: {
-      $schema:
-        "https://figma-console-mcp.southleft.com/schemas/dtcg-extended-v1.json",
       sets,
       meta: Object.keys(meta).length > 0 ? meta : undefined,
     },

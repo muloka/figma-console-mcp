@@ -160,8 +160,6 @@ export function convertFigmaVariablesToDocument(
 
   return {
     document: {
-      $schema:
-        "https://figma-console-mcp.southleft.com/schemas/dtcg-extended-v1.json",
       sets,
       meta: {
         figmaFileKey: opts.figmaFileKey,

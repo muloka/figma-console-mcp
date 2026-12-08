@@ -255,8 +255,6 @@ export function buildSuggestedScaffold(opts: {
   nextSteps: string;
 } {
   const config: TokensConfig = {
-    $schema:
-      "https://figma-console-mcp.southleft.com/schemas/tokens.config.v1.json",
     source: { dir: "src/styles/tokens", canonical: "dtcg" },
     generated: {
       dir: "src/styles/generated",

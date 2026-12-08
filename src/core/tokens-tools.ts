@@ -367,8 +367,6 @@ async function handleExport(
                     note: "No tokens.config.json detected. Recommended scaffold:",
                     configContent: JSON.stringify(
                       {
-                        $schema:
-                          "https://figma-console-mcp.southleft.com/schemas/tokens.config.v1.json",
                         source: { dir: "src/styles/tokens", canonical: "dtcg" },
                         generated: {
                           dir: "src/styles/generated",

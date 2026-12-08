@@ -258,12 +258,11 @@ export interface TokenSet {
  */
 export interface TokenDocument {
   /**
-   * Format identifier. Helps consumers detect our extended DTCG output
-   * (where we stash Figma IDs in $extensions) vs vanilla DTCG.
+   * Format identifier carried by a file we read. Exports no longer set it, so
+   * an editor that validates JSON never fetches a schema from upstream's
+   * domain. Kept so an older file's value survives a merge.
    */
-  $schema?:
-    | "https://tr.designtokens.org/format/"
-    | "https://figma-console-mcp.southleft.com/schemas/dtcg-extended-v1.json";
+  $schema?: string;
   sets: TokenSet[];
   meta?: {
     /** Figma file key the document was exported from. */

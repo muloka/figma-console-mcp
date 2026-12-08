@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 
 import {
   convertFigmaVariablesToDocument,
+  buildSuggestedScaffold,
   findTokensConfig,
   loadTokensConfig,
   type TokenDocument,
@@ -1385,6 +1386,86 @@ describe("token sync engine", () => {
         kind: "value",
         value: 0,
       });
+    });
+  });
+
+  describe("$schema URLs", () => {
+    it("an exported DTCG document has no $schema key", () => {
+      const { document } = convertFigmaVariablesToDocument(
+        {
+          collections: [
+            {
+              id: "VariableCollectionId:1:5",
+              name: "Primitives",
+              modes: [{ modeId: "1:0", name: "Default" }],
+              variableIds: ["VariableID:1:42"],
+            },
+          ],
+          variables: [
+            {
+              id: "VariableID:1:42",
+              name: "color/primary",
+              resolvedType: "COLOR" as const,
+              variableCollectionId: "VariableCollectionId:1:5",
+              valuesByMode: { "1:0": { r: 0.25, g: 0.52, b: 0.95, a: 1 } },
+            },
+          ],
+        },
+        { figmaFileKey: "test-key" },
+      );
+      expect(document).not.toHaveProperty("$schema");
+
+      const formatted = formatDtcg(document, { target: { format: "dtcg" } });
+      expect(formatted.files[0].content).not.toContain("$schema");
+      expect(formatted.files[0].content).not.toContain("southleft.com");
+
+      const parsed = parseDtcg({ payload: formatted.files[0].content });
+      expect(parsed.document).not.toHaveProperty("$schema");
+    });
+
+    it("a generated tokens.config.json has no $schema key", () => {
+      const scaffold = buildSuggestedScaffold({
+        projectRoot: "/tmp/project",
+        detectedFramework: "css",
+      });
+      expect(JSON.parse(scaffold.configContent)).not.toHaveProperty("$schema");
+      expect(scaffold.configContent).not.toContain("southleft.com");
+    });
+
+    it("still imports a DTCG file that carries upstream's $schema URL", () => {
+      const payload = JSON.stringify({
+        $schema:
+          "https://figma-console-mcp.southleft.com/schemas/dtcg-extended-v1.json",
+        Primitives: {
+          color: {
+            primary: { $type: "color", $value: "#4085F2" },
+          },
+        },
+      });
+      const parsed = parseDtcg({ payload });
+      expect(parsed.warnings).toEqual([]);
+      expect(parsed.document.sets).toHaveLength(1);
+      expect(parsed.document.sets[0].name).toBe("Primitives");
+      expect(parsed.document.sets[0].tokens).toHaveLength(1);
+    });
+
+    it("still loads a tokens.config.json that has a $schema key", () => {
+      const dir = mkdtempSync(join(tmpdir(), "tokens-schema-"));
+      try {
+        writeFileSync(
+          join(dir, "tokens.config.json"),
+          JSON.stringify({
+            $schema:
+              "https://figma-console-mcp.southleft.com/schemas/tokens.config.v1.json",
+            source: { dir: "tokens", canonical: "dtcg" },
+          }),
+        );
+        const result = loadTokensConfig({ cwd: dir });
+        expect(result).not.toBeNull();
+        expect(result!.config.source.dir).toBe("tokens");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 
