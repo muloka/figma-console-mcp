@@ -147,6 +147,14 @@ export interface FigmaMcpExtensions {
    */
   spring?: Record<string, unknown>;
   /**
+   * Composed colours (a colour at an opacity) per mode. DTCG can't reference
+   * a colour at an opacity, so `$value` holds the flat colour Figma draws and
+   * this keeps the parts. Each part is a DTCG reference string, or the
+   * literal hex colour or opacity number. Import never writes over a
+   * composed colour.
+   */
+  composed?: Record<string, { color: string; opacity: string | number }>;
+  /**
    * Figma variable scopes (e.g. ["FILL_COLOR", "STROKE_COLOR"]). OMITTED
    * when the variable has the default scoping (["ALL_SCOPES"] or empty) so
    * legacy output stays byte-identical. Import semantics: an absent field

@@ -53,6 +53,7 @@ import {
   parse as parseTokenPayload,
   resolveOutputTargets,
   stripRawColorFromValues,
+  type Token,
   type TokenDocument,
 } from "./tokens/index.js";
 
@@ -454,6 +455,28 @@ async function handleImport(
   const strategy: "merge" | "replace" =
     args.strategy === "replace" ? "replace" : "merge";
 
+  // Value and rename updates. A rename looks the Figma variable up at its
+  // old path (`path`) and the code token at its new one (`codePath`).
+  const updateEntries = [
+    ...diff.toRename.map((r) => ({
+      path: r.from,
+      codePath: r.path,
+      newName: r.newName,
+      before: undefined,
+      after: undefined,
+      changes: r.changes,
+    })),
+    ...diff.toUpdate,
+  ];
+
+  // The dry-run plan carries the composed-colour skips the apply phase
+  // would make (buildUpdatePayloads pushes the same messages on apply).
+  if (dryRun) {
+    parseWarnings.push(
+      ...composedSkipWarnings(updateEntries, figmaDoc, merged).map((s) => s.message),
+    );
+  }
+
   // 7. Apply phase: when not dry-run, mutate Figma via the plugin bridge in
   //    three ordered sub-phases. Order matters: creates run FIRST so that
   //    alias-target updates in the update phase can point at just-created
@@ -515,17 +538,9 @@ async function handleImport(
     //     (references resolved to { type: "VARIABLE_ALIAS", id }) AND
     //     renames (ID-matched tokens whose path moved: variable.name is set
     //     to the new '/'-joined path instead of create+delete).
-    if (diff.toUpdate.length > 0 || diff.toRename.length > 0) {
-      const renameEntries = diff.toRename.map((r) => ({
-        path: r.from, // Figma-side lookup (old key)
-        codePath: r.path, // code-side lookup (new key)
-        newName: r.newName,
-        before: undefined,
-        after: undefined,
-        changes: r.changes,
-      }));
+    if (updateEntries.length > 0) {
       const updates = buildUpdatePayloads(
-        [...renameEntries, ...diff.toUpdate],
+        updateEntries,
         figmaDoc,
         merged,
         collectionModeMap,
@@ -1507,6 +1522,56 @@ function hexToRgba(hex: string): {
   return rgba;
 }
 
+/** Each token of `doc` under its diff key, `<set name>::<dot.path>`. */
+function tokensByDiffKey(doc: TokenDocument): Map<string, Token> {
+  const lookup = new Map<string, Token>();
+  for (const set of doc.sets) {
+    for (const t of set.tokens) {
+      lookup.set(`${set.name}::${t.path.join(".")}`, t);
+    }
+  }
+  return lookup;
+}
+
+/**
+ * The modes an update would write over a composed colour (a colour at an
+ * opacity) in Figma, with a warning for each. A token file holds a flat
+ * colour or a plain reference, and either would lose the composition, so
+ * import skips these modes whatever the file holds there. An entry that
+ * writes no values (a pure rename, or scopes / codeSyntax only) skips
+ * nothing. An unchanged token isn't an update entry at all: its exported
+ * flat colour matches Figma's.
+ */
+export function composedSkipWarnings(
+  entries: Array<{
+    path: string;
+    codePath?: string;
+    changes?: { values: boolean };
+  }>,
+  figmaDoc: TokenDocument,
+  codeDoc: TokenDocument,
+): Array<{ path: string; modeName: string; message: string }> {
+  const figmaLookup = tokensByDiffKey(figmaDoc);
+  const codeLookup = tokensByDiffKey(codeDoc);
+  const skips: Array<{ path: string; modeName: string; message: string }> = [];
+  for (const entry of entries) {
+    if (entry.changes && !entry.changes.values) continue;
+    const composed =
+      figmaLookup.get(entry.path)?.extensions?.["figma-console-mcp"]?.composed;
+    const codeToken = codeLookup.get(entry.codePath ?? entry.path);
+    if (!composed || !codeToken) continue;
+    for (const modeName of Object.keys(codeToken.values)) {
+      if (!composed[modeName]) continue;
+      skips.push({
+        path: entry.path,
+        modeName,
+        message: `Skipped ${entry.path} (mode "${modeName}") — it's a composed colour (a colour at an opacity) in Figma, which a token file can't express. Change it in Figma or with figma_update_variable.`,
+      });
+    }
+  }
+  return skips;
+}
+
 /**
  * Walk the toUpdate diff entries and translate each into a VariableUpdate.
  * Tokens that lack a Figma variable ID (never been synced) or have no
@@ -1534,29 +1599,20 @@ function buildUpdatePayloads(
   warnings: string[],
   resolveAliasId?: (reference: string) => AliasIdResolution,
 ): VariableUpdate[] {
-  // Build lookups: setName::tokenPath → (figmaToken, codeToken)
-  const figmaLookup = new Map<string, { token: any; set: any }>();
-  for (const set of figmaDoc.sets) {
-    for (const t of set.tokens) {
-      figmaLookup.set(`${set.name}::${t.path.join(".")}`, { token: t, set });
-    }
-  }
-  const codeLookup = new Map<string, { token: any; set: any }>();
-  for (const set of codeDoc.sets) {
-    for (const t of set.tokens) {
-      codeLookup.set(`${set.name}::${t.path.join(".")}`, { token: t, set });
-    }
-  }
+  const figmaLookup = tokensByDiffKey(figmaDoc);
+  const codeLookup = tokensByDiffKey(codeDoc);
+  // A token file can't express a composed colour, so those modes are never
+  // written.
+  const composedSkips = composedSkipWarnings(toUpdate, figmaDoc, codeDoc);
 
   const updates: VariableUpdate[] = [];
   for (const entry of toUpdate) {
     // Rename entries look up the code token at its NEW path (codePath) and
     // the Figma variable at its OLD path (path).
-    const codeMatch = codeLookup.get(entry.codePath ?? entry.path);
-    const figmaMatch = figmaLookup.get(entry.path);
-    if (!codeMatch || !figmaMatch) continue;
+    const codeToken = codeLookup.get(entry.codePath ?? entry.path);
+    const figmaToken = figmaLookup.get(entry.path);
+    if (!codeToken || !figmaToken) continue;
 
-    const figmaToken = figmaMatch.token;
     const variableId = figmaToken.extensions?.["figma-console-mcp"]?.variableId;
     const collectionId =
       figmaToken.extensions?.["figma-console-mcp"]?.collectionId;
@@ -1608,9 +1664,16 @@ function buildUpdatePayloads(
 
     const valuesByMode: Record<string, unknown> = {};
     const valueEntries = wantValues
-      ? Object.entries(codeMatch.token.values)
+      ? Object.entries(codeToken.values)
       : [];
     for (const [modeName, value] of valueEntries) {
+      const composedSkip = composedSkips.find(
+        (s) => s.path === entry.path && s.modeName === modeName,
+      );
+      if (composedSkip) {
+        warnings.push(composedSkip.message);
+        continue;
+      }
       const modeId = modeMap.get(modeName);
       if (!modeId) {
         warnings.push(
@@ -1647,7 +1710,7 @@ function buildUpdatePayloads(
     let scopes: string[] | undefined;
     if (entry.changes?.scopes) {
       const codeScopes =
-        codeMatch.token.extensions?.["figma-console-mcp"]?.scopes;
+        codeToken.extensions?.["figma-console-mcp"]?.scopes;
       if (Array.isArray(codeScopes) && codeScopes.length > 0) {
         scopes = codeScopes;
       } else {
@@ -1659,7 +1722,7 @@ function buildUpdatePayloads(
     let codeSyntaxOps: VariableUpdate["codeSyntax"];
     if (entry.changes?.codeSyntax) {
       const codeCS: Record<string, string> =
-        codeMatch.token.extensions?.["figma-console-mcp"]?.codeSyntax ?? {};
+        codeToken.extensions?.["figma-console-mcp"]?.codeSyntax ?? {};
       const figmaCS: Record<string, string> =
         figmaToken.extensions?.["figma-console-mcp"]?.codeSyntax ?? {};
       const toSet: Record<string, string> = {};

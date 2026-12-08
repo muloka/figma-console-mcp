@@ -19,6 +19,7 @@ import {
   convertFigmaVariablesToDocument,
   type TokenDocument,
 } from "../src/core/tokens/index.js";
+import { formatDtcg } from "../src/core/tokens/formatters/dtcg.js";
 import {
   buildCreatePlan,
   computeDiffPlan,
@@ -862,6 +863,125 @@ describe("rename detection (ID-first matching)", () => {
     // One variable, one op — counted as a rename (which carried values).
     expect(res.applyResult.renamed).toBe(1);
     expect(res.applyResult.applied).toBe(0);
+  });
+});
+
+// ============================================================================
+// Composed colours (#44): a token file can't express one, so import never
+// writes over it
+// ============================================================================
+
+describe("composed colours on import", () => {
+  /** figmaState() plus Theme/color/overlay: primary (#FF0000) at 50% opacity. */
+  function composedState() {
+    const state = figmaState();
+    state.variableCollections[0].variableIds.push("VariableID:1:12");
+    state.variables.push({
+      id: "VariableID:1:12",
+      name: "color/overlay",
+      resolvedType: "COLOR" as const,
+      variableCollectionId: "VariableCollectionId:1:1",
+      valuesByMode: { m1: { color: { type: "VARIABLE_ALIAS", id: "VariableID:1:10" }, opacity: 50 } as any },
+    });
+    return state;
+  }
+  const overlay = (value: string, extensions?: Record<string, unknown>) =>
+    JSON.stringify({
+      Theme: {
+        color: {
+          overlay: { $type: "color", $value: value, ...(extensions && { $extensions: { "figma-console-mcp": extensions } }) },
+        },
+      },
+    });
+  const composedWarnings = (res: any) => res.warnings.filter((w: string) => /composed/i.test(w));
+
+  it("never writes over a composed colour, and warns in the dry run and on apply", async () => {
+    const payload = overlay("#123456");
+    for (const dryRun of [true, false]) {
+      const connector = makeMockConnector(composedState());
+      const res = await runImport(captureImportHandler(connector), { payload, dryRun, strategy: "merge" });
+      expect(res.warnings.some((w: string) => /overlay.*composed/i.test(w))).toBe(true);
+      expect(composedWarnings(res)).toEqual([
+        `Skipped Theme::color.overlay (mode "Default") — it's a composed colour (a colour at an opacity) in Figma, which a token file can't express. Change it in Figma or with figma_update_variable.`,
+      ]);
+      expect(connector.calls.filter((c) => c.type === "update")).toHaveLength(0);
+    }
+  });
+
+  it("an unchanged file writes nothing and warns about nothing", async () => {
+    const state = composedState();
+    const { document } = convertFigmaVariablesToDocument({
+      collections: state.variableCollections,
+      variables: state.variables as any,
+    });
+    for (const dialect of ["legacy", "2025"] as const) {
+      const payload = formatDtcg(document, { target: { format: "dtcg", dtcgDialect: dialect } }).files[0].content;
+      for (const dryRun of [true, false]) {
+        const connector = makeMockConnector(composedState());
+        const res = await runImport(captureImportHandler(connector), { payload, dryRun, strategy: "merge" });
+        expect(res.diff.summary.toUpdate).toBe(0);
+        expect(composedWarnings(res)).toEqual([]);
+        expect(connector.calls).toEqual([]);
+      }
+    }
+  });
+
+  it("a reference over a composed colour is skipped too", async () => {
+    const payload = overlay("{theme.color.primary}");
+    for (const dryRun of [true, false]) {
+      const connector = makeMockConnector(composedState());
+      const res = await runImport(captureImportHandler(connector), { payload, dryRun, strategy: "merge" });
+      expect(composedWarnings(res)).toHaveLength(1);
+      expect(connector.calls.filter((c) => c.type === "update")).toHaveLength(0);
+    }
+  });
+
+  it("a rename that changes a composed colour's value renames it and leaves the value alone", async () => {
+    const payload = JSON.stringify({
+      Theme: {
+        color: {
+          scrim: {
+            $type: "color",
+            $value: "#123456",
+            $extensions: { "figma-console-mcp": { variableId: "VariableID:1:12", figmaResolvedType: "COLOR" } },
+          },
+        },
+      },
+    });
+    for (const dryRun of [true, false]) {
+      const connector = makeMockConnector(composedState());
+      const res = await runImport(captureImportHandler(connector), { payload, dryRun, strategy: "merge" });
+      expect(composedWarnings(res)).toEqual([expect.stringContaining(`Skipped Theme::color.overlay (mode "Default")`)]);
+      const updates = connector.calls.filter((c) => c.type === "update");
+      if (dryRun) {
+        expect(updates).toHaveLength(0);
+      } else {
+        expect(updates).toHaveLength(1);
+        expect(updates[0].detail).toEqual([
+          expect.objectContaining({ variableId: "VariableID:1:12", newName: "color/scrim", valuesByMode: {} }),
+        ]);
+      }
+    }
+  });
+
+  it("a rename that keeps a composed colour's value warns about nothing", async () => {
+    const payload = JSON.stringify({
+      Theme: {
+        color: {
+          scrim: {
+            $type: "color",
+            $value: "#FF000080",
+            $extensions: { "figma-console-mcp": { variableId: "VariableID:1:12", figmaResolvedType: "COLOR" } },
+          },
+        },
+      },
+    });
+    for (const dryRun of [true, false]) {
+      const connector = makeMockConnector(composedState());
+      const res = await runImport(captureImportHandler(connector), { payload, dryRun, strategy: "merge" });
+      expect(res.diff.summary.toRename).toBe(1);
+      expect(composedWarnings(res)).toEqual([]);
+    }
   });
 });
 

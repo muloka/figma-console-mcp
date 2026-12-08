@@ -13,6 +13,7 @@
  */
 
 import type {
+  FigmaMcpExtensions,
   Token,
   TokenDocument,
   TokenSet,
@@ -21,6 +22,12 @@ import type {
 } from "./types.js";
 import { slugifySetName } from "./alias-resolver.js";
 import { stripRawColorFromValues } from "./dialect.js";
+import {
+  buildResolveContext,
+  isComposedColor,
+  resolveVariableValue,
+  type ResolveContext,
+} from "../variable-resolution.js";
 
 /**
  * Shape of Figma's variable collection as returned by formatVariables(). We
@@ -32,6 +39,7 @@ interface FigmaCollection {
   name: string;
   key?: string;
   modes: Array<{ modeId: string; name: string }>;
+  defaultModeId?: string;
   variableIds: string[];
 }
 
@@ -65,6 +73,7 @@ interface FigmaEasingValue {
 
 type FigmaValue =
   | { r: number; g: number; b: number; a?: number } // COLOR
+  | ComposedColor // COLOR: a colour at an opacity
   | number // FLOAT, TIMING (seconds)
   | string // STRING
   | boolean // BOOLEAN
@@ -75,6 +84,12 @@ interface VariableAlias {
   type: "VARIABLE_ALIAS";
   id: string;
 }
+
+/** A composed colour: each part is a literal or a variable alias. */
+type ComposedColor = { color: unknown; opacity: unknown };
+
+/** A composed colour's parts, as written in `$extensions["figma-console-mcp"].composed`. */
+type ComposedParts = NonNullable<FigmaMcpExtensions["composed"]>[string];
 
 export interface FigmaVariablesPayload {
   collections: FigmaCollection[];
@@ -122,6 +137,10 @@ export function convertFigmaVariablesToDocument(
   const collectionNameById = new Map<string, string>();
   for (const c of payload.collections) collectionNameById.set(c.id, c.name);
 
+  // Composed colours export the colour Figma draws, resolved over the whole
+  // file (an alias can leave the export scope) with no pinned modes.
+  const resolveCtx = buildResolveContext(payload.variables, payload.collections);
+
   // Filter collections per scope.
   const wantedCollections = opts.collectionIds?.length
     ? payload.collections.filter((c) => opts.collectionIds!.includes(c.id))
@@ -133,6 +152,7 @@ export function convertFigmaVariablesToDocument(
       payload.variables,
       variableById,
       collectionNameById,
+      resolveCtx,
       opts,
       warnings,
     ),
@@ -158,6 +178,7 @@ function convertCollection(
   allVariables: FigmaVariable[],
   variableById: Map<string, FigmaVariable>,
   collectionNameById: Map<string, string>,
+  resolveCtx: ResolveContext,
   opts: ConvertOptions,
   warnings: string[],
 ): TokenSet {
@@ -179,6 +200,7 @@ function convertCollection(
       wantedModes,
       variableById,
       collectionNameById,
+      resolveCtx,
       opts,
       warnings,
     ),
@@ -226,6 +248,7 @@ function convertVariable(
   wantedModes: Array<{ modeId: string; name: string }>,
   variableById: Map<string, FigmaVariable>,
   collectionNameById: Map<string, string>,
+  resolveCtx: ResolveContext,
   opts: ConvertOptions,
   warnings: string[],
 ): Token {
@@ -237,10 +260,11 @@ function convertVariable(
   const type = mapResolvedType(variable.resolvedType, variable.name, warnings);
 
   // Convert each (mode → value) pair to our TokenValue shape, filtered by
-  // the wanted modes. Spring easings can't be expressed in DTCG — their
-  // parameters get stashed per-mode in the token's extensions.
+  // the wanted modes. Spring easings and composed colours can't be expressed
+  // in DTCG — their parameters get stashed per-mode in the token's extensions.
   const values: Record<string, TokenValue> = {};
   const springByMode: Record<string, unknown> = {};
+  const composedByMode: Record<string, ComposedParts> = {};
   for (const mode of wantedModes) {
     const rawValue = variable.valuesByMode[mode.modeId];
     if (rawValue === undefined) {
@@ -252,13 +276,17 @@ function convertVariable(
     values[mode.name] = convertValue(
       rawValue,
       variable,
-      mode.name,
+      mode,
       variableById,
       collectionNameById,
+      resolveCtx,
       opts,
       warnings,
       (spring) => {
         springByMode[mode.name] = spring;
+      },
+      (composed) => {
+        composedByMode[mode.name] = composed;
       },
     );
   }
@@ -282,6 +310,7 @@ function convertVariable(
         // reconstruct it.
         ...(strippedTypeSuffix ? { figmaName: variable.name } : {}),
         ...(Object.keys(springByMode).length > 0 ? { spring: springByMode } : {}),
+        ...(Object.keys(composedByMode).length > 0 ? { composed: composedByMode } : {}),
         // Scopes: stash only when NON-default. ["ALL_SCOPES"] (Figma's
         // default) and empty/absent arrays are omitted so pre-existing
         // exports stay byte-identical. codeSyntax: stash only when
@@ -368,18 +397,21 @@ function inferStringType(variableName: string): TokenType {
 function convertValue(
   rawValue: FigmaValue,
   variable: FigmaVariable,
-  modeName: string,
+  mode: { modeId: string; name: string },
   variableById: Map<string, FigmaVariable>,
   collectionNameById: Map<string, string>,
+  resolveCtx: ResolveContext,
   opts: ConvertOptions,
   warnings: string[],
   onSpring: (spring: Record<string, unknown>) => void,
+  onComposed: (composed: ComposedParts) => void,
 ): TokenValue {
   const resolvedType = variable.resolvedType;
+  const modeName = mode.name;
 
   // Alias references: convert variable ID → path-based reference for DTCG.
-  if (isVariableAlias(rawValue)) {
-    const target = variableById.get(rawValue.id);
+  const referenceTo = (aliasId: string): string => {
+    const target = variableById.get(aliasId);
     if (!target) {
       // Cross-library alias — target is in a published library this file
       // consumes, not in the local variable set. Preserve the original
@@ -387,9 +419,9 @@ function convertValue(
       // recover it AND formatters can detect this is unresolvable (vs a
       // genuine local-path alias).
       warnings.push(
-        `Alias to unknown variable ID ${rawValue.id} (likely a cross-library reference). Original ID preserved in reference for round-trip.`,
+        `Alias to unknown variable ID ${aliasId} (likely a cross-library reference). Original ID preserved in reference for round-trip.`,
       );
-      return { reference: `{__library:${rawValue.id}}` };
+      return `{__library:${aliasId}}`;
     }
     // The DTCG alias path uses dots, QUALIFIED by the target's set group
     // (`{<set-slug>.color.brand.primary}`). The set qualifier does two
@@ -407,27 +439,43 @@ function convertValue(
       warnings.push(
         `Alias target "${target.name}" belongs to unknown collection ${target.variableCollectionId} — emitting an unqualified reference.`,
       );
-      return { reference: `{${dotPath}}` };
+      return `{${dotPath}}`;
     }
-    return { reference: `{${slugifySetName(targetCollectionName)}.${dotPath}}` };
+    return `{${slugifySetName(targetCollectionName)}.${dotPath}}`;
+  };
+  if (isVariableAlias(rawValue)) {
+    return { reference: referenceTo(rawValue.id) };
   }
 
   // Literal values per type.
   if (resolvedType === "COLOR") {
-    if (typeof rawValue === "object" && rawValue !== null && "r" in rawValue) {
-      // The hex string stays the literal (legacy dialect + back-compat), but
-      // we also carry the raw full-precision floats so the 2025.10 dialect
-      // can emit `components` without round-tripping through 8-bit hex.
-      // `rawColor` is transient — see TokenValue.rawColor in types.ts.
-      return {
-        literal: rgbaToHex(rawValue),
-        rawColor: {
-          r: rawValue.r,
-          g: rawValue.g,
-          b: rawValue.b,
-          a: rawValue.a ?? 1,
-        },
-      };
+    const literal = colorLiteral(rawValue);
+    if (literal) return literal;
+    if (isComposedColor(rawValue)) {
+      // DTCG can't reference a colour at an opacity, so $value is the colour
+      // Figma draws in this mode, and the parts go in the extension. Each part
+      // is formatted once: a library alias's reference warns as it's built.
+      const color: TokenValue = isVariableAlias(rawValue.color)
+        ? { reference: referenceTo(rawValue.color.id) }
+        : (colorLiteral(rawValue.color) ?? { literal: String(rawValue.color) });
+      const opacity = isVariableAlias(rawValue.opacity)
+        ? referenceTo(rawValue.opacity.id)
+        : Number(rawValue.opacity);
+      onComposed({ color: color.reference ?? String(color.literal), opacity });
+
+      const resolved = resolveVariableValue(variable, mode.modeId, resolveCtx);
+      const flat: TokenValue | null =
+        typeof resolved.value === "string" && resolved.rgba
+          ? { literal: resolved.value, rawColor: resolved.rgba }
+          : null;
+      warnings.push(
+        `Composed colour "${variable.name}" (mode "${modeName}") exported as a flat colour; DTCG can't reference a colour at an opacity. The composition is in $extensions["figma-console-mcp"].composed.` +
+          (resolved.defaulted ? " A part was read in another collection's default mode." : "") +
+          (flat ? "" : " The opacity isn't part of $value."),
+      );
+      // With no flat colour (a part that isn't in the file), $value is the
+      // colour part as formatted above.
+      return flat ?? color;
     }
     warnings.push(`COLOR value isn't an RGB object: ${JSON.stringify(rawValue)}`);
     return { literal: String(rawValue) };
@@ -483,6 +531,22 @@ function convertValue(
   }
   // STRING and fallthrough.
   return { literal: typeof rawValue === "string" ? rawValue : String(rawValue) };
+}
+
+/**
+ * A literal colour, or null when `value` isn't an RGB object. The hex string
+ * stays the literal (legacy dialect + back-compat), but we also carry the raw
+ * full-precision floats so the 2025.10 dialect can emit `components` without
+ * round-tripping through 8-bit hex. `rawColor` is transient — see
+ * TokenValue.rawColor in types.ts.
+ */
+function colorLiteral(value: unknown): TokenValue | null {
+  if (typeof value !== "object" || value === null || !("r" in value)) return null;
+  const c = value as { r: number; g: number; b: number; a?: number };
+  return {
+    literal: rgbaToHex(c),
+    rawColor: { r: c.r, g: c.g, b: c.b, a: c.a ?? 1 },
+  };
 }
 
 function isVariableAlias(value: unknown): value is VariableAlias {

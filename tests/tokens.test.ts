@@ -36,6 +36,7 @@ import {
   resolveReference,
   validateAliases,
 } from "../src/core/tokens/alias-resolver.js";
+import { fixtureCollections, fixtureVariables } from "./fixtures/variable-resolution-fixture";
 
 describe("token sync engine", () => {
   describe("DTCG round-trip", () => {
@@ -954,6 +955,97 @@ describe("token sync engine", () => {
       expect(document.sets[0].name).toBe("Keep");
       expect(document.sets[0].modes).toEqual(["Light"]);
       expect(Object.keys(document.sets[0].tokens[0].values)).toEqual(["Light"]);
+    });
+
+    describe("composed colours", () => {
+      /** The 0.6.9 live-evidence fixture in the converter's input shape. */
+      const probePayload = () =>
+        ({
+          collections: fixtureCollections.map((c) => ({ ...c, variableIds: [] })),
+          variables: fixtureVariables,
+        }) as any;
+      /** One single-mode collection holding `name` with `value` as a COLOR. */
+      const singlePayload = (name: string, value: unknown) =>
+        ({
+          collections: [
+            { id: "c1", name: "Theme", modes: [{ modeId: "m1", name: "Default" }], variableIds: ["v1"] },
+          ],
+          variables: [
+            { id: "v1", name, resolvedType: "COLOR", variableCollectionId: "c1", valuesByMode: { m1: value } },
+          ],
+        }) as any;
+      const findToken = (doc: TokenDocument, setName: string, name: string): any =>
+        doc.sets.find((s) => s.name === setName)!.tokens.find((t) => t.path.join("/") === name)!;
+      const warningFor = (warnings: string[], name: string, mode: string) =>
+        warnings.find((w) => w.includes(`"${name}" (mode "${mode}")`));
+
+      it("exports a composed colour as its flat colour, with the composition in extensions", () => {
+        const { document, warnings } = convertFigmaVariablesToDocument(probePayload());
+        const tok = findToken(document, "zz-probe-themes", "t/composed-mode");
+        expect(tok.values.light.literal).toBe("#FFFFFF80");
+        expect(tok.values.dark.literal).toBe("#00000080");
+        // Full precision for the 2025.10 dialect.
+        expect(tok.values.light.rawColor).toEqual({ r: 1, g: 1, b: 1, a: 0.5 });
+        expect(tok.extensions["figma-console-mcp"].composed.light).toEqual({ color: "{zz-probe-themes.t.base}", opacity: 50 });
+        expect(tok.extensions["figma-console-mcp"].composed.dark).toEqual({ color: "{zz-probe-themes.t.base}", opacity: 50 });
+        // lastSyncedValue never carries the transient rawColor.
+        expect(tok.extensions["figma-console-mcp"].lastSyncedValue.light).toEqual({ literal: "#FFFFFF80" });
+        expect(warnings.some((w) => /t\/composed-mode.*flat colour/i.test(w))).toBe(true);
+        expect(warnings.some((w) => /isn't an RGB object/.test(w))).toBe(false);
+        expect(warningFor(warnings, "t/composed-mode", "light")).toBe(
+          `Composed colour "t/composed-mode" (mode "light") exported as a flat colour; DTCG can't reference a colour at an opacity. The composition is in $extensions["figma-console-mcp"].composed.`,
+        );
+      });
+
+      it("a composed colour with a literal colour and an opacity alias exports both parts", () => {
+        const { document } = convertFigmaVariablesToDocument(probePayload());
+        const tok = findToken(document, "zz-probe-themes", "t/composed-pct");
+        expect(tok.values.light.literal).toBe("#FF000066");
+        expect(tok.extensions["figma-console-mcp"].composed.light).toEqual({
+          color: "#FF0000",
+          opacity: "{zz-probe-primitives.p.pct}",
+        });
+      });
+
+      it("says when a part was read in another collection's default mode", () => {
+        const { document, warnings } = convertFigmaVariablesToDocument(probePayload());
+        const tok = findToken(document, "zz-probe-themes", "t/composed-cross");
+        expect(tok.values.light.literal).toBe("#FF000080");
+        expect(tok.extensions["figma-console-mcp"].composed.light).toEqual({ color: "{zz-probe-brands.b.accent}", opacity: 50 });
+        expect(warningFor(warnings, "t/composed-cross", "light")).toMatch(/ A part was read in another collection's default mode\.$/);
+        expect(warningFor(warnings, "t/composed-mode", "light")).not.toMatch(/default mode/);
+      });
+
+      it("a composed colour whose part is a library variable exports the part's reference", () => {
+        const { document, warnings } = convertFigmaVariablesToDocument(
+          singlePayload("color/overlay", { color: { type: "VARIABLE_ALIAS", id: "V:lib" }, opacity: 50 }),
+        );
+        const tok = findToken(document, "Theme", "color/overlay");
+        expect(tok.values.Default).toEqual({ reference: "{__library:V:lib}" });
+        expect(tok.extensions["figma-console-mcp"].composed.Default).toEqual({ color: "{__library:V:lib}", opacity: 50 });
+        // The part's reference is built once, so its library warning appears once.
+        expect(warnings.filter((w) => w.includes("Alias to unknown variable ID V:lib"))).toHaveLength(1);
+        expect(warningFor(warnings, "color/overlay", "Default")).toMatch(/flat colour.* The opacity isn't part of \$value\.$/);
+      });
+
+      it("a literal colour whose opacity is a library variable exports the colour, with the opacity's reference in the extension", () => {
+        const { document, warnings } = convertFigmaVariablesToDocument(
+          singlePayload("color/overlay", { color: { r: 1, g: 0, b: 0 }, opacity: { type: "VARIABLE_ALIAS", id: "V:lib" } }),
+        );
+        const tok = findToken(document, "Theme", "color/overlay");
+        expect(tok.values.Default).toEqual({ literal: "#FF0000", rawColor: { r: 1, g: 0, b: 0, a: 1 } });
+        expect(tok.extensions["figma-console-mcp"].composed.Default).toEqual({ color: "#FF0000", opacity: "{__library:V:lib}" });
+        expect(warnings.filter((w) => w.includes("Alias to unknown variable ID V:lib"))).toHaveLength(1);
+        expect(warningFor(warnings, "color/overlay", "Default")).toMatch(/ The opacity isn't part of \$value\.$/);
+      });
+
+      it("the 2025.10 dialect writes the flat colour's alpha", () => {
+        const { document } = convertFigmaVariablesToDocument(probePayload());
+        const out = formatDtcg(document, { target: { format: "dtcg", dtcgDialect: "2025" } });
+        const tok = JSON.parse(out.files[0].content)["zz-probe-themes"].t["composed-mode"];
+        expect(tok.$value).toEqual({ colorSpace: "srgb", components: [1, 1, 1], alpha: 0.5, hex: "#FFFFFF" });
+        expect(tok.$extensions["figma-console-mcp"].composed.light).toEqual({ color: "{zz-probe-themes.t.base}", opacity: 50 });
+      });
     });
   });
 
