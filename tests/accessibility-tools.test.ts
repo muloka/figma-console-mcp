@@ -256,9 +256,7 @@ describe("figma_scan_code_accessibility", () => {
 
 	describe("live scanning integration", () => {
 		function runAxeScan(html: string): any {
-			const fs = require("fs");
 			const path = require("path");
-			const tmpFile = path.join(__dirname, `..`, `.axe-scan-${Date.now()}.cjs`);
 			const script = `
 const { JSDOM } = require('jsdom');
 const axeCore = require('axe-core');
@@ -273,17 +271,13 @@ dom.window.axe.run(dom.window.document, { rules: { 'color-contrast': { enabled: 
 	console.log(JSON.stringify({ violations: results.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), passes: results.passes.length }));
 }).catch(err => { dom.window.close(); console.log(JSON.stringify({ error: err.message })); });
 `;
-			fs.writeFileSync(tmpFile, script);
-			try {
-				const result = execSync(`node "${tmpFile}"`, {
-					timeout: 30000,
-					encoding: "utf-8",
-					cwd: path.resolve(__dirname, ".."),
-				}).trim();
-				return JSON.parse(result);
-			} finally {
-				fs.unlinkSync(tmpFile);
-			}
+			const result = execSync("node -", {
+				input: script,
+				timeout: 30000,
+				encoding: "utf-8",
+				cwd: path.resolve(__dirname, ".."),
+			}).trim();
+			return JSON.parse(result);
 		}
 
 		it("should detect missing alt text on images", () => {

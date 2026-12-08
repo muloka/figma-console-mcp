@@ -17,7 +17,12 @@ const handlerSlice = codeJs.slice(
 	codeJs.indexOf("else if (msg.type ===", handlerStart + 1),
 );
 
-async function runHandler(resolvedType: string, value: unknown, literalStrings?: boolean) {
+async function runHandler(
+	resolvedType: string,
+	value: unknown,
+	literalStrings?: boolean,
+	hexToFigmaRGB: (v: unknown) => unknown = (v) => v,
+) {
 	const setValueForMode = jest.fn();
 	const postMessage = jest.fn();
 	const figma = {
@@ -41,7 +46,7 @@ async function runHandler(resolvedType: string, value: unknown, literalStrings?:
 		"serializeVariable",
 		"return (async () => { if (false) {} " + handlerSlice + " })();",
 	);
-	await run(msg, figma, (v: unknown) => v, (v: unknown) => v);
+	await run(msg, figma, hexToFigmaRGB, (v: unknown) => v);
 	expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
 	return setValueForMode;
 }
@@ -71,6 +76,19 @@ describe("UPDATE_VARIABLE literalStrings (plugin handler)", () => {
 	it("an alias object passes through with the flag", async () => {
 		const set = await runHandler("STRING", { ...ALIAS }, true);
 		expect(set).toHaveBeenCalledWith("M", ALIAS);
+	});
+
+	it("a plain string on a STRING variable with the flag is set as it is", async () => {
+		const set = await runHandler("STRING", "hello", true);
+		expect(set).toHaveBeenCalledWith("M", "hello");
+	});
+
+	it("a COLOR variable without the flag converts a hex string with hexToFigmaRGB", async () => {
+		const rgb = { r: 1, g: 0, b: 0 };
+		const hexToFigmaRGB = jest.fn((_v: unknown) => rgb);
+		const set = await runHandler("COLOR", "#FF0000", undefined, hexToFigmaRGB);
+		expect(hexToFigmaRGB).toHaveBeenCalledWith("#FF0000");
+		expect(set).toHaveBeenCalledWith("M", rgb);
 	});
 });
 

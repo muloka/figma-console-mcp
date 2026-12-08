@@ -72,6 +72,17 @@ describe("plugin identity", () => {
 		}
 	});
 
+	it("setupStablePluginDir returns null, without throwing, when home is a file", () => {
+		const tmp = mkdtempSync(join(tmpdir(), "plugin-identity-"));
+		try {
+			const homeFile = join(tmp, "home-file");
+			writeFileSync(homeFile, "not a directory");
+			expect(setupStablePluginDir(PLUGIN_DIR, homeFile)).toBeNull();
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
+	});
+
 	describe("on a repeat start", () => {
 		const FILES = ["manifest.json", "code.js", "ui.html"];
 		const past = new Date("2020-01-01T00:00:00Z");
