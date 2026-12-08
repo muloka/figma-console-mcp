@@ -83,6 +83,18 @@ const annotationSchema = z.object({
 		.describe("Annotation category ID. Use figma_get_annotation_categories to list available categories."),
 });
 
+/**
+ * True when a failure means no plugin is connected (so "open the plugin" is the
+ * right advice), not that a command timed out or the plugin answered with an error.
+ * Matches the messages sendCommand, the file-target refusals, a dropped socket and
+ * getDesktopConnector produce.
+ */
+export function isNoPluginError(err: unknown): boolean {
+	if (err && typeof err === "object" && (err as { connectionError?: unknown }).connectionError) return true;
+	const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+	return /Cannot connect to Figma Desktop|No active file connected|No WebSocket client connected|isn't connected|is not connected|WebSocket client disconnected/.test(message);
+}
+
 // ============================================================================
 // Tool Registration
 // ============================================================================
@@ -149,7 +161,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "get_annotations_failed",
 								message: `Cannot get annotations. ${message}`,
-								hint: "Annotations require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma.",
+								...(isNoPluginError(error) ? { hint: "Annotations require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma." } : {}),
 							}),
 						},
 					],
@@ -222,7 +234,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "set_annotations_failed",
 								message: `Cannot set annotations. ${message}`,
-								hint: "Annotations require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma.",
+								...(isNoPluginError(error) ? { hint: "Annotations require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma." } : {}),
 							}),
 						},
 					],
@@ -273,7 +285,7 @@ export function registerAnnotationTools(
 							text: JSON.stringify({
 								error: "get_annotation_categories_failed",
 								message: `Cannot get annotation categories. ${message}`,
-								hint: "Annotation categories require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma.",
+								...(isNoPluginError(error) ? { hint: "Annotation categories require the " + PLUGIN_NAME_WITH_OLD + " plugin to be running in Figma." } : {}),
 							}),
 						},
 					],

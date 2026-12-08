@@ -588,6 +588,14 @@ export class FigmaWebSocketServer extends EventEmitter {
           if (result && result.success === false && typeof result.error === 'string') {
             result.error = explain(result.error);
           }
+          // A batch reports each item's failure under data.errors[i].error,
+          // whatever result.success says.
+          const itemErrors = result?.data?.errors;
+          if (Array.isArray(itemErrors)) {
+            for (const item of itemErrors) {
+              if (item && typeof item.error === 'string') item.error = explain(item.error);
+            }
+          }
           pending.resolve(result);
         }
         return;

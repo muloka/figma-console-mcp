@@ -93,6 +93,54 @@ describe("a plugin reply carrying Figma's 10 s error", () => {
 		await expect(p).resolves.toEqual({ success: true, error: FIGMA_10S });
 	});
 
+	it("a batch reply's per-item errors get the note too", async () => {
+		const { server, reply } = setup();
+		const p = server.sendCommand("CREATE_STICKIES", {}, 1000);
+		reply({
+			result: {
+				success: false,
+				error: "Unknown error",
+				data: { errors: [{ index: 0, id: null, error: FIGMA_10S }, { index: 1, id: null, error: "Node not found: 1:2" }, { index: 2 }, "plain"] },
+			},
+		});
+		await expect(p).resolves.toEqual({
+			success: false,
+			error: "Unknown error",
+			data: {
+				errors: [
+					{ index: 0, id: null, error: FIGMA_10S + meaning(` ("Deck", K)`) },
+					{ index: 1, id: null, error: "Node not found: 1:2" },
+					{ index: 2 },
+					"plain",
+				],
+			},
+		});
+	});
+
+	it("per-item errors are explained even when the batch reports success", async () => {
+		const { server, reply } = setup();
+		const p = server.sendCommand("CREATE_STICKIES", {}, 1000);
+		reply({ result: { success: true, data: { created: 1, errors: [{ index: 1, error: FIGMA_10S }] } } });
+		await expect(p).resolves.toEqual({
+			success: true,
+			data: { created: 1, errors: [{ index: 1, error: FIGMA_10S + meaning(` ("Deck", K)`) }] },
+		});
+	});
+
+	it("a fully successful batch (data.errors empty) arrives unchanged", async () => {
+		const { server, reply } = setup();
+		const p = server.sendCommand("CREATE_STICKIES", {}, 1000);
+		reply({ result: { success: true, data: { created: 2, failed: 0, errors: [] } } });
+		await expect(p).resolves.toEqual({ success: true, data: { created: 2, failed: 0, errors: [] } });
+	});
+
+	it("a reply whose data.errors isn't an array arrives unchanged", async () => {
+		const { server, reply } = setup();
+		const p = server.sendCommand("CREATE_STICKIES", {}, 1000);
+		reply({ result: { success: true, data: { errors: FIGMA_10S } } });
+		await expect(p).resolves.toEqual({ success: true, data: { errors: FIGMA_10S } });
+	});
+
 	it("any other error arrives unchanged", async () => {
 		const { server, reply } = setup();
 		const p = server.sendCommand("GET_NODE", { nodeId: "1:2" }, 1000);
