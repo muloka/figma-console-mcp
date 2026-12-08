@@ -48,7 +48,12 @@ not a contribution staging area.
 
 ## Intake procedure
 
-1. **Fetch:** `jj git fetch --remote upstream`
+1. **Fetch:** `jj git fetch --remote upstream`. A checkout may not have the
+   remote (the default workspace didn't on 2026-12-08). Either add it,
+   `jj git remote add upstream https://github.com/southleft/figma-console-mcp.git`,
+   or read upstream through `gh`: `gh release list -R southleft/figma-console-mcp`,
+   `gh api repos/southleft/figma-console-mcp/compare/<a>...<b>`, and
+   `gh api -H "Accept: application/vnd.github.raw" "repos/southleft/figma-console-mcp/contents/<path>?ref=<tag>"`.
 
 2. **List what upstream shipped since the last intake.** Each intake section
    below names the upstream release it checked:
@@ -96,6 +101,14 @@ figma_setup_design_tokens
 Since the v2.5.1 intake the bar also counts agents that use the shared daemon
 directly, and macOS hosts, not only the consumer's call sites.
 
+**Since 2026-12-08 it also counts the areas the fork works on itself**, whether
+or not a consumer call site uses them: token import/export, `figma_lint_design`
+and the other plugin handlers, component loading and search, and variable
+reads. Those are what 0.6.9–0.6.11 change, and a Figma designer runs the
+`latest` release. A **fix** there is high value. A new feature or tool there
+still has to earn its place, the same as anywhere else. See the 2026-12-08
+re-audit below.
+
 So classify each commit upstream shipped since the last intake (step 2 above),
 and diff the files it touched. It is **high value** if it touches any of:
 
@@ -107,15 +120,21 @@ and diff the files it touched. It is **high value** if it touches any of:
 - **`figma-desktop-bridge/`** — the plugin commands `execute` + the writes
   depend on (also the plugin-version invariant, see Package identity);
 - **shared security / dependency** fixes;
+- **a bug fix in an area the fork works on** — `src/core/tokens-tools.ts` and
+  `src/core/tokens/`, the plugin's lint and component handlers in `code.js`,
+  component search, `figma_get_variables`;
 - **a fix for something a fork patch also fixes** (e.g. #98 pagination,
   carried as `tkywkxyq`; #95 serverInfo.version, carried as `ouvpoytt`). Keep
   one of the two, not both.
 
-It is **near-zero value** if upstream's changes are confined to the unused 101
-— new tools, or features on slides / FigJam / slots / annotations / token
-export-import / diff-version / enrichment / accessibility / design-system.
-`figma_execute` already covers anything the consumer might want from those, so
-taking them adds only merge work. **Skip** such commits. (The v1.36.0
+It is **near-zero value** if upstream's changes are confined to surface nobody
+here uses or works on — new tools, or features on slides / FigJam / slots /
+annotations / diff-version / enrichment / the HTML accessibility scan /
+design-system audits and docs. `figma_execute` already covers anything the
+consumer might want from those, so taking them adds only merge work. **Skip**
+such commits. (Until 2026-12-08 this list also named token export-import, so
+the v1.46.0 and v2.3.3 audits skipped token, lint and component-loading fixes;
+the 2026-12-08 re-audit went back for them.) (The v1.36.0
 target-lock feature was one: orthogonal to every used tool, and pulled in only
 because the v1.36.0 sync made it cheap.)
 
@@ -208,6 +227,48 @@ Changes whose only content is maintaining *this file* are not listed above —
 they would add a row saying they added a row. `zlkukozk` is listed because it
 created the file; subsequent table-keeping changes are not. Check
 `jj log -r 'v1.36.0..main'` if you need the literal stack.
+
+### Re-audit for the fork's own work (2026-12-08): v1.37.0–v2.5.1, nothing new upstream
+
+Upstream has shipped nothing after v2.5.1 (checked 2026-12-08 through `gh`;
+this checkout had no `upstream` remote). This pass went back over v1.37.0–v2.5.1
+for **bug fixes** in the areas 0.6.10 and 0.6.11 work on, which the v1.46.0 and
+v2.3.3 audits had skipped under the consumer-only bar (see *Is an upstream
+commit worth taking?*). Two passes: one from upstream's `CHANGELOG.md` with
+spot checks in the fork, then an independent one over the commits that also
+tried to disprove the first. Every fix listed below was checked against the
+fork's code; none was reproduced live.
+
+**Planned picks, all ports by hand.** Nothing is taken yet; each gets a
+delta-table row when it lands.
+
+| Issue | Release | Upstream |
+|---|---|---|
+| #50 token import/export data loss | 0.6.11, first | `6fe53df1` (v1.41.0): `replace` deletes only inside the token files' collections; an import that parses no tokens is refused. `5da18bce` (v1.40.2): export overwrite guards |
+| #51 token export output | 0.6.11 | `e4d5605e` (v1.40.0) CSS functions unquoted; `7f0d8bfe` + `d1b831d0` opacity numbers from scopes; `60cf96c6` (v1.45.0) the current EASING shape and 32-bit rounding, converter only; `50a117c9` + `b9803654` gradients; `c733378d` (v2.5.0) skips propagate along aliases, without the library reads; `e98c64ed` (v1.40.1) an `outputPath` that names a file; `14ac4cbc` + `b9ae39b8` set-name slug collisions |
+| #52 small server fixes | 0.6.11 | `584b3871` (v1.40.6) `hasModeValue` only; `96298ccb` + `5c763b91` (v2.3.1) team-library deadlines; `d5074082` + `7eac2014` (v2.3.2) library tools in FigJam, `editorType`; `e98c64ed` + `c68faff4` a failed component load is an error; `3e99cb02` + `5cd0f7fa` `figma_get_component` targets `fileUrl`'s file, REST reconstruction; `b70fdfb5` alpha in visual specs |
+| #53 plugin fixes | 0.6.10 (revision 4) | `8d1504a7` (v1.41.1) component loading without timer pauses; `7a012065` / `b7285bb5` mixed text in deep reads; `90236ed7` (v2.1.2) selection on connect; `d1b831d0` + `48b7bdf8` lint WCAG false findings, if revision 4 has room |
+
+**Already fine in the fork:**
+- upstream #91: token import/export read variables live (`REFRESH_VARIABLES`);
+- the v1.39.0 relay fix: `ui.html` relays `resultAnalysis` and `fileContext`;
+- `4974bd6d` (v1.41.2): the manifest's token count comes from `ensureManifest`;
+- `7f0d8bfe` (v1.40.9): composed colours, from the 0.6.9 rewrite. Its
+  opacity-scope export is in #51.
+
+**Not taken, or waiting:**
+- **Component-set analysis rounds** (`4febed70`, `02823441`, `9e2374ab`): wait
+  for #18. #53 takes only the case-insensitive `State=Default` match, if the
+  tool stays.
+- **The rest of three commits:** extended collections beyond `hasModeValue`
+  (Enterprise only), the library reads in token export, and the motion tools.
+- **`1c1ffbc2`'s empty-collection filter:** part of a commit rejected above. A
+  ~10-line fork fix if empty collections ever matter.
+
+**Figma behaviour for field-notes.** Upstream reports that Figma throttles
+plugin timers while it's in the background, and that dev-resource lookups
+don't answer while the file's window isn't focused. Both are filed for a probe
+as muloka/figma-plugin-field-notes#7.
 
 ### v2.3.3 audit (2026-11-29) — nothing taken; full sync retired
 
