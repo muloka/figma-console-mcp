@@ -310,10 +310,11 @@ describe("Write Tools", () => {
 			return script;
 		}
 
-		function fakeFigma(setCalls: Array<{ modeId: string; value: unknown }>) {
+		function fakeFigma(setCalls: Array<{ modeId: string; value: unknown }>, resolvedType = "COLOR") {
 			const variable = () => ({
 				id: "VariableID:9:9",
-				resolvedType: "COLOR",
+				name: "n",
+				resolvedType,
 				setValueForMode: (modeId: string, value: unknown) => {
 					setCalls.push({ modeId, value });
 				},
@@ -382,6 +383,198 @@ describe("Write Tools", () => {
 			expect(await run("#336699")).toEqual({ r: 0x33 / 255, g: 0x66 / 255, b: 0x99 / 255, a: 1 });
 			// fake variable is COLOR; a number is not a string, so it passes through
 			expect(await run(42)).toBe(42);
+		});
+
+		describe("composed colours (#44)", () => {
+			const COMPOSED = { color: "#3366FF", opacity: { type: "VARIABLE_ALIAS", id: "VariableID:5:5" } };
+			const RGBA_3366FF = { r: 0x33 / 255, g: 0x66 / 255, b: 1, a: 1 };
+			const ALIAS_AT_50 = { color: ALIAS, opacity: 50 };
+			const BOTH_ALIASES = { color: ALIAS, opacity: { type: "VARIABLE_ALIAS", id: "VariableID:5:5" } };
+			const TRANSLUCENT = { color: "#3366FF80", opacity: { type: "VARIABLE_ALIAS", id: "VariableID:5:5" } };
+			const TOOLS = Object.keys(inputs);
+			const BATCH_TOOLS = ["figma_batch_update_variables", "figma_batch_create_variables", "figma_setup_design_tokens"];
+
+			/** Runs the tool with a connector that runs its script against fakeFigma. */
+			async function runScript(tool: string, input: Record<string, unknown>, resolvedType = "COLOR") {
+				const calls: Array<{ modeId: string; value: unknown }> = [];
+				const figma = fakeFigma(calls, resolvedType);
+				mockConnector.executeCodeViaUI.mockImplementation(async (script: string) => {
+					const fn = new Function("figma", `"use strict"; return (async () => {\n${script}\n})();`);
+					return { success: true, result: await fn(figma) };
+				});
+				const res = await server._getTool(tool).handler(input);
+				return { res, out: parseResult(res), calls };
+			}
+
+			function nothingSent() {
+				expect(mockConnector.updateVariable).not.toHaveBeenCalled();
+				expect(mockConnector.createVariable).not.toHaveBeenCalled();
+				expect(mockConnector.executeCodeViaUI).not.toHaveBeenCalled();
+			}
+
+			it("every value schema accepts a composed colour; only setup takes brace references", () => {
+				for (const name of TOOLS) {
+					const schema = z.object(server._getTool(name).schema);
+					for (const value of [COMPOSED, ALIAS_AT_50, BOTH_ALIASES, TRANSLUCENT]) {
+						expect(schema.safeParse(inputs[name](value)).success).toBe(true);
+					}
+					expect(schema.safeParse(inputs[name]({ color: 255, opacity: 50 })).success).toBe(false);
+					expect(schema.safeParse(inputs[name]({ color: "#3366FF" })).success).toBe(false);
+					const refs = schema.safeParse(inputs[name]({ color: "{p.red}", opacity: "{p.pct}" })).success;
+					expect({ name, refs }).toEqual({ name, refs: name === "figma_setup_design_tokens" });
+				}
+			});
+
+			it("figma_update_variable and figma_create_variable send a hex colour part as rgba", async () => {
+				await server._getTool("figma_update_variable").handler(inputs.figma_update_variable(COMPOSED));
+				expect(mockConnector.updateVariable).toHaveBeenCalledWith("VariableID:1:1", "1:0", {
+					color: RGBA_3366FF,
+					opacity: COMPOSED.opacity,
+				});
+
+				await server._getTool("figma_create_variable").handler(inputs.figma_create_variable(COMPOSED));
+				expect(mockConnector.createVariable).toHaveBeenCalledWith(
+					"n",
+					"VariableCollectionId:1:0",
+					"COLOR",
+					expect.objectContaining({ valuesByMode: { "1:0": { color: RGBA_3366FF, opacity: COMPOSED.opacity } } }),
+				);
+			});
+
+			it("figma_update_variable and figma_create_variable pass alias parts and #RGBA unchanged or converted", async () => {
+				await server._getTool("figma_update_variable").handler(inputs.figma_update_variable(BOTH_ALIASES));
+				expect(mockConnector.updateVariable).toHaveBeenLastCalledWith("VariableID:1:1", "1:0", BOTH_ALIASES);
+
+				await server._getTool("figma_create_variable").handler(inputs.figma_create_variable(ALIAS_AT_50));
+				expect(mockConnector.createVariable).toHaveBeenLastCalledWith(
+					"n",
+					"VariableCollectionId:1:0",
+					"COLOR",
+					expect.objectContaining({ valuesByMode: { "1:0": ALIAS_AT_50 } }),
+				);
+
+				await server._getTool("figma_update_variable").handler(
+					inputs.figma_update_variable({ color: "#F00", opacity: ALIAS }),
+				);
+				expect(mockConnector.updateVariable).toHaveBeenLastCalledWith("VariableID:1:1", "1:0", {
+					color: { r: 1, g: 0, b: 0, a: 1 },
+					opacity: ALIAS,
+				});
+			});
+
+			it("the three batch tools pass the composed value to setValueForMode", async () => {
+				for (const tool of BATCH_TOOLS) {
+					const hex = await runScript(tool, inputs[tool](COMPOSED));
+					expect({ tool, calls: hex.calls }).toEqual({
+						tool,
+						calls: [{ modeId: "1:0", value: { color: RGBA_3366FF, opacity: COMPOSED.opacity } }],
+					});
+					const aliases = await runScript(tool, inputs[tool](ALIAS_AT_50));
+					expect({ tool, calls: aliases.calls }).toEqual({ tool, calls: [{ modeId: "1:0", value: ALIAS_AT_50 }] });
+				}
+			});
+
+			const REFUSALS: Array<[unknown, RegExp]> = [
+				[{ color: "#3366FF", opacity: 50 }, /eight-digit hex such as #3366FF80/i],
+				[{ color: ALIAS, opacity: 150 }, /0–100/],
+				[{ color: ALIAS, opacity: -1 }, /0–100/],
+				[{ color: "VariableID:2:2", opacity: 50 }, /isn't a hex colour/],
+				[{ color: "red", opacity: ALIAS }, /isn't a hex colour/],
+			];
+			for (const tool of TOOLS) {
+				it.each(REFUSALS)(`${tool} refuses %j before anything is sent`, async (value, re) => {
+					const res = await server._getTool(tool).handler(inputs[tool](value));
+					expect(res.isError).toBe(true);
+					expect(parseResult(res).error).toMatch(re);
+					nothingSent();
+				});
+			}
+
+			it("the create tools refuse a composed value for a variable that isn't COLOR", async () => {
+				const floatInputs: Record<string, Record<string, unknown>> = {
+					figma_create_variable: {
+						name: "n",
+						collectionId: "VariableCollectionId:1:0",
+						resolvedType: "FLOAT",
+						valuesByMode: { "1:0": ALIAS_AT_50 },
+					},
+					figma_batch_create_variables: {
+						collectionId: "VariableCollectionId:1:0",
+						variables: [{ name: "n", resolvedType: "FLOAT", valuesByMode: { "1:0": ALIAS_AT_50 } }],
+					},
+					figma_setup_design_tokens: {
+						collectionName: "C",
+						modes: ["Light"],
+						tokens: [{ name: "t", resolvedType: "FLOAT", values: { Light: ALIAS_AT_50 } }],
+					},
+				};
+				for (const [tool, input] of Object.entries(floatInputs)) {
+					const res = await server._getTool(tool).handler(input);
+					expect({ tool, isError: res.isError }).toEqual({ tool, isError: true });
+					expect(parseResult(res).error).toMatch(/needs a COLOR variable.*FLOAT/);
+					nothingSent();
+				}
+			});
+
+			it("figma_batch_update_variables refuses a composed value for a FLOAT variable after the lookup", async () => {
+				const { out, calls } = await runScript("figma_batch_update_variables", inputs.figma_batch_update_variables(ALIAS_AT_50), "FLOAT");
+				expect(calls).toEqual([]);
+				expect(out.updated).toBe(0);
+				expect(out.failed).toBe(1);
+				expect(out.results[0].error).toMatch(/needs a COLOR variable.*FLOAT/);
+			});
+
+			it("warns when a translucent colour part makes the opacity do nothing", async () => {
+				const res = await server._getTool("figma_update_variable").handler(inputs.figma_update_variable(TRANSLUCENT));
+				expect(res.isError).toBeFalsy();
+				expect(parseResult(res).warning).toMatch(/opacity has no effect/i);
+				expect(mockConnector.updateVariable).toHaveBeenCalledWith("VariableID:1:1", "1:0", {
+					color: { ...RGBA_3366FF, a: 0x80 / 255 },
+					opacity: TRANSLUCENT.opacity,
+				});
+
+				const created = parseResult(
+					await server._getTool("figma_create_variable").handler(inputs.figma_create_variable(TRANSLUCENT)),
+				);
+				expect(created.warning).toMatch(/^Mode "1:0": .*opacity has no effect/i);
+
+				const named: Record<string, string> = {
+					figma_batch_update_variables: 'Variable "n" (mode "1:0")',
+					figma_batch_create_variables: 'Variable "n" (mode "1:0")',
+					figma_setup_design_tokens: 'Token "t" (mode "Light")',
+				};
+				for (const tool of BATCH_TOOLS) {
+					const { out, calls } = await runScript(tool, inputs[tool](TRANSLUCENT));
+					expect(calls).toHaveLength(1);
+					expect({ tool, warnings: out.warnings }).toEqual({
+						tool,
+						warnings: [`${named[tool]}: The colour part is translucent, so Figma ignores the opacity: the opacity has no effect.`],
+					});
+				}
+			});
+
+			it("doesn't warn about an opaque colour part, or a #RGBA one at full alpha", async () => {
+				for (const value of [COMPOSED, { color: "#36FF", opacity: ALIAS }, ALIAS_AT_50]) {
+					expect(parseResult(await server._getTool("figma_update_variable").handler(inputs.figma_update_variable(value))).warning).toBeUndefined();
+					for (const tool of ["figma_batch_update_variables", "figma_batch_create_variables"]) {
+						expect((await runScript(tool, inputs[tool](value))).out.warnings).toBeUndefined();
+					}
+					expect((await runScript("figma_setup_design_tokens", inputs.figma_setup_design_tokens(value))).out.warnings).toEqual([]);
+				}
+			});
+
+			it("figma_batch_update_variables names the variable by ID in a warning when its update failed", async () => {
+				mockConnector.executeCodeViaUI.mockResolvedValue({
+					success: true,
+					result: { updated: 0, failed: 1, results: [{ success: false, variableId: "VariableID:1:1", error: "x" }] },
+				});
+				const out = parseResult(
+					await server._getTool("figma_batch_update_variables").handler(inputs.figma_batch_update_variables(TRANSLUCENT)),
+				);
+				expect(out.warnings).toEqual([
+					'Variable VariableID:1:1 (mode "1:0"): The colour part is translucent, so Figma ignores the opacity: the opacity has no effect.',
+				]);
+			});
 		});
 	});
 
@@ -1183,6 +1376,77 @@ describe("Write Tools", () => {
 				id: white.id,
 			});
 			expect(findVar(sandbox, "spacing/md").valuesByMode.m0).toBe(16);
+		});
+
+		it("resolves brace references in either part of a composed colour (#44)", async () => {
+			const sandbox = makeSandbox();
+			const { tool } = setupWithSandbox(sandbox);
+			const parsed = parseResult(
+				await tool.handler({
+					collectionName: "Theme",
+					modes: ["Default"],
+					tokens: [
+						{ name: "t/both", resolvedType: "COLOR", values: { Default: { color: "{p.red}", opacity: "{p.pct}" } } },
+						{ name: "t/hex", resolvedType: "COLOR", values: { Default: { color: "#3366FF", opacity: "{p.pct}" } } },
+						{ name: "t/ref-at-50", resolvedType: "COLOR", values: { Default: { color: "{p.red}", opacity: 50 } } },
+						{ name: "t/translucent", resolvedType: "COLOR", values: { Default: { color: "#3366FF80", opacity: "{p.pct}" } } },
+						{ name: "p/red", resolvedType: "COLOR", values: { Default: "#FF0000" } },
+						{ name: "p/pct", resolvedType: "FLOAT", values: { Default: 40 } },
+					],
+				}),
+			);
+
+			expect(parsed.success).toBe(true);
+			expect(parsed.warnings).toEqual([
+				'Token "t/translucent" (mode "Default"): The colour part is translucent, so Figma ignores the opacity: the opacity has no effect.',
+			]);
+			const red = { type: "VARIABLE_ALIAS", id: findVar(sandbox, "p/red").id };
+			const pct = { type: "VARIABLE_ALIAS", id: findVar(sandbox, "p/pct").id };
+			expect(findVar(sandbox, "t/both").valuesByMode.m0).toEqual({ color: red, opacity: pct });
+			expect(findVar(sandbox, "t/hex").valuesByMode.m0).toEqual({
+				color: { r: 0x33 / 255, g: 0x66 / 255, b: 1, a: 1 },
+				opacity: pct,
+			});
+			expect(findVar(sandbox, "t/ref-at-50").valuesByMode.m0).toEqual({ color: red, opacity: 50 });
+			expect(findVar(sandbox, "t/translucent").valuesByMode.m0).toEqual({
+				color: { r: 0x33 / 255, g: 0x66 / 255, b: 1, a: 0x80 / 255 },
+				opacity: pct,
+			});
+		});
+
+		it("skips a composed colour whose brace reference doesn't resolve, with the usual warning (#44)", async () => {
+			const sandbox = makeSandbox();
+			const { tool } = setupWithSandbox(sandbox);
+			const parsed = parseResult(
+				await tool.handler({
+					collectionName: "Theme",
+					modes: ["Default"],
+					tokens: [
+						{ name: "p/red", resolvedType: "COLOR", values: { Default: "#FF0000" } },
+						{ name: "t/ghost", resolvedType: "COLOR", values: { Default: { color: "{p.red}", opacity: "{nowhere.pct}" } } },
+					],
+				}),
+			);
+
+			expect(parsed.success).toBe(true);
+			expect(parsed.created).toBe(2);
+			expect(parsed.warnings).toEqual([
+				'Unresolvable reference {nowhere.pct} for token "t/ghost" (mode "Default") — no matching variable in this call or the local file. Value skipped.',
+			]);
+			expect(findVar(sandbox, "t/ghost").valuesByMode).toEqual({});
+		});
+
+		it("refuses a composed colour with a brace reference that isn't one (#44)", async () => {
+			const sandbox = makeSandbox();
+			const { tool } = setupWithSandbox(sandbox);
+			const res = await tool.handler({
+				collectionName: "Theme",
+				modes: ["Default"],
+				tokens: [{ name: "t/x", resolvedType: "COLOR", values: { Default: { color: "{p.red}", opacity: "40" } } }],
+			});
+			expect(res.isError).toBe(true);
+			expect(parseResult(res).error).toMatch(/^Token "t\/x" \(mode "Default"\): The opacity/);
+			expect(sandbox.createdVariables).toEqual([]);
 		});
 
 		it("keeps ONE results entry per token — value-phase problems attach as valueErrors instead of inflating created+failed", async () => {

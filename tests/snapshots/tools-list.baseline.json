@@ -477,7 +477,7 @@
   },
   {
     "name": "figma_update_variable",
-    "description": "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires the Toko Relay plugin.",
+    "description": "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. A COLOR value can also be composed, a colour at an opacity: `{ color, opacity }`. `color` is a hex or `{ type: 'VARIABLE_ALIAS', id }`, and `opacity` is a percent (0–100) or an alias. At least one part must be an alias. If the colour part is translucent, Figma ignores the opacity. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -519,6 +519,65 @@
                 "type",
                 "id"
               ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "color": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "VARIABLE_ALIAS"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ]
+                    }
+                  ]
+                },
+                "opacity": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "VARIABLE_ALIAS"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "color",
+                "opacity"
+              ]
             }
           ]
         },
@@ -544,7 +603,7 @@
   },
   {
     "name": "figma_create_variable",
-    "description": "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires the Toko Relay plugin.",
+    "description": "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. A COLOR value can also be composed, a colour at an opacity: `{ color, opacity }`. `color` is a hex or `{ type: 'VARIABLE_ALIAS', id }`, and `opacity` is a percent (0–100) or an alias. At least one part must be an alias. If the colour part is translucent, Figma ignores the opacity. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -601,6 +660,65 @@
                 "required": [
                   "type",
                   "id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "color": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "VARIABLE_ALIAS"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  "opacity": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "VARIABLE_ALIAS"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "id"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "color",
+                  "opacity"
                 ]
               }
             ]
@@ -819,7 +937,7 @@
   },
   {
     "name": "figma_batch_create_variables",
-    "description": "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires the Toko Relay plugin.",
+    "description": "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. A COLOR value can also be composed, a colour at an opacity: `{ color, opacity }`. `color` is a hex or `{ type: 'VARIABLE_ALIAS', id }`, and `opacity` is a percent (0–100) or an alias. At least one part must be an alias. If the colour part is translucent, Figma ignores the opacity. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -884,6 +1002,65 @@
                         "type",
                         "id"
                       ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "color": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "VARIABLE_ALIAS"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "id"
+                              ]
+                            }
+                          ]
+                        },
+                        "opacity": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "VARIABLE_ALIAS"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "id"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "color",
+                        "opacity"
+                      ]
                     }
                   ]
                 }
@@ -915,7 +1092,7 @@
   },
   {
     "name": "figma_batch_update_variables",
-    "description": "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires the Toko Relay plugin.",
+    "description": "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. A COLOR value can also be composed, a colour at an opacity: `{ color, opacity }`. `color` is a hex or `{ type: 'VARIABLE_ALIAS', id }`, and `opacity` is a percent (0–100) or an alias. At least one part must be an alias. If the colour part is translucent, Figma ignores the opacity. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -963,6 +1140,65 @@
                       "type",
                       "id"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "color": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "VARIABLE_ALIAS"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id"
+                            ]
+                          }
+                        ]
+                      },
+                      "opacity": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "VARIABLE_ALIAS"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "color",
+                      "opacity"
+                    ]
                   }
                 ],
                 "description": "New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false. To alias another variable, pass { type: 'VARIABLE_ALIAS', id: 'VariableID:…' } (recommended). A string starting with 'VariableID:' still aliases today, but from 0.7.0 it will be literal text on STRING variables."
@@ -994,7 +1230,7 @@
   },
   {
     "name": "figma_setup_design_tokens",
-    "description": "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires the Toko Relay plugin.",
+    "description": "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. A COLOR value can also be composed, a colour at an opacity: `{ color, opacity }`. `color` is a hex or `{ type: 'VARIABLE_ALIAS', id }`, and `opacity` is a percent (0–100) or an alias. At least one part must be an alias. If the colour part is translucent, Figma ignores the opacity. Here either part can also be a brace reference such as '{color.grey.900}', which counts as an alias. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1066,6 +1302,68 @@
                       "required": [
                         "type",
                         "id"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "color": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "VARIABLE_ALIAS"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "id"
+                              ]
+                            }
+                          ]
+                        },
+                        "opacity": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "VARIABLE_ALIAS"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "id"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "color",
+                        "opacity"
                       ]
                     }
                   ]

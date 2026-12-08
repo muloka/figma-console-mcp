@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
 import { reviewExecuteReply } from "./execute-reply.js";
+import { isComposedColor } from "./variable-resolution.js";
 
 const logger = createChildLogger({ component: "write-tools" });
 
@@ -55,6 +56,147 @@ const HEX_TO_RGBA_HELPER = `function hexToRgba(hex) {
     g: parseInt(h.substring(2, 4), 16) / 255,
     b: parseInt(h.substring(4, 6), 16) / 255,
     a: h.length === 8 ? parseInt(h.substring(6, 8), 16) / 255 : 1
+  };
+}`;
+
+/**
+ * A composed colour (Figma's `VariableComposedColor`): a colour at an opacity
+ * percent, at least one part an alias. Figma applies the opacity only when the
+ * colour part is opaque; a translucent colour part keeps its own alpha.
+ */
+const composedColorValue = z.object({
+	color: z.union([z.string(), variableAliasValue]),
+	opacity: z.union([z.number(), variableAliasValue]),
+});
+
+/** figma_setup_design_tokens only: either part may also be a brace reference ('{color.grey.900}'). */
+const composedColorValueWithRefs = z.object({
+	color: z.union([z.string(), variableAliasValue]),
+	opacity: z.union([z.number(), z.string(), variableAliasValue]),
+});
+
+const COMPOSED_NOTE =
+	"A COLOR value can also be composed, a colour at an opacity: `{ color, opacity }`. `color` is a hex or `{ type: 'VARIABLE_ALIAS', id }`, and `opacity` is a percent (0–100) or an alias. At least one part must be an alias. If the colour part is translucent, Figma ignores the opacity.";
+
+const TRANSLUCENT_COMPOSED_WARNING =
+	"The colour part is translucent, so Figma ignores the opacity: the opacity has no effect.";
+
+type ComposedInput = { color: unknown; opacity: unknown };
+
+const isAliasPart = (part: unknown): boolean =>
+	!!part &&
+	typeof part === "object" &&
+	(part as { type?: unknown }).type === "VARIABLE_ALIAS" &&
+	typeof (part as { id?: unknown }).id === "string";
+
+/** The setup script's isReference test: a whole string like '{color.grey.900}'. */
+const isBraceReference = (part: unknown): boolean =>
+	typeof part === "string" && /^\{[^{}]+\}$/.test(part.trim());
+
+/** Parses a hex colour by HEX_TO_RGBA_HELPER's rules (#RGB, #RGBA, #RRGGBB or #RRGGBBAA, the # optional), or null. */
+function parseHexColor(hex: string): { r: number; g: number; b: number; a: number } | null {
+	let h = hex.trim().replace(/^#/, "");
+	if (h.length === 3 || h.length === 4) h = h.split("").map((c) => c + c).join("");
+	if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(h)) return null;
+	const byte = (i: number) => parseInt(h.substring(i, i + 2), 16) / 255;
+	return { r: byte(0), g: byte(2), b: byte(4), a: h.length === 8 ? byte(6) : 1 };
+}
+
+/** null when fine; otherwise the refusal reason. allowRefs: brace references ("{p.red}") count as alias parts (figma_setup_design_tokens only). */
+function composedValueProblem(v: ComposedInput, opts?: { allowRefs?: boolean }): string | null {
+	const allowRefs = opts?.allowRefs === true;
+	const refs = allowRefs ? ", a brace reference such as '{color.grey.900}'," : "";
+	const colorIsRef = allowRefs && isBraceReference(v.color);
+	if (typeof v.color === "string") {
+		if (!colorIsRef && !parseHexColor(v.color)) {
+			return `The colour part ${JSON.stringify(v.color)} isn't a hex colour${allowRefs ? " or a brace reference" : ""}. To alias a variable, pass { type: 'VARIABLE_ALIAS', id }: a 'VariableID:' string isn't an alias here.`;
+		}
+	} else if (!isAliasPart(v.color)) {
+		return `The colour part must be a hex colour${refs} or { type: 'VARIABLE_ALIAS', id }.`;
+	}
+	if (typeof v.opacity === "number") {
+		if (!Number.isFinite(v.opacity) || v.opacity < 0 || v.opacity > 100) {
+			return `The opacity ${v.opacity} is outside 0–100: it's a percent.`;
+		}
+		if (typeof v.color === "string" && !colorIsRef) {
+			return "A hex colour at a literal opacity isn't a composed colour, since at least one part must be an alias: use an eight-digit hex such as #3366FF80 instead.";
+		}
+	} else if (!isAliasPart(v.opacity) && !(allowRefs && isBraceReference(v.opacity))) {
+		return `The opacity must be a percent from 0 to 100${refs} or { type: 'VARIABLE_ALIAS', id }.`;
+	}
+	return null;
+}
+
+/** The translucent-colour warning text, or null. */
+function composedValueWarning(v: ComposedInput): string | null {
+	if (typeof v.color !== "string" || typeof v.opacity === "number") return null;
+	const rgba = parseHexColor(v.color);
+	return rgba && rgba.a < 1 ? TRANSLUCENT_COMPOSED_WARNING : null;
+}
+
+/** Converts a hex colour part to { r, g, b, a }; alias parts pass through. Accepts #RGB, #RGBA, #RRGGBB and #RRGGBBAA. */
+function toFigmaComposed(v: ComposedInput): ComposedInput {
+	const rgba = typeof v.color === "string" ? parseHexColor(v.color) : null;
+	return { color: rgba ?? v.color, opacity: v.opacity };
+}
+
+/** A value as figma_update_variable and figma_create_variable send it: a composed colour's hex part converted, anything else as given. */
+const toFigmaValue = (value: unknown): unknown => (isComposedColor(value) ? toFigmaComposed(value) : value);
+
+const notColorRefusal = (resolvedType: string) =>
+	`A composed colour { color, opacity } needs a COLOR variable, not ${resolvedType}.`;
+
+/**
+ * The composed-colour checks a tool runs over the values it writes, before it
+ * sends anything. Each value has a label naming where it is ('Mode "1:0"'),
+ * and the variable's type when the call knows it. `refusal` is the first
+ * problem, prefixed with its label; `translucent` lists the indexes of the
+ * values that get the translucent-colour warning.
+ */
+function checkComposedValues(
+	values: Array<{ label: string; value: unknown; resolvedType?: string }>,
+	opts?: { allowRefs?: boolean },
+): { refusal: string | null; translucent: number[] } {
+	const translucent: number[] = [];
+	for (const [i, { label, value, resolvedType }] of values.entries()) {
+		if (!isComposedColor(value)) continue;
+		const problem =
+			resolvedType !== undefined && resolvedType !== "COLOR"
+				? notColorRefusal(resolvedType)
+				: composedValueProblem(value, opts);
+		if (problem) return { refusal: label ? `${label}: ${problem}` : problem, translucent: [] };
+		if (composedValueWarning(value)) translucent.push(i);
+	}
+	return { refusal: null, translucent };
+}
+
+/** The error result for a value refused before anything was sent. */
+function composedRefusal(message: string, error: string) {
+	return {
+		content: [
+			{
+				type: "text" as const,
+				text: JSON.stringify({ error, message, hint: "Nothing was sent to Figma." }),
+			},
+		],
+		isError: true,
+	};
+}
+
+/**
+ * In-script twin of toFigmaComposed, embedded after HEX_TO_RGBA_HELPER in the
+ * batch and setup scripts: a hex colour part becomes hexToRgba's { r, g, b, a },
+ * and alias parts and a numeric opacity pass through. It throws for a variable
+ * that isn't COLOR, which the batch update script only learns after its lookup.
+ */
+const COMPOSED_VALUE_HELPER = `function isComposed(value) {
+  return value !== null && typeof value === 'object' && 'color' in value && 'opacity' in value;
+}
+function composedForFigma(value, resolvedType) {
+  if (resolvedType !== 'COLOR') throw new Error('A composed colour { color, opacity } needs a COLOR variable, not ' + resolvedType + '.');
+  return {
+    color: typeof value.color === 'string' ? hexToRgba(value.color) : value.color,
+    opacity: value.opacity
   };
 }`;
 
@@ -209,7 +351,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_update_variable",
 		{
-			description: "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				variableId: z
 					.string()
@@ -222,7 +364,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					.describe(
 						"The mode ID to update the value in (e.g., '1:0'). Required when updating a value. Get this from the variable's collection modes.",
 					),
-				value: z.union([z.string(), z.number(), z.boolean(), variableAliasValue])
+				value: z.union([z.string(), z.number(), z.boolean(), variableAliasValue, composedColorValue])
 					.optional()
 					.describe(
 						"The new value (requires modeId). For COLOR: hex string like '#FF0000'. For FLOAT: number. For STRING: text. For BOOLEAN: true/false." +
@@ -238,6 +380,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 			}),
 		},
 		async ({ variableId, modeId, value, description, fileKey }) => {
+			const composed = checkComposedValues([{ label: "", value }]);
+			if (composed.refusal) return composedRefusal("Failed to update variable", composed.refusal);
 			try {
 				const connector = await getDesktopConnector(fileKey);
 
@@ -262,7 +406,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					const result = await connector.updateVariable(
 						variableId,
 						modeId as string,
-						value,
+						toFigmaValue(value),
 					);
 					// The bridge resolves plugin failures as {success:false, error} —
 					// it never rejects. Check before trusting the payload (issue #6).
@@ -301,6 +445,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									success: true,
 									message: `Variable "${variable?.name ?? variableId}" updated successfully (${updated.join(" + ")})`,
 									variable,
+									...(composed.translucent.length ? { warning: TRANSLUCENT_COMPOSED_WARNING } : {}),
 									timestamp: Date.now(),
 								},
 							),
@@ -333,7 +478,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_create_variable",
 		{
-			description: "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				name: z
 					.string()
@@ -351,7 +496,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					.optional()
 					.describe("Optional description for the variable"),
 				valuesByMode: z
-					.record(z.string(), z.union([z.string(), z.number(), z.boolean(), variableAliasValue]))
+					.record(z.string(), z.union([z.string(), z.number(), z.boolean(), variableAliasValue, composedColorValue]))
 					.optional()
 					.describe(
 						"Optional initial values by mode ID. Example: { '1:0': '#FF0000', '1:1': '#0000FF' }." +
@@ -368,6 +513,13 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 			valuesByMode,
 			fileKey,
 		}) => {
+			const values = Object.entries(valuesByMode ?? {}).map(([modeId, value]) => ({
+				label: `Mode "${modeId}"`,
+				value,
+				resolvedType,
+			}));
+			const composed = checkComposedValues(values);
+			if (composed.refusal) return composedRefusal("Failed to create variable", composed.refusal);
 			try {
 				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.createVariable(
@@ -376,7 +528,11 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 					resolvedType,
 					{
 						description,
-						valuesByMode,
+						valuesByMode:
+							valuesByMode &&
+							Object.fromEntries(
+								Object.entries(valuesByMode).map(([modeId, value]) => [modeId, toFigmaValue(value)]),
+							),
 					},
 				);
 				if (!result.success) {
@@ -394,6 +550,13 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 									success: true,
 									message: `Variable "${name}" created successfully`,
 									variable: result.variable,
+									...(composed.translucent.length
+										? {
+												warning: composed.translucent
+													.map((i) => `${values[i].label}: ${TRANSLUCENT_COMPOSED_WARNING}`)
+													.join(" "),
+											}
+										: {}),
 									timestamp: Date.now(),
 								},
 							),
@@ -849,7 +1012,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_batch_create_variables",
 		{
-			description: "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				collectionId: z
 					.string()
@@ -870,7 +1033,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 							valuesByMode: z
 								.record(
 									z.string(),
-									z.union([z.string(), z.number(), z.boolean(), variableAliasValue]),
+									z.union([z.string(), z.number(), z.boolean(), variableAliasValue, composedColorValue]),
 								)
 								.optional()
 								.describe(
@@ -886,6 +1049,16 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 			}),
 		},
 		async ({ collectionId, variables, fileKey }) => {
+			const values = variables.flatMap((v) =>
+				Object.entries(v.valuesByMode ?? {}).map(([modeId, value]) => ({
+					label: `Variable "${v.name}" (mode "${modeId}")`,
+					value,
+					resolvedType: v.resolvedType,
+				})),
+			);
+			const composed = checkComposedValues(values);
+			if (composed.refusal) return composedRefusal("Failed to batch create variables", composed.refusal);
+			const warnings = composed.translucent.map((i) => `${values[i].label}: ${TRANSLUCENT_COMPOSED_WARNING}`);
 			try {
 				const connector = await getDesktopConnector(fileKey);
 
@@ -895,6 +1068,7 @@ const collectionId = ${sandboxSafeJson(JSON.stringify(collectionId))};
 const vars = ${sandboxSafeJson(JSON.stringify(variables))};
 
 ${HEX_TO_RGBA_HELPER}
+${COMPOSED_VALUE_HELPER}
 
 const collection = await figma.variables.getVariableCollectionByIdAsync(collectionId);
 if (!collection) return { created: 0, failed: vars.length, results: vars.map(v => ({ success: false, name: v.name, error: 'Collection not found: ' + collectionId })) };
@@ -907,7 +1081,9 @@ for (const v of vars) {
     if (v.valuesByMode) {
       for (const [modeId, value] of Object.entries(v.valuesByMode)) {
         let processed = value;
-        if (typeof value === 'string' && value.startsWith('VariableID:')) {
+        if (isComposed(value)) {
+          processed = composedForFigma(value, v.resolvedType);
+        } else if (typeof value === 'string' && value.startsWith('VariableID:')) {
           processed = { type: 'VARIABLE_ALIAS', id: value };
         } else if (v.resolvedType === 'COLOR' && typeof value === 'string') {
           processed = hexToRgba(value);
@@ -968,6 +1144,7 @@ return {
 									success: true,
 									message: `Batch created ${result.result?.created ?? 0} variables (${result.result?.failed ?? 0} failed)`,
 									...result.result,
+									...(warnings.length ? { warnings } : {}),
 									timestamp: Date.now(),
 								},
 							),
@@ -1002,7 +1179,7 @@ return {
 	server.registerTool(
 		"figma_batch_update_variables",
 		{
-			description: "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				updates: z
 					.array(
@@ -1016,7 +1193,7 @@ return {
 								.string()
 								.describe("Mode ID (e.g., '1:0')"),
 							value: z
-								.union([z.string(), z.number(), z.boolean(), variableAliasValue])
+								.union([z.string(), z.number(), z.boolean(), variableAliasValue, composedColorValue])
 								.describe(
 									"New value. COLOR: hex like '#FF0000'. FLOAT: number. STRING: text. BOOLEAN: true/false." +
 										ALIAS_NOTE,
@@ -1030,6 +1207,10 @@ return {
 			}),
 		},
 		async ({ updates, fileKey }) => {
+			// The server knows only each variable's ID; the script checks its type after the lookup.
+			const values = updates.map((u) => ({ label: `Variable ${u.variableId} (mode "${u.modeId}")`, value: u.value }));
+			const composed = checkComposedValues(values);
+			if (composed.refusal) return composedRefusal("Failed to batch update variables", composed.refusal);
 			try {
 				const connector = await getDesktopConnector(fileKey);
 
@@ -1038,13 +1219,16 @@ const results = [];
 const updates = ${sandboxSafeJson(JSON.stringify(updates))};
 
 ${HEX_TO_RGBA_HELPER}
+${COMPOSED_VALUE_HELPER}
 
 for (const u of updates) {
   try {
     const variable = await figma.variables.getVariableByIdAsync(u.variableId);
     if (!variable) throw new Error('Variable not found: ' + u.variableId);
     let processed = u.value;
-    if (typeof u.value === 'string' && u.value.startsWith('VariableID:')) {
+    if (isComposed(u.value)) {
+      processed = composedForFigma(u.value, variable.resolvedType);
+    } else if (typeof u.value === 'string' && u.value.startsWith('VariableID:')) {
       processed = { type: 'VARIABLE_ALIAS', id: u.value };
     } else if (variable.resolvedType === 'COLOR' && typeof u.value === 'string') {
       processed = hexToRgba(u.value);
@@ -1089,6 +1273,13 @@ return {
 
 				options?.onVariableWrite?.();
 
+				// The script's results line up with updates, and name each variable it found.
+				const warnings = composed.translucent.map((i) => {
+					const name = result.result?.results?.[i]?.name;
+					const label = name ? `Variable "${name}" (mode "${updates[i].modeId}")` : values[i].label;
+					return `${label}: ${TRANSLUCENT_COMPOSED_WARNING}`;
+				});
+
 				return {
 					content: [
 						{
@@ -1098,6 +1289,7 @@ return {
 									success: true,
 									message: `Batch updated ${result.result?.updated ?? 0} variables (${result.result?.failed ?? 0} failed)`,
 									...result.result,
+									...(warnings.length ? { warnings } : {}),
 									timestamp: Date.now(),
 								},
 							),
@@ -1132,7 +1324,7 @@ return {
 	server.registerTool(
 		"figma_setup_design_tokens",
 		{
-			description: "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. " + COMPOSED_NOTE + " Here either part can also be a brace reference such as '{color.grey.900}', which counts as an alias. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				collectionName: z
 					.string()
@@ -1160,7 +1352,7 @@ return {
 							values: z
 								.record(
 									z.string(),
-									z.union([z.string(), z.number(), z.boolean(), variableAliasValue]),
+									z.union([z.string(), z.number(), z.boolean(), variableAliasValue, composedColorValueWithRefs]),
 								)
 								.describe(
 									"Values keyed by mode NAME (not ID). Example: { 'Light': '#FFFFFF', 'Dark': '#000000' }. A string value wrapped in braces is an ALIAS reference resolved to another variable: '{color.blue.600}' matches variable name 'color/blue/600' — first among variables created in THIS call, then existing local variables (exact match, then case-insensitive). Set-qualified references ('{primitives.color.blue.600}') strip the leading collection name. Unresolvable references skip that value and surface in the response's warnings[]." +
@@ -1175,6 +1367,16 @@ return {
 			}),
 		},
 		async ({ collectionName, modes, tokens, fileKey }) => {
+			const values = tokens.flatMap((t) =>
+				Object.entries(t.values).map(([modeName, value]) => ({
+					label: `Token "${t.name}" (mode "${modeName}")`,
+					value,
+					resolvedType: t.resolvedType,
+				})),
+			);
+			const composed = checkComposedValues(values, { allowRefs: true });
+			if (composed.refusal) return composedRefusal("Failed to setup design tokens", composed.refusal);
+			const composedWarnings = composed.translucent.map((i) => `${values[i].label}: ${TRANSLUCENT_COMPOSED_WARNING}`);
 			try {
 				const connector = await getDesktopConnector(fileKey);
 
@@ -1184,6 +1386,7 @@ const modeNames = ${sandboxSafeJson(JSON.stringify(modes))};
 const tokenDefs = ${sandboxSafeJson(JSON.stringify(tokens))};
 
 ${HEX_TO_RGBA_HELPER}
+${COMPOSED_VALUE_HELPER}
 
 // Step 1: Create collection
 const collection = figma.variables.createVariableCollection(collectionName);
@@ -1312,6 +1515,9 @@ function noteValueProblem(name, message) {
   }
   warnings.push('Token "' + name + '": ' + message);
 }
+function warnUnresolvable(ref, tokenName, modeName) {
+  warnings.push('Unresolvable reference ' + ref + ' for token "' + tokenName + '" (mode "' + modeName + '") — no matching variable in this call or the local file. Value skipped.');
+}
 for (const entry of createdDefs) {
   const t = entry.def;
   const variable = entry.variable;
@@ -1321,11 +1527,20 @@ for (const entry of createdDefs) {
     try {
       if (isReference(value)) {
         const target = await resolveReference(value);
-        if (!target) {
-          warnings.push('Unresolvable reference ' + value + ' for token "' + t.name + '" (mode "' + modeName + '") — no matching variable in this call or the local file. Value skipped.');
-          continue;
-        }
+        if (!target) { warnUnresolvable(value, t.name, modeName); continue; }
         variable.setValueForMode(modeId, figma.variables.createVariableAlias(target));
+      } else if (isComposed(value)) {
+        // A brace-reference part becomes an alias; one that doesn't resolve skips the value.
+        const parts = { color: value.color, opacity: value.opacity };
+        let unresolved = null;
+        for (const key of ['color', 'opacity']) {
+          if (!isReference(parts[key])) continue;
+          const target = await resolveReference(parts[key]);
+          if (!target) { unresolved = parts[key]; break; }
+          parts[key] = figma.variables.createVariableAlias(target);
+        }
+        if (unresolved !== null) { warnUnresolvable(unresolved, t.name, modeName); continue; }
+        variable.setValueForMode(modeId, composedForFigma(parts, t.resolvedType));
       } else if (typeof value === 'string' && value.startsWith('VariableID:')) {
         variable.setValueForMode(modeId, { type: 'VARIABLE_ALIAS', id: value });
       } else {
@@ -1416,6 +1631,7 @@ return {
 									success: true,
 									message: `Created collection "${collectionName}" with ${modes.length} mode(s) and ${result.result?.created ?? 0} tokens`,
 									...result.result,
+									warnings: [...composedWarnings, ...(result.result?.warnings ?? [])],
 									timestamp: Date.now(),
 								},
 							),
