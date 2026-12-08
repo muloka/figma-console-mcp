@@ -87,8 +87,6 @@ export interface IFigmaConnector {
   // Node manipulation
   resizeNode(nodeId: string, width: number, height: number, withConstraints?: boolean): Promise<any>;
   moveNode(nodeId: string, x: number, y: number): Promise<any>;
-  setNodeFills(nodeId: string, fills: any[]): Promise<any>;
-  setNodeStrokes(nodeId: string, strokes: any[], strokeWeight?: number): Promise<any>;
   setNodeOpacity(nodeId: string, opacity: number): Promise<any>;
   setNodeCornerRadius(nodeId: string, radius: number): Promise<any>;
   cloneNode(nodeId: string): Promise<any>;

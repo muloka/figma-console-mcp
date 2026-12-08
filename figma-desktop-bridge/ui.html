@@ -919,20 +919,6 @@
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
 
-    // Set node fills (colors)
-    window.setNodeFills = (nodeId, fills) => {
-      return window.sendPluginCommand('SET_NODE_FILLS', { nodeId: nodeId, fills: fills })
-        .catch(function(err) { return { success: false, error: err.message || String(err) }; });
-    };
-
-    // Set node strokes
-    window.setNodeStrokes = (nodeId, strokes, strokeWeight) => {
-      var params = { nodeId: nodeId, strokes: strokes };
-      if (strokeWeight !== undefined) params.strokeWeight = strokeWeight;
-      return window.sendPluginCommand('SET_NODE_STROKES', params)
-        .catch(function(err) { return { success: false, error: err.message || String(err) }; });
-    };
-
     // Set node opacity
     window.setNodeOpacity = (nodeId, opacity) => {
       return window.sendPluginCommand('SET_NODE_OPACITY', { nodeId: nodeId, opacity: opacity })
@@ -1065,32 +1051,6 @@
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
 
-    // Get annotations from a node (and optionally its children)
-    window.getAnnotations = (nodeId, includeChildren, depth) => {
-      return window.sendPluginCommand('GET_ANNOTATIONS', {
-        nodeId: nodeId,
-        includeChildren: includeChildren,
-        depth: depth
-      }, 10000)
-        .catch(function(err) { return { success: false, error: err.message || String(err) }; });
-    };
-
-    // Set annotations on a node
-    window.setAnnotations = (nodeId, annotations, mode) => {
-      return window.sendPluginCommand('SET_ANNOTATIONS', {
-        nodeId: nodeId,
-        annotations: annotations,
-        mode: mode || 'replace'
-      }, 10000)
-        .catch(function(err) { return { success: false, error: err.message || String(err) }; });
-    };
-
-    // Get available annotation categories
-    window.getAnnotationCategories = () => {
-      return window.sendPluginCommand('GET_ANNOTATION_CATEGORIES', {}, 5000)
-        .catch(function(err) { return { success: false, error: err.message || String(err) }; });
-    };
-
     // ============================================================================
     // WEBSOCKET BRIDGE CLIENT — primary transport from the plugin sandbox to
     // the MCP server. Scans port range 9223–9232 for multiple instances.
@@ -1160,8 +1120,6 @@
         'RESET_SLOT': function(params) { return window.resetSlot(params); },
         'RESIZE_NODE': function(params) { return window.resizeNode(params.nodeId, params.width, params.height, params.withConstraints); },
         'MOVE_NODE': function(params) { return window.moveNode(params.nodeId, params.x, params.y); },
-        'SET_NODE_FILLS': function(params) { return window.setNodeFills(params.nodeId, params.fills); },
-        'SET_NODE_STROKES': function(params) { return window.setNodeStrokes(params.nodeId, params.strokes, params.strokeWeight); },
         'SET_NODE_OPACITY': function(params) { return window.setNodeOpacity(params.nodeId, params.opacity); },
         'SET_NODE_CORNER_RADIUS': function(params) { return window.setNodeCornerRadius(params.nodeId, params.radius); },
         'CLONE_NODE': function(params) { return window.cloneNode(params.nodeId); },
@@ -2596,12 +2554,6 @@
           break;
         case 'MOVE_NODE_RESULT':
           handleResult('MOVE_NODE', 'node');
-          break;
-        case 'SET_NODE_FILLS_RESULT':
-          handleResult('SET_NODE_FILLS', 'node');
-          break;
-        case 'SET_NODE_STROKES_RESULT':
-          handleResult('SET_NODE_STROKES', 'node');
           break;
         case 'SET_NODE_OPACITY_RESULT':
           handleResult('SET_NODE_OPACITY', 'node');

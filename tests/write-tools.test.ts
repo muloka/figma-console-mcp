@@ -68,9 +68,7 @@ function createMockConnector(overrides: Record<string, jest.Mock> = {}) {
 		deleteComponentProperty: jest.fn().mockResolvedValue({ success: true, deleted: true }),
 		resizeNode: jest.fn().mockResolvedValue({ success: true, node: { id: "n1", width: 200, height: 100 } }),
 		moveNode: jest.fn().mockResolvedValue({ success: true, node: { id: "n1", x: 10, y: 20 } }),
-		setNodeFills: jest.fn().mockResolvedValue({ success: true, node: { id: "n1" } }),
 		setImageFill: jest.fn().mockResolvedValue({ success: true, imageHash: "hash123" }),
-		setNodeStrokes: jest.fn().mockResolvedValue({ success: true, node: { id: "n1" } }),
 		cloneNode: jest.fn().mockResolvedValue({ success: true, node: { id: "n2" } }),
 		deleteNode: jest.fn().mockResolvedValue({ success: true, deleted: { id: "n1" } }),
 		renameNode: jest.fn().mockResolvedValue({ success: true, node: { id: "n1", name: "new" } }),
@@ -944,7 +942,6 @@ describe("Write Tools", () => {
 			const [script, timeout] = mockConnector.executeCodeViaUI.mock.calls[0];
 			expect(script).toContain("node.fills = [];");
 			expect(timeout).toBe(15000);
-			expect(mockConnector.setNodeFills).not.toHaveBeenCalled();
 			expect(parseResult(result)).toEqual({
 				success: true,
 				message: "Fills updated",
@@ -969,7 +966,6 @@ describe("Write Tools", () => {
 			expect(script).toContain("node.strokes = [];");
 			expect(script).toContain("const strokeWeight = 2;");
 			expect(timeout).toBe(15000);
-			expect(mockConnector.setNodeStrokes).not.toHaveBeenCalled();
 			expect(parseResult(result)).toEqual({
 				success: true,
 				message: "Strokes updated",

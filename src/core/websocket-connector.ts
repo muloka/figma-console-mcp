@@ -378,16 +378,6 @@ export class WebSocketConnector implements IFigmaConnector {
     return this.wsServer.sendCommand('MOVE_NODE', { nodeId, x, y });
   }
 
-  async setNodeFills(nodeId: string, fills: any[]): Promise<any> {
-    return this.wsServer.sendCommand('SET_NODE_FILLS', { nodeId, fills });
-  }
-
-  async setNodeStrokes(nodeId: string, strokes: any[], strokeWeight?: number): Promise<any> {
-    const params: any = { nodeId, strokes };
-    if (strokeWeight !== undefined) params.strokeWeight = strokeWeight;
-    return this.wsServer.sendCommand('SET_NODE_STROKES', params);
-  }
-
   async setNodeOpacity(nodeId: string, opacity: number): Promise<any> {
     return this.wsServer.sendCommand('SET_NODE_OPACITY', { nodeId, opacity });
   }

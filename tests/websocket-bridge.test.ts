@@ -777,21 +777,6 @@ describe('WebSocketConnector', () => {
       expect(result.params.newName).toBe('New Name');
     });
 
-    test('setNodeFills sends correct command', async () => {
-      const fills = [{ type: 'SOLID', color: { r: 1, g: 0, b: 0 } }];
-      const result = await connector.setNodeFills('node1', fills);
-      expect(result.method).toBe('SET_NODE_FILLS');
-      expect(result.params.fills).toEqual(fills);
-    });
-
-    test('setNodeStrokes sends correct command', async () => {
-      const strokes = [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }];
-      const result = await connector.setNodeStrokes('node1', strokes, 2);
-      expect(result.method).toBe('SET_NODE_STROKES');
-      expect(result.params.strokes).toEqual(strokes);
-      expect(result.params.strokeWeight).toBe(2);
-    });
-
     test('setTextContent sends correct command', async () => {
       const result = await connector.setTextContent('node1', 'Hello World');
       expect(result.method).toBe('SET_TEXT_CONTENT');
@@ -1467,7 +1452,7 @@ describe('IFigmaConnector interface compliance', () => {
       'editComponentProperty', 'deleteComponentProperty',
       'createSlot', 'getSlots', 'appendToSlot', 'resetSlot',
       'instantiateComponent', 'resizeNode', 'moveNode',
-      'setNodeFills', 'setNodeStrokes', 'setNodeOpacity',
+      'setNodeOpacity',
       'setNodeCornerRadius', 'cloneNode', 'deleteNode',
       'renameNode', 'setTextContent', 'createChildNode',
       'captureScreenshot', 'setInstanceProperties', 'clearFrameCache',
