@@ -617,7 +617,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_take_screenshot",
 			{
-				description: `Export an image of the current Figma page or specific node. Uses the ${PLUGIN_NAME} plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Captures from the active file (figma_list_open_files shows which); pass fileKey to capture from another connected file. Falls back to the Figma REST API when the bridge is unavailable or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
+				description: `Export an image of the current Figma page or specific node. Uses the ${PLUGIN_NAME} plugin (exportAsync) when connected — works on any plan, no REST token needed, reflects current runtime state. Captures from the active file (figma_list_open_files shows which); pass fileKey to capture from another connected file. Falls back to the Figma REST API when the ${PLUGIN_NAME} plugin isn't connected or for PDF format. Use for visual validation after design changes — check alignment, spacing, proportions. Pass nodeId to target specific elements. For components, prefer figma_get_component_image.`,
 				inputSchema: z.object({
 					nodeId: z
 						.string()
@@ -896,7 +896,7 @@ class LocalFigmaConsoleMCP {
 										error: errorMessage,
 										message: "Failed to capture screenshot via Figma API",
 										hint: isAuthError
-											? "Your FIGMA_ACCESS_TOKEN is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. Alternatively, open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop — screenshots work through the bridge without any REST token."
+											? "Your FIGMA_ACCESS_TOKEN is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. Alternatively, open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop — screenshots work through the plugin without any REST token."
 											: fileKeyArgValue
 												? "Check the fileKey with figma_list_open_files, or open the " + PLUGIN_NAME_WITH_OLD + " plugin in that file. Screenshots through the plugin don't need a REST token."
 												: "Make sure you've called figma_navigate to open a file, or provide a valid nodeId parameter. Tip: with the " + PLUGIN_NAME_WITH_OLD + " plugin open, screenshots don't need a REST token at all.",
@@ -2989,6 +2989,8 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			getBundledPluginVersion,
 			getBundledForkPluginRevision,
 			getPluginPath: () => this.getPluginPath(),
+			getLastPluginClose: () => this.wsServer?.getLastClose() ?? null,
+			getTransports: () => ({ httpPort: this.mcpHttpPort }),
 			getPluginState: () => {
 				if (!this.wsServer) return null;
 				const fileInfo = this.wsServer.getConnectedFileInfo();

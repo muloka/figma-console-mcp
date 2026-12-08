@@ -569,7 +569,7 @@ export function registerDesignSystemTools(
 			"Ideal for AI code generation — use visualSpec for pixel-accurate reproduction. " +
 			"Variant specs are delta-encoded: the base variant carries the full visualSpec, siblings carry visualSpecDelta with only the properties that differ. " +
 			"Tokens/variables are read through the connected " + PLUGIN_NAME + " plugin and work on ANY Figma plan — no Enterprise required. " +
-			"If a tokens fetch ever reports the Variables REST API is plan-limited (403), the bridge is the plan-independent path: ensure it's connected and retry rather than abandoning variables.",
+			"If a tokens fetch ever reports the Variables REST API is plan-limited (403), the " + PLUGIN_NAME + " plugin is the plan-independent path: ensure it's connected and retry rather than abandoning variables.",
 			inputSchema: z.object({
 				fileKey: z
 					.string()

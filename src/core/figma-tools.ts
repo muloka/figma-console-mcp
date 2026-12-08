@@ -2490,7 +2490,7 @@ export function registerFigmaAPITools(
 									error: errorMessage,
 									message: "Failed to retrieve Figma variables",
 									hint: errorMessage.includes("403")
-										? "The Variables REST API requires an Enterprise plan. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop instead — variables work on any plan through the bridge."
+										? "The Variables REST API requires an Enterprise plan. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop instead — variables work on any plan through the plugin."
 										: "Make sure FIGMA_ACCESS_TOKEN is configured and has appropriate permissions, or open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop",
 								}
 							),

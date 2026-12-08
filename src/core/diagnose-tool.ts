@@ -42,6 +42,13 @@ export interface DiagnoseToolOptions {
 		forkPluginRevision?: number | null;
 		pluginUpdateAvailable?: boolean;
 	} | null;
+	/**
+	 * The plugin's most recent close, or null when none has closed. Its Pause
+	 * button closes the socket with code 1000 and reason "Manual disconnect".
+	 */
+	getLastPluginClose?: () => { code: number; reason: string } | null;
+	/** The transports this server is serving: stdio always, HTTP when `httpPort` is set. */
+	getTransports?: () => { httpPort: number | null };
 	/** Snapshot of REST API auth state (best-effort) */
 	getTokenState?: () => {
 		hasToken: boolean;
@@ -54,7 +61,8 @@ function buildReport(opts: DiagnoseToolOptions): string {
 	lines.push(`# ${MCP_NAME} diagnostic`);
 	lines.push("");
 	lines.push(`Server version: ${opts.getServerVersion()}`);
-	lines.push("Mode: Local (stdio + WebSocket plugin bridge)");
+	const httpPort = opts.getTransports?.().httpPort ?? null;
+	lines.push(`Mode: Local (stdio${httpPort != null ? ` + HTTP on port ${httpPort}` : ""})`);
 	lines.push("");
 
 	const plugin = opts.getPluginState?.();
@@ -87,7 +95,12 @@ function buildReport(opts: DiagnoseToolOptions): string {
 		}
 	} else {
 		lines.push(`- ⚠️ The ${PLUGIN_NAME_WITH_OLD} plugin is not connected${plugin.port ? ` (server is listening on port ${plugin.port})` : ""}.`);
-		lines.push("- To fix: open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop. If it was already running, close and reopen it once.");
+		const close = opts.getLastPluginClose?.();
+		if (close && close.code === 1000 && close.reason === "Manual disconnect") {
+			lines.push("- The " + PLUGIN_NAME + " plugin is paused: press Resume in its window.");
+		} else {
+			lines.push("- To fix: open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop. If it was already running, close and reopen it once.");
+		}
 	}
 	lines.push("");
 

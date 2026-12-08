@@ -2304,7 +2304,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		"figma_set_image_fill",
 		{
 			description: "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded " +
-			"image string (JPEG/PNG). The image is decoded in the browser bridge and passed " +
+			"image string (JPEG/PNG). The image is decoded in the " + PLUGIN_NAME + " plugin's window and passed " +
 			"as raw bytes to the Figma plugin. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeIds: z.array(z.string()).describe("Array of node IDs to apply the image fill to"),

@@ -25,6 +25,7 @@ import {
 } from "../src/core/plugin-name";
 import { pluginImportDir, setupStablePluginDir } from "../src/core/plugin-import-dir";
 import { registerDiagnoseTool } from "../src/core/diagnose-tool";
+import { FigmaWebSocketServer } from "../src/core/websocket-server";
 import { childEnv, testRunMarker } from "./helpers/raw-stdio";
 
 const REPO_ROOT = join(__dirname, "..");
@@ -183,5 +184,97 @@ describe("where the hint appears", () => {
 		expect(result.files.A).toContain("Then remove the old");
 		expect(result.files.B).toBeNull();
 		expect(result.connectedFile).toBeNull();
+	});
+});
+
+describe("figma_diagnose: Pause, and the transports", () => {
+	async function report(opts: Record<string, unknown>): Promise<string> {
+		let handler: ((args: { verbose: boolean }) => Promise<any>) | undefined;
+		const capture = (...args: any[]) => {
+			handler = args[args.length - 1];
+		};
+		registerDiagnoseTool({ tool: capture, registerTool: capture } as any, {
+			mode: "local",
+			getServerVersion: () => "0.0.0-test",
+			...opts,
+		} as any);
+		const result = await handler!({ verbose: false });
+		return JSON.parse(result.content[0].text).report;
+	}
+
+	const notConnected = () => ({ connected: false, port: 9223 });
+
+	it("after a Pause it says to press Resume, not to reopen the plugin", async () => {
+		const text = await report({
+			getPluginState: notConnected,
+			getLastPluginClose: () => ({ code: 1000, reason: "Manual disconnect" }),
+		});
+		expect(text).toContain(`The ${PLUGIN_NAME} plugin is paused: press Resume in its window.`);
+		expect(text).not.toContain("close and reopen");
+	});
+
+	it.each([
+		["no recorded close", undefined],
+		["a dropped connection", () => ({ code: 1006, reason: "" })],
+		["code 1000 with another reason", () => ({ code: 1000, reason: "Going away" })],
+		["no close at all", () => null],
+	])("with %s it still says to close and reopen the plugin once", async (_label, getLastPluginClose) => {
+		const text = await report({ getPluginState: notConnected, getLastPluginClose });
+		expect(text).toContain("close and reopen it once");
+		expect(text).not.toContain("press Resume");
+	});
+
+	it("names HTTP's port in the Mode line when HTTP is serving", async () => {
+		const text = await report({ getTransports: () => ({ httpPort: 3333 }) });
+		expect(text).toContain("Mode: Local (stdio + HTTP on port 3333)");
+		expect(text).not.toContain("bridge");
+	});
+
+	it("names only stdio when HTTP is not serving", async () => {
+		const text = await report({ getTransports: () => ({ httpPort: null }) });
+		expect(text).toContain("Mode: Local (stdio)\n");
+		expect(text).not.toContain("bridge");
+	});
+
+	it("is stdio when no transports are given", async () => {
+		const text = await report({});
+		expect(text).toContain("Mode: Local (stdio)\n");
+	});
+
+	it("never repeats the old import sentence", async () => {
+		for (const opts of [
+			{},
+			{ getPluginState: () => null },
+			{ getPluginState: notConnected },
+			{ getPluginState: () => ({ connected: true, pluginUpdateAvailable: true, forkPluginRevision: 1, pluginVersion: "1.0.0" }) },
+		]) {
+			expect(await report(opts)).not.toContain("Import plugin from manifest → select manifest.json");
+		}
+	});
+});
+
+describe("FigmaWebSocketServer.getLastClose", () => {
+	it("is null before any client closes", () => {
+		expect(new FigmaWebSocketServer({} as any).getLastClose()).toBeNull();
+	});
+
+	it("records the code and reason of a close, and the file's key", () => {
+		const server = new FigmaWebSocketServer({} as any);
+		const ws = { readyState: 1, send: jest.fn() };
+		const client = { ws, fileInfo: { fileName: "Deck" }, lastActivity: 0, gracePeriodTimer: null as any };
+		(server as any).clients = new Map([["K", client]]);
+		const before = Date.now();
+		try {
+			(server as any).handleClientDisconnect(ws, 1000, "Manual disconnect");
+			expect(server.getLastClose()).toEqual({
+				code: 1000,
+				reason: "Manual disconnect",
+				fileKey: "K",
+				at: expect.any(Number),
+			});
+			expect(server.getLastClose()!.at).toBeGreaterThanOrEqual(before);
+		} finally {
+			clearTimeout(client.gracePeriodTimer);
+		}
 	});
 });

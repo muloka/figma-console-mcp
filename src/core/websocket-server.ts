@@ -271,6 +271,8 @@ export class FigmaWebSocketServer extends EventEmitter {
   private httpServer: HttpServer | null = null;
   /** Named clients indexed by fileKey — each represents a connected Figma file */
   private clients: Map<string, ClientConnection> = new Map();
+  /** The most recent client close, kept so figma_diagnose can tell a Pause from a drop. */
+  private _lastClose: { code: number; reason: string; fileKey: string | null; at: number } | null = null;
   /** Clients awaiting FILE_INFO identification, mapped to their pending timeout */
   private _pendingClients: Map<WebSocket, ReturnType<typeof setTimeout>> = new Map();
   /** The fileKey of the currently active (targeted) file */
@@ -868,6 +870,11 @@ export class FigmaWebSocketServer extends EventEmitter {
     this.emit('fileConnected', { fileKey, fileName: data.fileName, pluginVersion, forkPluginRevision, pluginUpdateAvailable });
   }
 
+  /** The most recent close of a named client's socket, or null when none has closed. */
+  getLastClose(): { code: number; reason: string; fileKey: string | null; at: number } | null {
+    return this._lastClose;
+  }
+
   /**
    * Handle a client WebSocket disconnecting.
    * Starts a grace period before removing the client to allow reconnection.
@@ -896,6 +903,7 @@ export class FigmaWebSocketServer extends EventEmitter {
       { fileKey, fileName: client.fileInfo.fileName, code, reason },
       'File disconnected from WebSocket'
     );
+    this._lastClose = { code, reason, fileKey, at: Date.now() };
 
     // Start grace period — keep state but clean up if not reconnected
     client.gracePeriodTimer = setTimeout(() => {
