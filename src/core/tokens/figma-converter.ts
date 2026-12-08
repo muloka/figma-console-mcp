@@ -468,10 +468,13 @@ function convertValue(
         typeof resolved.value === "string" && resolved.rgba
           ? { literal: resolved.value, rawColor: resolved.rgba }
           : null;
+      const where = `Composed colour "${variable.name}" (mode "${modeName}")`;
+      const composition = `The composition is in $extensions["figma-console-mcp"].composed.`;
       warnings.push(
-        `Composed colour "${variable.name}" (mode "${modeName}") exported as a flat colour; DTCG can't reference a colour at an opacity. The composition is in $extensions["figma-console-mcp"].composed.` +
-          (resolved.defaulted ? " A part was read in another collection's default mode." : "") +
-          (flat ? "" : " The opacity isn't part of $value."),
+        flat
+          ? `${where} exported as a flat colour; DTCG can't reference a colour at an opacity. ${composition}` +
+              (resolved.defaulted ? " A part was read in another collection's default mode." : "")
+          : `${where} couldn't be resolved to a flat colour${resolved.reason ? ` (${resolved.reason})` : ""}, so $value is its colour part. ${composition} The opacity isn't part of $value.`,
       );
       // With no flat colour (a part that isn't in the file), $value is the
       // colour part as formatted above.

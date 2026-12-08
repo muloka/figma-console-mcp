@@ -905,6 +905,7 @@ describe("composed colours on import", () => {
         `Skipped Theme::color.overlay (mode "Default") — it's a composed colour (a colour at an opacity) in Figma, which a token file can't express. Change it in Figma or with figma_update_variable.`,
       ]);
       expect(connector.calls.filter((c) => c.type === "update")).toHaveLength(0);
+      if (!dryRun) expect(res.applyNote).toMatch(/composed colours/); // the note names why nothing was written
     }
   });
 

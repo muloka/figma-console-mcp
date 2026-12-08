@@ -1025,7 +1025,9 @@ describe("token sync engine", () => {
         expect(tok.extensions["figma-console-mcp"].composed.Default).toEqual({ color: "{__library:V:lib}", opacity: 50 });
         // The part's reference is built once, so its library warning appears once.
         expect(warnings.filter((w) => w.includes("Alias to unknown variable ID V:lib"))).toHaveLength(1);
-        expect(warningFor(warnings, "color/overlay", "Default")).toMatch(/flat colour.* The opacity isn't part of \$value\.$/);
+        const w = warningFor(warnings, "color/overlay", "Default");
+        expect(w).toMatch(/couldn't be resolved to a flat colour \(.*V:lib.*\), so \$value is its colour part\..* The opacity isn't part of \$value\.$/);
+        expect(w).not.toMatch(/exported as a flat colour/); // $value is a reference here, not a flat colour
       });
 
       it("a literal colour whose opacity is a library variable exports the colour, with the opacity's reference in the extension", () => {

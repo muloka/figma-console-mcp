@@ -655,7 +655,7 @@ async function handleImport(
                     diff.toCreate.length === 0 &&
                     diff.toRename.length === 0
                   ? "Nothing to apply — all tokens already in sync."
-                  : "Changes were detected but skipped (likely all unresolvable aliases or non-writable TIMING/EASING types — see warnings).",
+                  : "Changes were detected but skipped (likely all unresolvable aliases, composed colours, or non-writable TIMING/EASING types — see warnings).",
             deleteNote: deleteWarning
               ? deleteWarning
               : diff.toDelete.length > 0
