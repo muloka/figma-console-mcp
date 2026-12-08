@@ -4,6 +4,10 @@ import { z } from "zod";
 import { createChildLogger } from "./logger.js";
 import { reviewExecuteReply } from "./execute-reply.js";
 import { isComposedColor } from "./variable-resolution.js";
+import { HEX_TO_RGBA_HELPER, sandboxSafeJson } from "./plugin-script-helpers.js";
+import { buildSetPaintsScript } from "./paint-scripts.js";
+
+export { sandboxSafeJson };
 
 const logger = createChildLogger({ component: "write-tools" });
 
@@ -39,25 +43,6 @@ const ALIAS_NOTE =
 // never aliases there; ALIAS_NOTE would be false for it.
 const CREATE_VARIABLE_ALIAS_NOTE =
 	" To alias another variable, pass { type: 'VARIABLE_ALIAS', id: 'VariableID:…' }. This tool never treats a 'VariableID:' string as an alias (a COLOR value must be hex; a STRING value is stored as written).";
-
-/**
- * Shared inline JS helper embedded in batch variable scripts.
- * Validates 3/4/6/8-digit hex strings instead of silently producing NaN channels.
- */
-const HEX_TO_RGBA_HELPER = `function hexToRgba(hex) {
-  if (typeof hex !== 'string') throw new Error('Invalid color value: expected hex string, got ' + typeof hex);
-  let h = hex.trim().replace(/^#/, '');
-  if (h.length === 3 || h.length === 4) h = h.split('').map(c => c + c).join('');
-  if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(h)) {
-    throw new Error('Invalid hex color: "' + hex + '" (expected #RGB, #RGBA, #RRGGBB, or #RRGGBBAA)');
-  }
-  return {
-    r: parseInt(h.substring(0, 2), 16) / 255,
-    g: parseInt(h.substring(2, 4), 16) / 255,
-    b: parseInt(h.substring(4, 6), 16) / 255,
-    a: h.length === 8 ? parseInt(h.substring(6, 8), 16) / 255 : 1
-  };
-}`;
 
 /**
  * A composed colour (Figma's `VariableComposedColor`): a colour at an opacity
@@ -200,25 +185,13 @@ function composedForFigma(value, resolvedType) {
   };
 }`;
 
-/**
- * Rewrite serialized JSON before interpolating it into a Figma plugin script.
- *
- * Figma's plugin sandbox refuses a whole script whose source text matches its
- * import-expression scanner (`/^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/m`),
- * even inside string literals, and older JS parsers reject raw U+2028/U+2029
- * inside string literals. In JSON, `(` and `import` only ever appear inside
- * string literals and neither is part of an escape sequence, so replacing
- * them with unicode escapes is lossless on parse.
- *
- * Adapted from upstream `sandboxSafeJson` (`src/core/assets/plugin-scripts.ts`).
- */
-export function sandboxSafeJson(json: string): string {
-	return json
-		.replace(/\u2028/g, "\\u2028")
-		.replace(/\u2029/g, "\\u2029")
-		.replace(/\(/g, "\\u0028")
-		.replace(/import/gi, (m) => (m[0] === "i" ? "\\u0069" : "\\u0049") + m.slice(1));
-}
+/** figma_set_fills / figma_set_strokes: #35's minimum for a command that looks up a node. */
+const PAINT_SCRIPT_TIMEOUT_MS = 15000;
+
+const REBIND_NOTE = "Binding again to the variable a paint already uses keeps the variable's colour.";
+
+const COMPOSED_OPACITY_NOTE =
+	"For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.";
 
 export interface WriteToolsOptions {
 	/** Called after a variable, collection, or mode write succeeds, and after every figma_execute run, so caches can invalidate immediately. */
@@ -2249,7 +2222,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_set_fills",
 		{
-			description: "Set the fill colors on a node. Accepts hex color strings (e.g., '#FF0000'). To bind a fill to a design token / color variable, pass that fill's variableId — the variable drives the color and this works on any Figma plan via the bridge (no raw figma_execute needed).",
+			description: "Set the fill colors on a node. Accepts hex color strings (e.g., '#FF0000'). To bind a fill to a design token / color variable, pass that fill's variableId — the variable drives the color and this works on any Figma plan via the " + PLUGIN_NAME + " plugin (no raw figma_execute needed). " + REBIND_NOTE,
 			inputSchema: z.object({
 				nodeId: z.string().describe("The node ID to modify"),
 				fills: z
@@ -2262,12 +2235,12 @@ After instantiating components, use figma_take_screenshot to verify the result l
 								.string()
 								.optional()
 								.describe(
-									"Hex color string (e.g., '#FF0000', '#FF000080' for transparency). Optional when variableId is provided.",
+									"Hex color string (e.g., '#FF0000', '#FF000080' for transparency). Optional when variableId is provided. Ignored when variableId is set.",
 								),
 							opacity: z
 								.number()
 								.optional()
-								.describe("Opacity 0-1 (default: 1)"),
+								.describe("Opacity 0-1 (default: 1). " + COMPOSED_OPACITY_NOTE),
 							variableId: z
 								.string()
 								.optional()
@@ -2283,10 +2256,13 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		async ({ nodeId, fills, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector(fileKey);
-				const result = await connector.setNodeFills(nodeId, fills);
+				const result = await connector.executeCodeViaUI(
+					buildSetPaintsScript({ nodeId, target: "fills", paints: fills }),
+					PAINT_SCRIPT_TIMEOUT_MS,
+				);
 
-				if (!result.success) {
-					throw new Error(result.error || "Failed to set fills");
+				if (!result?.success) {
+					throw new Error(result?.error || "Failed to set fills");
 				}
 
 				return {
@@ -2297,7 +2273,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 								{
 									success: true,
 									message: "Fills updated",
-									node: result.node,
+									node: result.result?.node,
 								},
 							),
 						},
@@ -2380,7 +2356,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_set_strokes",
 		{
-			description: "Set the stroke (border) on a node. Accepts hex color strings and optional stroke weight. To bind a stroke to a design token / color variable, pass that stroke's variableId — works on any Figma plan via the bridge.",
+			description: "Set the stroke (border) on a node. Accepts hex color strings and optional stroke weight. To bind a stroke to a design token / color variable, pass that stroke's variableId — works on any Figma plan via the " + PLUGIN_NAME + " plugin. " + REBIND_NOTE,
 			inputSchema: z.object({
 				nodeId: z.string().describe("The node ID to modify"),
 				strokes: z
@@ -2390,8 +2366,8 @@ After instantiating components, use figma_take_screenshot to verify the result l
 							color: z
 								.string()
 								.optional()
-								.describe("Hex color string. Optional when variableId is provided."),
-							opacity: z.number().optional().describe("Opacity 0-1"),
+								.describe("Hex color string. Optional when variableId is provided. Ignored when variableId is set."),
+							opacity: z.number().optional().describe("Opacity 0-1. " + COMPOSED_OPACITY_NOTE),
 							variableId: z
 								.string()
 								.optional()
@@ -2411,14 +2387,13 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		async ({ nodeId, strokes, strokeWeight, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector(fileKey);
-				const result = await connector.setNodeStrokes(
-					nodeId,
-					strokes,
-					strokeWeight,
+				const result = await connector.executeCodeViaUI(
+					buildSetPaintsScript({ nodeId, target: "strokes", paints: strokes, strokeWeight }),
+					PAINT_SCRIPT_TIMEOUT_MS,
 				);
 
-				if (!result.success) {
-					throw new Error(result.error || "Failed to set strokes");
+				if (!result?.success) {
+					throw new Error(result?.error || "Failed to set strokes");
 				}
 
 				return {
@@ -2429,7 +2404,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 								{
 									success: true,
 									message: "Strokes updated",
-									node: result.node,
+									node: result.result?.node,
 								},
 							),
 						},

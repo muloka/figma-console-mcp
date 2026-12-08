@@ -1767,7 +1767,7 @@
   },
   {
     "name": "figma_set_fills",
-    "description": "Set the fill colors on a node. Accepts hex color strings (e.g., '#FF0000'). To bind a fill to a design token / color variable, pass that fill's variableId — the variable drives the color and this works on any Figma plan via the bridge (no raw figma_execute needed).",
+    "description": "Set the fill colors on a node. Accepts hex color strings (e.g., '#FF0000'). To bind a fill to a design token / color variable, pass that fill's variableId — the variable drives the color and this works on any Figma plan via the Toko Relay plugin (no raw figma_execute needed). Binding again to the variable a paint already uses keeps the variable's colour.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1787,11 +1787,11 @@
                 "description": "Fill type (currently only SOLID supported)"
               },
               "color": {
-                "description": "Hex color string (e.g., '#FF0000', '#FF000080' for transparency). Optional when variableId is provided.",
+                "description": "Hex color string (e.g., '#FF0000', '#FF000080' for transparency). Optional when variableId is provided. Ignored when variableId is set.",
                 "type": "string"
               },
               "opacity": {
-                "description": "Opacity 0-1 (default: 1)",
+                "description": "Opacity 0-1 (default: 1). For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.",
                 "type": "number"
               },
               "variableId": {
@@ -1869,7 +1869,7 @@
   },
   {
     "name": "figma_set_strokes",
-    "description": "Set the stroke (border) on a node. Accepts hex color strings and optional stroke weight. To bind a stroke to a design token / color variable, pass that stroke's variableId — works on any Figma plan via the bridge.",
+    "description": "Set the stroke (border) on a node. Accepts hex color strings and optional stroke weight. To bind a stroke to a design token / color variable, pass that stroke's variableId — works on any Figma plan via the Toko Relay plugin. Binding again to the variable a paint already uses keeps the variable's colour.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1889,11 +1889,11 @@
                 "description": "Stroke type"
               },
               "color": {
-                "description": "Hex color string. Optional when variableId is provided.",
+                "description": "Hex color string. Optional when variableId is provided. Ignored when variableId is set.",
                 "type": "string"
               },
               "opacity": {
-                "description": "Opacity 0-1",
+                "description": "Opacity 0-1. For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.",
                 "type": "number"
               },
               "variableId": {

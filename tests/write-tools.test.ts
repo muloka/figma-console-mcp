@@ -841,29 +841,81 @@ describe("Write Tools", () => {
 			expect(mockConnector.resizeNode).toHaveBeenCalledWith("1:1", 100, 50, true);
 		});
 
-		it("figma_set_fills passes fill array to connector", async () => {
+		it("figma_set_fills sends one script that clears the fills first, with a 15 s limit (#43)", async () => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+				success: true,
+				result: { success: true, node: { id: "1:1", name: "Rect" } },
+			});
 			const fills = [
 				{ type: "SOLID", color: "#FF0000" },
 				{ type: "SOLID", color: "#00FF00", opacity: 0.5 },
 			];
 			const tool = server._getTool("figma_set_fills");
-			await tool.handler({ nodeId: "1:1", fills });
+			const result = await tool.handler({ nodeId: "1:1", fills });
 
-			expect(mockConnector.setNodeFills).toHaveBeenCalledWith("1:1", fills);
+			expect(mockConnector.executeCodeViaUI).toHaveBeenCalledTimes(1);
+			const [script, timeout] = mockConnector.executeCodeViaUI.mock.calls[0];
+			expect(script).toContain("node.fills = [];");
+			expect(timeout).toBe(15000);
+			expect(mockConnector.setNodeFills).not.toHaveBeenCalled();
+			expect(parseResult(result)).toEqual({
+				success: true,
+				message: "Fills updated",
+				node: { id: "1:1", name: "Rect" },
+			});
 		});
 
-		it("figma_set_strokes passes strokeWeight when provided", async () => {
+		it("figma_set_strokes sends one script that clears the strokes first and carries strokeWeight (#43)", async () => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+				success: true,
+				result: { success: true, node: { id: "1:1", name: "Rect" } },
+			});
 			const tool = server._getTool("figma_set_strokes");
-			await tool.handler({
+			const result = await tool.handler({
 				nodeId: "1:1",
 				strokes: [{ type: "SOLID", color: "#000" }],
 				strokeWeight: 2,
 			});
 
-			expect(mockConnector.setNodeStrokes).toHaveBeenCalledWith(
-				"1:1",
-				[{ type: "SOLID", color: "#000" }],
-				2
+			expect(mockConnector.executeCodeViaUI).toHaveBeenCalledTimes(1);
+			const [script, timeout] = mockConnector.executeCodeViaUI.mock.calls[0];
+			expect(script).toContain("node.strokes = [];");
+			expect(script).toContain("const strokeWeight = 2;");
+			expect(timeout).toBe(15000);
+			expect(mockConnector.setNodeStrokes).not.toHaveBeenCalled();
+			expect(parseResult(result)).toEqual({
+				success: true,
+				message: "Strokes updated",
+				node: { id: "1:1", name: "Rect" },
+			});
+		});
+
+		it.each([
+			["figma_set_fills", { nodeId: "1:1", fills: [{ type: "SOLID", color: "#FF0000" }] }],
+			["figma_set_strokes", { nodeId: "1:1", strokes: [{ type: "SOLID", color: "#FF0000" }] }],
+		])("%s returns the script's error", async (name, args) => {
+			mockConnector.executeCodeViaUI.mockResolvedValueOnce({
+				success: false,
+				error: 'Error: Fill variable not found: "VariableID:404".',
+			});
+			const result = await server._getTool(name).handler(args);
+
+			expect(result.isError).toBe(true);
+			expect(parseResult(result).error).toBe('Error: Fill variable not found: "VariableID:404".');
+		});
+
+		it.each([
+			["figma_set_fills", "Fill"],
+			["figma_set_strokes", "Stroke"],
+		])("%s says the plugin's name and what binding again does", (name) => {
+			const tool = server._getTool(name);
+			expect(tool.description).toContain(PLUGIN_NAME);
+			expect(tool.description).not.toMatch(/the bridge/);
+			expect(tool.description).toContain("Binding again to the variable a paint already uses keeps the variable's colour.");
+			const item = tool.schema[name === "figma_set_fills" ? "fills" : "strokes"].element.shape;
+			expect(item.color.description).toContain("Ignored when variableId is set.");
+			expect(item.opacity.description).toContain(
+				"For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.",
 			);
 		});
 
