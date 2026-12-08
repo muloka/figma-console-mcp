@@ -20,6 +20,7 @@ import {
 } from "../src/core/design-system-manifest";
 import type { DesignSystemManifest } from "../src/core/design-system-manifest";
 import { VariablesCache, setCacheIfCurrent, cacheGeneration } from "../src/core/variables-cache";
+import { fixtureVariables, fixtureCollections, extraVariables } from "./fixtures/variable-resolution-fixture";
 
 // ============================================================================
 // Helpers
@@ -649,5 +650,41 @@ describe("manifest variables (0.6.1)", () => {
 		expect(manifestCache.get("F1")).not.toBeNull();
 		expect(manifestCache.get("F2")).not.toBeNull();
 		expect(manifestCache.generation("F1")).toBe(m1);
+	});
+});
+
+// ============================================================================
+// 0.6.9: the manifest resolves with the shared resolver (#42, #44)
+// ============================================================================
+
+describe("manifest variables use the shared resolver (0.6.9)", () => {
+	it("composed colours and translucent colours get the colour Figma draws", () => {
+		const m = createEmptyManifest("F");
+		addVariablesToManifest(m, { variables: fixtureVariables, variableCollections: fixtureCollections });
+		expect(m.tokens.colors["t/composed-alias"].value).toBe("#0000FF80"); // 0.6.8: #000000
+		expect(m.tokens.colors["b/semi"].value).toBe("#00000080"); // 0.6.8: #000000
+		expect(m.tokens.colors["t/same"].value).toBe("#FFFFFF"); // default mode, unchanged
+		expect(m.tokens.colors["t/same"].aliasOf).toBe("t/base");
+		expect(m.tokens.spacing["p/pct"].value).toBe(40);
+	});
+
+	it("an alias to a variable outside the file stays null", () => {
+		const m = createEmptyManifest("F");
+		addVariablesToManifest(m, { variables: extraVariables(), variableCollections: fixtureCollections });
+		expect(m.tokens.colors["x/missing"].value).toBeNull();
+		expect(m.tokens.colors["x/missing"].aliasOf).toBe("V:nope");
+	});
+
+	it("a variable in a collection with no modes and no values reports null", () => {
+		const m = createEmptyManifest("F");
+		addVariablesToManifest(m, {
+			variableCollections: [{ id: "C:empty", name: "empty", modes: [] }],
+			variables: [
+				{ id: "V:c", name: "e/color", resolvedType: "COLOR", variableCollectionId: "C:empty", valuesByMode: {} },
+				{ id: "V:f", name: "e/float", resolvedType: "FLOAT", variableCollectionId: "C:empty", valuesByMode: {} },
+			],
+		});
+		expect(m.tokens.colors["e/color"].value).toBeNull();
+		expect(m.tokens.spacing["e/float"].value).toBeNull();
 	});
 });

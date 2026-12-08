@@ -5,6 +5,7 @@
  * high-fidelity AI-assisted design generation.
  */
 import { FileGenerations } from "./file-generations.js";
+import { buildResolveContext, defaultModeIdOf, resolveVariableValue } from "./variable-resolution.js";
 
 // ============================================================================
 // TOKEN TYPES
@@ -587,11 +588,12 @@ const isAlias = (value: any): value is { type: 'VARIABLE_ALIAS'; id: string } =>
 /**
  * Add a file's collections and its COLOR / FLOAT variables to the manifest.
  *
- * Each token takes its collection's default-mode value. An alias is followed
- * to its target, through chains, so a semantic token reports the primitive's
- * value instead of a fake `#000000` / `0`. An alias whose target isn't in the
- * file (a library variable) or that loops reports `value: null`; every alias
- * names its direct target in `aliasOf`.
+ * Each token takes its collection's default-mode value, resolved by the shared
+ * resolver (`variable-resolution.ts`). An alias is followed to its target,
+ * through chains, and a composed colour gets the colour Figma draws. A COLOR
+ * is `#RRGGBB`, or `#RRGGBBAA` when translucent. An alias whose target isn't
+ * in the file (a library variable) or that loops reports `value: null`; every
+ * alias names its direct target in `aliasOf`.
  */
 export function addVariablesToManifest(manifest: DesignSystemManifest, source: ManifestVariablesSource): void {
 	const collections = source.variableCollections || [];
@@ -607,39 +609,31 @@ export function addVariablesToManifest(manifest: DesignSystemManifest, source: M
 	}
 
 	const byId = new Map<string, any>(variables.map((v: any) => [v.id, v]));
-	const defaultModeOf = new Map<string, string>(collections.map((c: any) => [c.id, c.defaultModeId]));
-	const defaultValue = (variable: any) => variable.valuesByMode?.[defaultModeOf.get(variable.variableCollectionId) ?? ''];
-
-	/** Follow aliases to a concrete value; undefined when the chain leaves the file or loops. */
-	const resolve = (value: any, seen: Set<string>): any => {
-		while (isAlias(value)) {
-			if (seen.has(value.id)) return undefined;
-			seen.add(value.id);
-			const target = byId.get(value.id);
-			if (!target) return undefined;
-			value = defaultValue(target);
-		}
-		return value;
-	};
+	const collectionsById = new Map<string, any>(collections.map((c: any) => [c.id, c]));
+	const ctx = buildResolveContext(variables, collections);
 
 	for (const variable of variables) {
-		const raw = defaultValue(variable);
+		if (variable.resolvedType !== 'COLOR' && variable.resolvedType !== 'FLOAT') continue;
+
+		const modeId = defaultModeIdOf(collectionsById.get(variable.variableCollectionId), variable);
+		const raw = modeId === null ? undefined : variable.valuesByMode?.[modeId];
 		const aliasOf = isAlias(raw) ? (byId.get(raw.id)?.name ?? raw.id) : undefined;
-		const resolved = isAlias(raw) ? resolve(raw, new Set([variable.id])) : raw;
-		const unresolved = isAlias(raw) && resolved === undefined;
+		const resolved = modeId === null ? null : resolveVariableValue(variable, modeId, ctx);
 
 		if (variable.resolvedType === 'COLOR') {
 			manifest.tokens.colors[variable.name] = {
 				name: variable.name,
-				value: unresolved ? null : figmaColorToHex(resolved),
+				value: typeof resolved?.value === 'string' ? resolved.value : null,
 				...(aliasOf ? { aliasOf } : {}),
 				variableId: variable.id,
 				scopes: variable.scopes,
 			};
-		} else if (variable.resolvedType === 'FLOAT') {
+		} else {
+			// A number; 0 for a literal that isn't one; null when there is no mode or an alias doesn't resolve.
+			const unresolved = resolved === null || (isAlias(raw) && resolved.value === null);
 			manifest.tokens.spacing[variable.name] = {
 				name: variable.name,
-				value: unresolved ? null : typeof resolved === 'number' ? resolved : 0,
+				value: unresolved ? null : typeof resolved.value === 'number' ? resolved.value : 0,
 				...(aliasOf ? { aliasOf } : {}),
 				variableId: variable.id,
 			};
