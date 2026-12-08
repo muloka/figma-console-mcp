@@ -97,7 +97,7 @@ function buildReport(opts: DiagnoseToolOptions): string {
 		lines.push(`- ⚠️ The ${PLUGIN_NAME_WITH_OLD} plugin is not connected${plugin.port ? ` (server is listening on port ${plugin.port})` : ""}.`);
 		const close = opts.getLastPluginClose?.();
 		if (close && close.code === 1000 && close.reason === "Manual disconnect") {
-			lines.push("- The " + PLUGIN_NAME + " plugin is paused: press Resume in its window.");
+			lines.push("- The " + PLUGIN_NAME + " plugin is paused: press Resume in its window, or open the plugin again if you closed it.");
 		} else {
 			lines.push("- To fix: open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop. If it was already running, close and reopen it once.");
 		}

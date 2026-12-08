@@ -1791,7 +1791,7 @@
                 "type": "string"
               },
               "opacity": {
-                "description": "Opacity 0-1 (default: 1). Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
+                "description": "Opacity 0-1 (default: 1). Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a variable with an opaque colour draws fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
                 "type": "number"
               },
               "variableId": {
@@ -1893,7 +1893,7 @@
                 "type": "string"
               },
               "opacity": {
-                "description": "Opacity 0-1. Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
+                "description": "Opacity 0-1. Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a variable with an opaque colour draws fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
                 "type": "number"
               },
               "variableId": {
@@ -2757,7 +2757,7 @@
         },
         "resolveAliases": {
           "default": false,
-          "description": "Resolve variable aliases to final values (colors as hex, numbers, strings, booleans). When true, each variable gets a 'resolvedValuesByMode' field: one { value, aliasTo } entry per mode of its own collection. Each row resolves in its own mode, so an alias into the same collection reads that mode. An alias into another collection reads the mode resolveModes pins, or else that collection's default mode: the entry then has defaulted: true when the collection has more than one mode, and the response's 'aliasModes' (next to 'variables') names the mode each such collection was read in. Composed colours (a colour plus an opacity) resolve with Figma's rule: the opacity applies only when the colour is fully opaque. A null value comes with a 'reason'. Each entry's 'aliasChain' (every hop's variable, collection and mode) is included only with verbosity: 'full'. Default: false.",
+          "description": "Resolve variable aliases to final values (colors as hex, numbers, strings, booleans). When true, each variable gets a 'resolvedValuesByMode' field: one { value, aliasTo } entry per mode of its own collection. Each row resolves in its own mode, so an alias into the same collection reads that mode. An alias into another collection reads the mode resolveModes pins, or else that collection's default mode: the entry then has defaulted: true when the collection has more than one mode, and the response's 'aliasModes' (next to 'variables') names the mode each such collection was read in. Composed colours (a colour at an opacity) resolve with Figma's rule: the opacity applies only when the colour is fully opaque. A null value comes with a 'reason'. Each entry's 'aliasChain' (every hop's variable, collection and mode) is included only with verbosity: 'full'. Default: false.",
           "type": "boolean"
         },
         "resolveModes": {

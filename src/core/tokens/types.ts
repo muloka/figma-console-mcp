@@ -258,9 +258,10 @@ export interface TokenSet {
  */
 export interface TokenDocument {
   /**
-   * Format identifier carried by a file we read. Exports no longer set it, so
-   * an editor that validates JSON never fetches a schema from upstream's
-   * domain. Kept so an older file's value survives a merge.
+   * Format identifier. Exports no longer set it, so an editor that validates
+   * JSON never fetches a schema from upstream's domain, and parseDtcg skips it
+   * when reading. Kept on the type for documents built in code, whose value a
+   * merge carries over.
    */
   $schema?: string;
   sets: TokenSet[];

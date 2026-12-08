@@ -190,9 +190,25 @@ const PAINT_SCRIPT_TIMEOUT_MS = 15000;
 
 const REBIND_NOTE = "Binding again to the variable a paint already uses keeps the variable's colour.";
 
+const TRANSLUCENT_VARIABLE_HINT =
+	"For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.";
+
 /** Figma sets a bound paint's opacity from the variable, and sets it again on every mode switch or value change (checked live for 0.6.9). */
 const VARIABLE_OPACITY_NOTE =
-	"Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.";
+	"Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a variable with an opaque colour draws fully opaque. " +
+	TRANSLUCENT_VARIABLE_HINT;
+
+/** figma_set_fills / figma_set_strokes: an opacity sent with a variableId changes nothing, so the reply says so. */
+function ignoredOpacityWarning(
+	paints: ReadonlyArray<{ variableId?: string; opacity?: number }>,
+	noun: "fill" | "stroke",
+): string | undefined {
+	if (!paints.some((p) => p.variableId && p.opacity !== undefined && p.opacity !== 1)) return undefined;
+	return (
+		`The opacity was ignored on a ${noun} bound to a variable: Figma draws a variable's colour at the variable's own alpha. ` +
+		TRANSLUCENT_VARIABLE_HINT
+	);
+}
 
 export interface WriteToolsOptions {
 	/** Called after a variable, collection, or mode write succeeds, and after every figma_execute run, so caches can invalidate immediately. */
@@ -2266,6 +2282,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 					throw new Error(result?.error || "Failed to set fills");
 				}
 
+				const warning = ignoredOpacityWarning(fills, "fill");
 				return {
 					content: [
 						{
@@ -2275,6 +2292,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									success: true,
 									message: "Fills updated",
 									node: result.result?.node,
+									...(warning ? { warning } : {}),
 								},
 							),
 						},
@@ -2397,6 +2415,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 					throw new Error(result?.error || "Failed to set strokes");
 				}
 
+				const warning = ignoredOpacityWarning(strokes, "stroke");
 				return {
 					content: [
 						{
@@ -2406,6 +2425,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									success: true,
 									message: "Strokes updated",
 									node: result.result?.node,
+									...(warning ? { warning } : {}),
 								},
 							),
 						},

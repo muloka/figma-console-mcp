@@ -1132,7 +1132,7 @@ export function registerFigmaAPITools(
 						"An alias into another collection reads the mode resolveModes pins, or else that collection's default mode: " +
 						"the entry then has defaulted: true when the collection has more than one mode, and the response's 'aliasModes' (next to 'variables') " +
 						"names the mode each such collection was read in. " +
-						"Composed colours (a colour plus an opacity) resolve with Figma's rule: the opacity applies only when the colour is fully opaque. " +
+						"Composed colours (a colour at an opacity) resolve with Figma's rule: the opacity applies only when the colour is fully opaque. " +
 						"A null value comes with a 'reason'. Each entry's 'aliasChain' (every hop's variable, collection and mode) is included only with verbosity: 'full'. " +
 						"Default: false."
 					),

@@ -215,12 +215,12 @@ describe("figma_diagnose: Pause, and the transports", () => {
 
 	const notConnected = () => ({ connected: false, port: 9223 });
 
-	it("after a Pause it says to press Resume, not to reopen the plugin", async () => {
+	it("after a Pause it says to press Resume, or to open the plugin again if it was closed, not to close and reopen it", async () => {
 		const text = await report({
 			getPluginState: notConnected,
 			getLastPluginClose: () => ({ code: 1000, reason: "Manual disconnect" }),
 		});
-		expect(text).toContain(`The ${PLUGIN_NAME} plugin is paused: press Resume in its window.`);
+		expect(text).toContain(`The ${PLUGIN_NAME} plugin is paused: press Resume in its window, or open the plugin again if you closed it.`);
 		expect(text).not.toContain("close and reopen");
 	});
 

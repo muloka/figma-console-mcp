@@ -891,6 +891,34 @@ describe("Write Tools", () => {
 		});
 
 		it.each([
+			["figma_set_fills", "fills", "fill"],
+			["figma_set_strokes", "strokes", "stroke"],
+		])("%s warns when an opacity comes with a variableId, which Figma ignores", async (name, key, noun) => {
+			const ok = { success: true, result: { success: true, node: { id: "1:1", name: "Rect" } } };
+			const call = async (paints: object[]) => {
+				mockConnector.executeCodeViaUI.mockResolvedValueOnce(ok);
+				return parseResult(await server._getTool(name).handler({ nodeId: "1:1", [key]: paints }));
+			};
+
+			const warned = await call([
+				{ type: "SOLID", color: "#FF0000", opacity: 0.5 },
+				{ type: "SOLID", variableId: "VariableID:2:2", opacity: 0.5 },
+			]);
+			expect(warned.success).toBe(true);
+			expect(warned.warning).toBe(
+				`The opacity was ignored on a ${noun} bound to a variable: Figma draws a variable's colour at the variable's own alpha. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.`,
+			);
+
+			for (const paints of [
+				[{ type: "SOLID", variableId: "VariableID:2:2" }],
+				[{ type: "SOLID", variableId: "VariableID:2:2", opacity: 1 }],
+				[{ type: "SOLID", color: "#FF0000", opacity: 0.5 }],
+			]) {
+				expect(await call(paints)).not.toHaveProperty("warning");
+			}
+		});
+
+		it.each([
 			["figma_set_fills", { nodeId: "1:1", fills: [{ type: "SOLID", color: "#FF0000" }] }],
 			["figma_set_strokes", { nodeId: "1:1", strokes: [{ type: "SOLID", color: "#FF0000" }] }],
 		])("%s returns the script's error", async (name, args) => {
@@ -915,7 +943,7 @@ describe("Write Tools", () => {
 			const item = tool.schema[name === "figma_set_fills" ? "fills" : "strokes"].element.shape;
 			expect(item.color.description).toContain("Ignored when variableId is set.");
 			expect(item.opacity.description).toContain(
-				"Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
+				"Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a variable with an opaque colour draws fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
 			);
 			expect(item.opacity.description).not.toMatch(/composed colour \(a colour at an opacity\), Figma replaces/);
 		});

@@ -185,16 +185,16 @@ describe("buildSetPaintsScript", () => {
 		expect(node!.fills[0].color).toEqual({ r: 1, g: 0, b: 0 });
 	});
 
-	it("opacity: with a variableId and no color, the opacity input applies", async () => {
+	it("opacity: with a variableId, the opacity input isn't sent (Figma draws the variable's own alpha)", async () => {
 		const { boundForPaint } = await run({
 			nodeId: "1:1",
 			target: "fills",
 			paints: [{ type: "SOLID", variableId: "VariableID:2:2", opacity: 0.4 }],
 		});
-		expect(boundForPaint).toEqual([expect.objectContaining({ type: "SOLID", opacity: 0.4 })]);
+		expect(boundForPaint).toEqual([expect.objectContaining({ type: "SOLID", opacity: 1 })]);
 	});
 
-	it("ignores color when variableId is set: neither its alpha nor a bad hex counts", async () => {
+	it("ignores color and opacity when variableId is set: neither the alpha, the opacity nor a bad hex counts", async () => {
 		const { boundForPaint, error } = await run({
 			nodeId: "1:1",
 			target: "fills",
@@ -204,7 +204,7 @@ describe("buildSetPaintsScript", () => {
 			],
 		});
 		expect(error).toBeUndefined();
-		expect((boundForPaint as any[]).map((p) => p.opacity)).toEqual([0.4, 1]);
+		expect((boundForPaint as any[]).map((p) => p.opacity)).toEqual([1, 1]);
 	});
 
 	it("refuses a bad hex before changing anything", async () => {
