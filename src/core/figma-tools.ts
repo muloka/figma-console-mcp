@@ -12,6 +12,7 @@ import type { FigmaAPI, FigmaUrlInfo } from "./figma-api.js";
 import { extractFileKey, extractFigmaUrlInfo, formatVariables, restVariablesCacheData, formatComponentData, withTimeout } from "./figma-api.js";
 import { createChildLogger } from "./logger.js";
 import { cacheGeneration, evictCacheEntry, setCacheIfCurrent } from "./variables-cache.js";
+import { buildResolveContext, parseResolveModes, resolveVariablesForResponse, type AliasModes } from "./variable-resolution.js";
 import { identifiedError, withIdentity } from "./identity.js";
 import { fileKeyArg } from "./write-tools.js";
 import { isNodeNotInFileError, nodeNotInFileMessage } from "./screenshot-errors.js";
@@ -669,143 +670,66 @@ class VariablesReadFailedError extends Error {
 	}
 }
 
+/** `formatVariables()` output, plus the `aliasModes` alias resolution can add. */
+type FormattedVariables = ReturnType<typeof formatVariables> & { aliasModes?: AliasModes };
+
 /**
- * Resolve variable aliases to their final values for all modes
- * @param variables Array of variables to resolve
- * @param allVariablesMap Map of all variables by ID for lookup
- * @param collectionsMap Map of collections by ID for mode info
- * @returns Variables with added resolvedValuesByMode field
+ * Local rows, then the published rows whose ID isn't local. A published
+ * variable or collection has no values or modes to resolve with, so it never
+ * replaces the local one with the same ID.
  */
-function resolveVariableAliases(
-	variables: any[],
-	allVariablesMap: Map<string, any>,
-	collectionsMap: Map<string, any>
-): any[] {
-	// Helper to format color value to hex
-	const formatColorToHex = (color: any): string | null => {
-		if (typeof color === 'string') return color;
-		if (color && typeof color.r === 'number' && typeof color.g === 'number' && typeof color.b === 'number') {
-			const r = Math.round(color.r * 255);
-			const g = Math.round(color.g * 255);
-			const b = Math.round(color.b * 255);
-			const a = typeof color.a === 'number' ? color.a : 1;
-			if (a < 1) {
-				const aHex = Math.round(a * 255).toString(16).padStart(2, '0');
-				return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}${aHex}`.toUpperCase();
-			}
-			return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase();
-		}
-		return null;
+function mergeById<T extends { id: string }>(local: T[], published: T[] | undefined): T[] {
+	const localIds = new Set(local.map((x) => x.id));
+	return [...local, ...(published ?? []).filter((x) => !localIds.has(x.id))];
+}
+
+/** The tool result for a `resolveModes` that names an unknown or ambiguous collection or mode. */
+function resolveModesErrorResult(error: string) {
+	return {
+		content: [
+			{
+				type: "text" as const,
+				text: JSON.stringify({ error, hint: "Fix resolveModes, or leave it out to use each collection's default mode." }),
+			},
+		],
+		isError: true,
 	};
+}
 
-	// Helper to get mode ID from a mode object (handles both 'modeId' and 'id' properties)
-	const getModeId = (mode: any): string | null => {
-		return mode?.modeId || mode?.id || null;
-	};
+/**
+ * Refuse a bad `resolveModes` as soon as a path has the file's collections,
+ * before a summary or an empty filter result could answer without resolving.
+ */
+function checkResolveModes(
+	resolveModes: Record<string, string> | undefined,
+	allCollections: any[],
+): ReturnType<typeof resolveModesErrorResult> | null {
+	if (!resolveModes) return null;
+	const parsed = parseResolveModes(resolveModes, allCollections);
+	return "error" in parsed ? resolveModesErrorResult(parsed.error) : null;
+}
 
-	// Helper to get default mode ID from a collection
-	const getDefaultModeId = (collection: any, variable: any): string | null => {
-		// Try explicit defaultModeId first
-		if (collection?.defaultModeId) {
-			return collection.defaultModeId;
-		}
-		// Try first mode's ID
-		if (collection?.modes?.length > 0) {
-			return getModeId(collection.modes[0]);
-		}
-		// Fallback to first key in valuesByMode
-		const modeKeys = Object.keys(variable?.valuesByMode || {});
-		return modeKeys.length > 0 ? modeKeys[0] : null;
-	};
-
-	// Helper to resolve a single value, following alias chains
-	const resolveValue = (value: any, resolvedType: string, visited: Set<string> = new Set(), depth = 0): { resolved: any; aliasChain?: string[] } => {
-		if (depth > 10) {
-			logger.warn({ depth }, 'Max alias resolution depth reached');
-			return { resolved: null, aliasChain: Array.from(visited) };
-		}
-
-		// Check if this is an alias
-		if (value && typeof value === 'object' && value.type === 'VARIABLE_ALIAS') {
-			const targetId = value.id;
-
-			// Prevent circular references
-			if (visited.has(targetId)) {
-				logger.warn({ targetId, visited: Array.from(visited) }, 'Circular alias reference detected');
-				return { resolved: null, aliasChain: Array.from(visited) };
-			}
-
-			visited.add(targetId);
-
-			const targetVar = allVariablesMap.get(targetId);
-			if (!targetVar) {
-				logger.debug({ targetId }, 'Target variable not found in map');
-				return { resolved: null, aliasChain: Array.from(visited) };
-			}
-
-			// Get the target's collection to find its default mode
-			const targetCollection = collectionsMap.get(targetVar.variableCollectionId);
-			const targetModeId = getDefaultModeId(targetCollection, targetVar);
-
-			if (!targetModeId) {
-				logger.debug({ targetId, collectionId: targetVar.variableCollectionId }, 'Could not determine target mode ID');
-				return { resolved: null, aliasChain: Array.from(visited) };
-			}
-
-			const targetValue = targetVar.valuesByMode?.[targetModeId];
-			if (targetValue === undefined) {
-				logger.debug({ targetId, targetModeId, availableModes: Object.keys(targetVar.valuesByMode || {}) }, 'Target value not found for mode');
-				return { resolved: null, aliasChain: Array.from(visited) };
-			}
-
-			// Recursively resolve
-			const result = resolveValue(targetValue, targetVar.resolvedType, visited, depth + 1);
-			return {
-				resolved: result.resolved,
-				aliasChain: [targetVar.name, ...(result.aliasChain || [])]
-			};
-		}
-
-		// Not an alias - format the value based on type
-		if (resolvedType === 'COLOR') {
-			return { resolved: formatColorToHex(value) };
-		}
-
-		return { resolved: value };
-	};
-
-	// Process each variable
-	return variables.map(variable => {
-		const collection = collectionsMap.get(variable.variableCollectionId);
-		const modes = collection?.modes || [];
-
-		const resolvedValuesByMode: Record<string, { value: any; aliasTo?: string }> = {};
-
-		// Use the full cached variable's valuesByMode if the response variable was stripped by verbosity filtering
-		const fullVariable = allVariablesMap.get(variable.id);
-		const valuesByMode = variable.valuesByMode || fullVariable?.valuesByMode;
-
-		for (const mode of modes) {
-			const modeId = getModeId(mode);
-			if (!modeId) continue;
-
-			const rawValue = valuesByMode?.[modeId];
-			if (rawValue === undefined) continue;
-
-			const { resolved, aliasChain } = resolveValue(rawValue, variable.resolvedType, new Set());
-
-			const modeName = mode.name || modeId;
-			resolvedValuesByMode[modeName] = {
-				value: resolved,
-				...(aliasChain && aliasChain.length > 0 && { aliasTo: aliasChain[0] })
-			};
-		}
-
-		return {
-			...variable,
-			resolvedValuesByMode
-		};
-	});
+/**
+ * Replace `target.variables` with rows that carry `resolvedValuesByMode`, and
+ * set `target.aliasModes` when an alias read another multi-mode collection.
+ * The context comes from the file's full lists, never the filtered, paginated
+ * or verbosity-reduced rows, because an alias target can be anywhere.
+ * `aliasChain` is included only with verbosity "full".
+ */
+function applyAliasResolution(
+	target: { variables: any[]; aliasModes?: AliasModes },
+	allVariables: any[],
+	allCollections: any[],
+	resolveModes: Record<string, string> | undefined,
+	verbosity: string | undefined,
+): { error: string } | null {
+	const parsed = parseResolveModes(resolveModes, allCollections);
+	if ("error" in parsed) return parsed;
+	const ctx = buildResolveContext(allVariables, allCollections, parsed.pins);
+	const resolved = resolveVariablesForResponse(target.variables, ctx, { includeChain: verbosity === "full" });
+	target.variables = resolved.variables;
+	if (resolved.aliasModes) target.aliasModes = resolved.aliasModes;
+	return null;
 }
 
 /**
@@ -1202,10 +1126,24 @@ export function registerFigmaAPITools(
 					.optional()
 					.default(false)
 					.describe(
-						"Automatically resolve variable aliases to their final values (hex colors, numbers, etc.). " +
-						"When true, each variable will include a 'resolvedValuesByMode' field with the actual values " +
-						"instead of just alias references. Useful for getting color hex values without manual resolution. " +
+						"Resolve variable aliases to final values (colors as hex, numbers, strings, booleans). " +
+						"When true, each variable gets a 'resolvedValuesByMode' field: one { value, aliasTo } entry per mode of its own collection. " +
+						"Each row resolves in its own mode, so an alias into the same collection reads that mode. " +
+						"An alias into another collection reads the mode resolveModes pins, or else that collection's default mode: " +
+						"the entry then has defaulted: true when the collection has more than one mode, and the response's 'aliasModes' (next to 'variables') " +
+						"names the mode each such collection was read in. " +
+						"Composed colours (a colour plus an opacity) resolve with Figma's rule: the opacity applies only when the colour is fully opaque. " +
+						"A null value comes with a 'reason'. Each entry's 'aliasChain' (every hop's variable, collection and mode) is included only with verbosity: 'full'. " +
 						"Default: false."
+					),
+				resolveModes: z
+					.record(z.string(), z.string())
+					.optional()
+					.describe(
+						"The mode to use for aliases into other collections, e.g. { \"Brands\": \"brand-b\" }. " +
+						"Keys are collection names or IDs, and values are mode names or IDs (an exact match first, then one ignoring case). " +
+						"It pins the mode an alias reads when it reaches that collection from another one. It never changes a row's own mode. " +
+						"An unknown or ambiguous collection or mode is refused. Implies resolveAliases: true."
 					),
 			}),
 		},
@@ -1228,8 +1166,12 @@ export function registerFigmaAPITools(
 			parseFromConsole,
 			page,
 			pageSize,
-			resolveAliases
+			resolveAliases,
+			resolveModes
 		}) => {
+			// resolveModes implies resolveAliases, in the format choice below too.
+			resolveAliases = resolveAliases || !!resolveModes;
+
 			// Smart format default (token efficiency): when the caller doesn't pick a
 			// format, use the cheapest one their other parameters allow. Explicit
 			// format callers are unaffected. Only parameters without schema defaults
@@ -1339,8 +1281,16 @@ export function registerFigmaAPITools(
 
 				// If we have cached data, skip fetching and jump to formatting
 				if (cachedData && !shouldFetch) {
-					// Apply format logic based on user request
-					let responseData = cachedData;
+					// Alias targets can be anywhere, so resolution reads the full cached lists.
+					const allVariables = cachedData.variables || [];
+					const allCollections = cachedData.variableCollections || [];
+					const resolveModesRefusal = checkResolveModes(resolveModes, allCollections);
+					if (resolveModesRefusal) return resolveModesRefusal;
+
+					// Apply format logic based on user request. A shallow copy: alias
+					// resolution replaces .variables and adds .aliasModes, and must never
+					// write into the cache entry.
+					let responseData = { ...cachedData };
 					let paginationInfo: any = null;
 
 					if (format === 'summary') {
@@ -1476,22 +1426,8 @@ export function registerFigmaAPITools(
 
 						// Apply alias resolution if requested
 						if (resolveAliases && responseData.variables?.length > 0) {
-							// Build maps from ALL cached variables (not just filtered) for resolution
-							const allVariablesMap = new Map<string, any>();
-							const collectionsMap = new Map<string, any>();
-
-							for (const v of cachedData.variables || []) {
-								allVariablesMap.set(v.id, v);
-							}
-							for (const c of cachedData.variableCollections || []) {
-								collectionsMap.set(c.id, c);
-							}
-
-							responseData.variables = resolveVariableAliases(
-								responseData.variables,
-								allVariablesMap,
-								collectionsMap
-							);
+							const resolveError = applyAliasResolution(responseData, allVariables, allCollections, resolveModes, verbosity);
+							if (resolveError) return resolveModesErrorResult(resolveError.error);
 
 							logger.info(
 								{ fileKey, resolvedCount: responseData.variables.length },
@@ -1547,22 +1483,8 @@ export function registerFigmaAPITools(
 
 					// Apply alias resolution for 'full' format if not already applied (filtered format handles it above)
 					if (resolveAliases && format !== 'filtered' && responseData.variables?.length > 0) {
-						// Build maps from ALL cached variables for resolution
-						const allVariablesMap = new Map<string, any>();
-						const collectionsMap = new Map<string, any>();
-
-						for (const v of cachedData.variables || []) {
-							allVariablesMap.set(v.id, v);
-						}
-						for (const c of cachedData.variableCollections || []) {
-							collectionsMap.set(c.id, c);
-						}
-
-						responseData.variables = resolveVariableAliases(
-							responseData.variables,
-							allVariablesMap,
-							collectionsMap
-						);
+						const resolveError = applyAliasResolution(responseData, allVariables, allCollections, resolveModes, verbosity);
+						if (resolveError) return resolveModesErrorResult(resolveError.error);
 
 						logger.info(
 							{ fileKey, resolvedCount: responseData.variables.length, format },
@@ -1688,10 +1610,14 @@ export function registerFigmaAPITools(
 							throw new Error(localError);
 						}
 
-						let localFormatted = formatVariables(local);
-						let publishedFormatted = includePublished
+						let localFormatted: FormattedVariables = formatVariables(local);
+						let publishedFormatted: FormattedVariables | null = includePublished
 							? formatVariables(published)
 							: null;
+						// The full lists, before filters, pagination and verbosity: alias
+						// resolution reads these, because an alias target can be on any page.
+						const allVariables = mergeById(localFormatted.variables, publishedFormatted?.variables);
+						const allCollections = mergeById(localFormatted.collections, publishedFormatted?.collections);
 
 						// Cache the FULL dataset in the Desktop-connection shape BEFORE
 						// any format/verbosity/pagination mutation. The cache reader
@@ -1713,6 +1639,9 @@ export function registerFigmaAPITools(
 									: "Not caching REST API variables: the cache was invalidated during the read",
 							);
 						}
+
+						const resolveModesRefusal = checkResolveModes(resolveModes, allCollections);
+						if (resolveModesRefusal) return resolveModesRefusal;
 
 						// Honor format='summary' on the REST path (historically only the
 						// cache and Desktop Bridge paths summarized). Runs AFTER the
@@ -1869,41 +1798,13 @@ export function registerFigmaAPITools(
 
 						// Apply alias resolution if requested (REST API format has local.variables)
 						if (resolveAliases && localFormatted.variables?.length > 0) {
-							// Build maps from local variables and collections
-							const allVariablesMap = new Map<string, any>();
-							const collectionsMap = new Map<string, any>();
-
-							for (const v of localFormatted.variables || []) {
-								allVariablesMap.set(v.id, v);
-							}
-							for (const c of localFormatted.collections || []) {
-								collectionsMap.set(c.id, c);
-							}
-
-							// Also include published variables if available
-							if (publishedFormatted?.variables) {
-								for (const v of publishedFormatted.variables) {
-									allVariablesMap.set(v.id, v);
-								}
-							}
-							if (publishedFormatted?.collections) {
-								for (const c of publishedFormatted.collections) {
-									collectionsMap.set(c.id, c);
-								}
-							}
-
-							localFormatted.variables = resolveVariableAliases(
-								localFormatted.variables,
-								allVariablesMap,
-								collectionsMap
-							);
+							// allVariables and allCollections hold local plus published.
+							const localRefusal = applyAliasResolution(localFormatted, allVariables, allCollections, resolveModes, verbosity);
+							if (localRefusal) return resolveModesErrorResult(localRefusal.error);
 
 							if (publishedFormatted?.variables) {
-								publishedFormatted.variables = resolveVariableAliases(
-									publishedFormatted.variables,
-									allVariablesMap,
-									collectionsMap
-								);
+								const publishedRefusal = applyAliasResolution(publishedFormatted, allVariables, allCollections, resolveModes, verbosity);
+								if (publishedRefusal) return resolveModesErrorResult(publishedRefusal.error);
 							}
 
 							logger.info(
@@ -1952,6 +1853,7 @@ export function registerFigmaAPITools(
 								summary: localFormatted.summary,
 								collections: localFormatted.collections,
 								variables: localFormatted.variables,
+								...(localFormatted.aliasModes && { aliasModes: localFormatted.aliasModes }),
 							},
 							...(includePublished &&
 								publishedFormatted && {
@@ -1959,6 +1861,7 @@ export function registerFigmaAPITools(
 										summary: publishedFormatted.summary,
 										collections: publishedFormatted.collections,
 										variables: publishedFormatted.variables,
+										...(publishedFormatted.aliasModes && { aliasModes: publishedFormatted.aliasModes }),
 									},
 								}),
 							verbosity: verbosity || "standard",
@@ -2072,8 +1975,13 @@ export function registerFigmaAPITools(
 								);
 							}
 
-							// Apply format logic
-							let responseData = dataForCache;
+							const resolveModesRefusal = checkResolveModes(resolveModes, dataForCache.variableCollections || []);
+							if (resolveModesRefusal) return resolveModesRefusal;
+
+							// Apply format logic. A shallow copy: dataForCache is the cache
+							// entry itself, and alias resolution replaces .variables and adds
+							// .aliasModes.
+							let responseData: any = { ...dataForCache };
 							// Declared out here so the response builder below can see it —
 							// it was previously scoped inside the 'filtered' branch, computed,
 							// and then unreachable at return time.
@@ -2203,22 +2111,15 @@ export function registerFigmaAPITools(
 
 							// Apply alias resolution if requested
 							if (resolveAliases && responseData.variables?.length > 0) {
-								// Build maps from ALL variables for resolution
-								const allVariablesMap = new Map<string, any>();
-								const collectionsMap = new Map<string, any>();
-
-								for (const v of dataForCache.variables || []) {
-									allVariablesMap.set(v.id, v);
-								}
-								for (const c of dataForCache.variableCollections || []) {
-									collectionsMap.set(c.id, c);
-								}
-
-								responseData.variables = resolveVariableAliases(
-									responseData.variables,
-									allVariablesMap,
-									collectionsMap
+								// Resolve from ALL variables, not just the filtered or paginated rows
+								const resolveError = applyAliasResolution(
+									responseData,
+									dataForCache.variables || [],
+									dataForCache.variableCollections || [],
+									resolveModes,
+									verbosity,
 								);
+								if (resolveError) return resolveModesErrorResult(resolveError.error);
 
 								logger.info(
 									{ fileKey, resolvedCount: responseData.variables.length },
@@ -2319,8 +2220,11 @@ export function registerFigmaAPITools(
 						);
 
 						if (!localError && local) {
-							let localFormatted = formatVariables(local);
+							let localFormatted: FormattedVariables = formatVariables(local);
 							let publishedFormatted = includePublished ? formatVariables(published) : null;
+							// The full lists, before filters and verbosity: alias resolution reads these.
+							const allVariables = localFormatted.variables;
+							const allCollections = localFormatted.collections;
 
 							// Cache the FULL dataset pre-mutation in the Desktop shape
 							// (same poisoning fix as the primary REST path above), unless
@@ -2331,6 +2235,9 @@ export function registerFigmaAPITools(
 									timestamp: Date.now(),
 								}, startedAt, () => evictOldestCacheEntry(variablesCache));
 							}
+
+							const resolveModesRefusal = checkResolveModes(resolveModes, allCollections);
+							if (resolveModesRefusal) return resolveModesRefusal;
 
 							// Honor format='summary' on the REST fallback path too
 							// (after the cache write, so the full dataset is retained).
@@ -2380,11 +2287,8 @@ export function registerFigmaAPITools(
 
 							// Apply alias resolution
 							if (resolveAliases && localFormatted.variables?.length > 0) {
-								const allVariablesMap = new Map<string, any>();
-								const collectionsMap = new Map<string, any>();
-								for (const v of localFormatted.variables || []) allVariablesMap.set(v.id, v);
-								for (const c of localFormatted.collections || []) collectionsMap.set(c.id, c);
-								localFormatted.variables = resolveVariableAliases(localFormatted.variables, allVariablesMap, collectionsMap);
+								const resolveError = applyAliasResolution(localFormatted, allVariables, allCollections, resolveModes, verbosity);
+								if (resolveError) return resolveModesErrorResult(resolveError.error);
 							}
 
 							restApiSucceeded = true;
@@ -2392,7 +2296,12 @@ export function registerFigmaAPITools(
 
 							const responseData = {
 								fileKey,
-								local: { summary: localFormatted.summary, collections: localFormatted.collections, variables: localFormatted.variables },
+								local: {
+									summary: localFormatted.summary,
+									collections: localFormatted.collections,
+									variables: localFormatted.variables,
+									...(localFormatted.aliasModes && { aliasModes: localFormatted.aliasModes }),
+								},
 								verbosity: verbosity || "standard",
 								enriched: enrich || false,
 							};

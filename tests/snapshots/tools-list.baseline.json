@@ -2459,8 +2459,15 @@
         },
         "resolveAliases": {
           "default": false,
-          "description": "Automatically resolve variable aliases to their final values (hex colors, numbers, etc.). When true, each variable will include a 'resolvedValuesByMode' field with the actual values instead of just alias references. Useful for getting color hex values without manual resolution. Default: false.",
+          "description": "Resolve variable aliases to final values (colors as hex, numbers, strings, booleans). When true, each variable gets a 'resolvedValuesByMode' field: one { value, aliasTo } entry per mode of its own collection. Each row resolves in its own mode, so an alias into the same collection reads that mode. An alias into another collection reads the mode resolveModes pins, or else that collection's default mode: the entry then has defaulted: true when the collection has more than one mode, and the response's 'aliasModes' (next to 'variables') names the mode each such collection was read in. Composed colours (a colour plus an opacity) resolve with Figma's rule: the opacity applies only when the colour is fully opaque. A null value comes with a 'reason'. Each entry's 'aliasChain' (every hop's variable, collection and mode) is included only with verbosity: 'full'. Default: false.",
           "type": "boolean"
+        },
+        "resolveModes": {
+          "description": "The mode to use for aliases into other collections, e.g. { \"Brands\": \"brand-b\" }. Keys are collection names or IDs, and values are mode names or IDs (an exact match first, then one ignoring case). It pins the mode an alias reads when it reaches that collection from another one. It never changes a row's own mode. An unknown or ambiguous collection or mode is refused. Implies resolveAliases: true.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     },

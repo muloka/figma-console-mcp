@@ -618,6 +618,8 @@ export function formatVariables(variablesData: any): {
       name: collection.name,
       key: collection.key,
       modes: collection.modes,
+      // Alias resolution reads a collection's default mode from here; without it, modes[0].
+      ...(collection.defaultModeId !== undefined && { defaultModeId: collection.defaultModeId }),
       variableIds: collection.variableIds,
     })
   );

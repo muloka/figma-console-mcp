@@ -207,6 +207,18 @@ describe("formatVariables", () => {
 		expect(colorVar.scopes).toContain("FRAME_FILL");
 	});
 
+	it("keeps a collection's defaultModeId when the REST response has one", () => {
+		const result = formatVariables({
+			variableCollections: {
+				"C:1": { name: "Themes", defaultModeId: "m:2", modes: [{ modeId: "m:1", name: "light" }, { modeId: "m:2", name: "dark" }] },
+				"C:2": { name: "Primitives", modes: [{ modeId: "m:3", name: "Mode 1" }] },
+			},
+			variables: {},
+		});
+		expect(result.collections[0].defaultModeId).toBe("m:2");
+		expect(result.collections[1]).not.toHaveProperty("defaultModeId");
+	});
+
 	it("handles empty data gracefully", () => {
 		const result = formatVariables({});
 		expect(result.summary.totalCollections).toBe(0);

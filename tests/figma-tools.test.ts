@@ -11,6 +11,7 @@ import { registerFigmaAPITools } from "../src/core/figma-tools";
 import { explainFigmaTimeoutError } from "../src/core/figma-timeout-error";
 import { VariablesCache, setCacheIfCurrent, cacheGeneration } from "../src/core/variables-cache";
 import { restVariablesCacheData } from "../src/core/figma-api";
+import { fixtureVariables, fixtureCollections } from "./fixtures/variable-resolution-fixture";
 
 // ============================================================================
 // Mock infrastructure
@@ -354,6 +355,166 @@ describe("Figma API Tools", () => {
 
 			const parsed = parseResult(result);
 			expect(parsed.format).toBe("filtered");
+		});
+
+		// 0.6.9 (#42): each row resolves in its own mode, through the shared
+		// resolver, with resolveModes for the other collections.
+		describe("alias resolution", () => {
+			let tool: RegisteredTool; // desktop connector first, then the server cache
+			let restTool: RegisteredTool; // no desktop connector: the REST path
+			let savedToken: string | undefined;
+
+			const keyedById = <T extends { id: string }>(rows: T[]) => Object.fromEntries(rows.map((r) => [r.id, r]));
+			// t/cross first, so a page of one holds it and none of its alias targets.
+			const restVariables = [
+				...fixtureVariables.filter((v) => v.name === "t/cross"),
+				...fixtureVariables.filter((v) => v.name !== "t/cross"),
+			];
+			const restResponse = (published: any = { variables: {}, variableCollections: {} }) => ({
+				local: { variables: keyedById(restVariables), variableCollections: keyedById(fixtureCollections) },
+				published,
+			});
+
+			beforeEach(() => {
+				savedToken = process.env.FIGMA_ACCESS_TOKEN;
+				process.env.FIGMA_ACCESS_TOKEN = "test-token";
+				mockConnector.readVariables.mockResolvedValue({
+					success: true,
+					timestamp: 1,
+					fileKey: "abc123",
+					variables: fixtureVariables,
+					variableCollections: fixtureCollections,
+				});
+				mockApi.getAllVariables.mockResolvedValue(restResponse());
+				tool = server._getTool("figma_get_variables");
+
+				const restServer = createMockServer();
+				registerFigmaAPITools(restServer as any, async () => mockApi as any, () => MOCK_FILE_URL, new Map(), undefined, undefined);
+				restTool = restServer._getTool("figma_get_variables");
+			});
+			afterEach(() => {
+				if (savedToken === undefined) delete process.env.FIGMA_ACCESS_TOKEN;
+				else process.env.FIGMA_ACCESS_TOKEN = savedToken;
+			});
+
+			it("resolves each row in its own mode (desktop path)", async () => {
+				const parsed = parseResult(await tool.handler({ format: "full", verbosity: "standard", resolveAliases: true }));
+				const same = parsed.data.variables.find((x: any) => x.name === "t/same");
+				expect(same.resolvedValuesByMode.dark.value).toBe("#000000");
+				expect(parsed.data.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+			});
+
+			it("resolveModes pins another collection and implies resolveAliases", async () => {
+				const parsed = parseResult(await tool.handler({ format: "full", resolveModes: { "zz-probe-brands": "brand-b" } }));
+				const cross = parsed.data.variables.find((x: any) => x.name === "t/cross");
+				expect(cross.resolvedValuesByMode.light).toEqual({ value: "#0000FF", aliasTo: "b/accent" });
+			});
+
+			it("resolveModes alone selects format 'full'", async () => {
+				const parsed = parseResult(await tool.handler({ resolveModes: { "zz-probe-brands": "brand-b" } }));
+				expect(parsed.format).toBe("full");
+				expect(parsed.data.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes" } });
+			});
+
+			it("an unknown resolveModes collection is an error result, not a REST fallback", async () => {
+				const result = await tool.handler({ format: "full", resolveModes: { nope: "x" } });
+				expect(result.isError).toBe(true);
+				expect(parseResult(result).error).toMatch(/zz-probe-themes \(light, dark\)/);
+				expect(parseResult(result).hint).toBe("Fix resolveModes, or leave it out to use each collection's default mode.");
+				expect(mockApi.getAllVariables).not.toHaveBeenCalled();
+			});
+
+			it("aliasChain appears only with verbosity full", async () => {
+				const std = parseResult(await tool.handler({ format: "full", verbosity: "standard", resolveAliases: true }));
+				const full = parseResult(await tool.handler({ format: "full", verbosity: "full", resolveAliases: true }));
+				const chainOf = (p: any) => p.data.variables.find((x: any) => x.name === "t/chain").resolvedValuesByMode.dark.aliasChain;
+				expect(chainOf(std)).toBeUndefined();
+				expect(chainOf(full)).toHaveLength(2);
+			});
+
+			it("REST: resolves an alias whose target is on another page", async () => {
+				const parsed = parseResult(await restTool.handler({ format: "full", page: 1, pageSize: 1, resolveAliases: true }));
+				expect(parsed.local.variables.map((x: any) => x.name)).toEqual(["t/cross"]);
+				expect(parsed.local.variables[0].resolvedValuesByMode.light.value).toBe("#FF0000"); // 0.6.8: null
+				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+			});
+
+			it("REST: a collection's defaultModeId is its default mode", async () => {
+				const collections = fixtureCollections.map((c) => (c.id === "C:brand" ? { ...c, defaultModeId: "m:b" } : c));
+				mockApi.getAllVariables.mockResolvedValue({
+					local: { variables: keyedById(restVariables), variableCollections: keyedById(collections) },
+					published: { variables: {}, variableCollections: {} },
+				});
+				const parsed = parseResult(await restTool.handler({ format: "full", resolveAliases: true }));
+				const cross = parsed.local.variables.find((x: any) => x.name === "t/cross");
+				expect(cross.resolvedValuesByMode.light).toEqual({ value: "#0000FF", aliasTo: "b/accent", defaulted: true });
+				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "default" } });
+			});
+
+			it("refuses an ambiguous collection name", async () => {
+				// A published collection named "zz-probe-brands" with its own ID.
+				mockApi.getAllVariables.mockResolvedValue(
+					restResponse({
+						variables: {},
+						variableCollections: { "C:brand-lib": { id: "C:brand-lib", name: "zz-probe-brands" } },
+					}),
+				);
+				const result = await restTool.handler({ format: "full", includePublished: true, resolveModes: { "zz-probe-brands": "brand-b" } });
+				expect(result.isError).toBe(true);
+				expect(parseResult(result).error).toMatch(/C:brand/);
+			});
+
+			it("a bad resolveModes is refused even when nothing would be resolved", async () => {
+				for (const extra of [{ format: "summary" }, { format: "filtered", namePattern: "^no-such-variable$" }]) {
+					const result = await tool.handler({ ...extra, resolveModes: { nope: "x" } });
+					expect(result.isError).toBe(true);
+				}
+			});
+
+			it("a bad resolveModes is refused on the REST paths too", async () => {
+				for (const extra of [{ format: "summary" }, { format: "filtered", namePattern: "^no-such-variable$" }]) {
+					const result = await restTool.handler({ ...extra, resolveModes: { nope: "x" } });
+					expect(result.isError).toBe(true);
+					expect(parseResult(result).error).toMatch(/no collection named "nope"/);
+				}
+				// The REST fallback after a failed desktop read.
+				mockConnector.readVariables.mockRejectedValue(new Error("plugin refresh failed"));
+				const result = await tool.handler({ format: "summary", resolveModes: { nope: "x" } });
+				expect(result.isError).toBe(true);
+				expect(parseResult(result).error).toMatch(/no collection named "nope"/);
+				expect(mockApi.getAllVariables).toHaveBeenCalled();
+			});
+
+			it("resolving never changes what the cache holds", async () => {
+				await tool.handler({ format: "full", resolveModes: { "zz-probe-brands": "brand-b" } }); // fills the cache, resolved
+				const plain = parseResult(await tool.handler({ format: "full" })); // cache hit, no resolveAliases
+				expect(plain.source).toBe("cache");
+				expect(plain.data.variables[0].resolvedValuesByMode).toBeUndefined();
+				expect(plain.data.aliasModes).toBeUndefined();
+				const pinnedA = parseResult(await tool.handler({ format: "full", resolveModes: { "zz-probe-brands": "brand-a" } }));
+				expect(pinnedA.data.variables.find((x: any) => x.name === "t/cross").resolvedValuesByMode.light.value).toBe("#FF0000");
+				const plainAgain = parseResult(await tool.handler({ format: "full" }));
+				expect(plainAgain.data.variables[0].resolvedValuesByMode).toBeUndefined();
+				expect(plainAgain.data.aliasModes).toBeUndefined();
+			});
+
+			it("the cached filtered path and the REST fallback resolve from the full list", async () => {
+				await tool.handler({ format: "summary" }); // fills the cache
+				const cached = parseResult(await tool.handler({ format: "filtered", namePattern: "^t/cross$", resolveAliases: true }));
+				expect(cached.source).toBe("cache");
+				expect(cached.data.variables.map((x: any) => x.name)).toEqual(["t/cross"]);
+				expect(cached.data.variables[0].resolvedValuesByMode.light.value).toBe("#FF0000");
+
+				// The desktop read fails and a token is set: the REST fallback answers.
+				mockConnector.readVariables.mockRejectedValue(new Error("plugin refresh failed"));
+				const fallback = parseResult(
+					await tool.handler({ format: "filtered", namePattern: "^t/cross$", resolveAliases: true, refreshCache: true }),
+				);
+				expect(mockApi.getAllVariables).toHaveBeenCalledTimes(1);
+				expect(fallback.local.variables.map((x: any) => x.name)).toEqual(["t/cross"]);
+				expect(fallback.local.variables[0].resolvedValuesByMode.light.value).toBe("#FF0000");
+				expect(fallback.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+			});
 		});
 	});
 
