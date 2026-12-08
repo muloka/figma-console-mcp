@@ -87,9 +87,9 @@ export function formatColorHex(c: { r: number; g: number; b: number; a?: number 
 	return `#${byte(c.r)}${byte(c.g)}${byte(c.b)}${a < 1 ? byte(a) : ""}`.toUpperCase();
 }
 
-/** A composed colour: `{ color, opacity }`, each part a literal or an alias. */
+/** A composed colour: `{ color, opacity }` with no `r`, each part a literal or an alias. */
 export function isComposedColor(value: unknown): value is { color: unknown; opacity: unknown } {
-	return !!value && typeof value === "object" && "color" in value && "opacity" in value;
+	return !!value && typeof value === "object" && "color" in value && "opacity" in value && !("r" in value);
 }
 
 /** Figma applies a composed colour's opacity only when the colour is fully opaque. */
@@ -188,7 +188,7 @@ export function resolveVariableValue(
  * and values come from the context's full variable. A row's own `valuesByMode`
  * (narrowed by a mode filter) wins when it has one.
  */
-export function resolveVariablesForResponse<T extends ResolvableVariable>(
+export function resolveVariablesForResponse<T extends { id: string } & Partial<ResolvableVariable>>(
 	variables: T[],
 	ctx: ResolveContext,
 	opts: { includeChain: boolean },
@@ -196,11 +196,11 @@ export function resolveVariablesForResponse<T extends ResolvableVariable>(
 	const aliasModes: AliasModes = {};
 	const out = variables.map((row) => {
 		const full = ctx.variablesById.get(row.id);
-		const collectionId = full?.variableCollectionId ?? row.variableCollectionId;
+		const collectionId = full?.variableCollectionId ?? row.variableCollectionId ?? "";
 		const subject: ResolvableVariable = {
 			id: row.id,
-			name: row.name ?? full?.name,
-			resolvedType: full?.resolvedType ?? row.resolvedType,
+			name: row.name ?? full?.name ?? row.id,
+			resolvedType: full?.resolvedType ?? row.resolvedType ?? "",
 			variableCollectionId: collectionId,
 			valuesByMode: row.valuesByMode ?? full?.valuesByMode,
 		};

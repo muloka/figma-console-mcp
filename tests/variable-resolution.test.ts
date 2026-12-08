@@ -77,6 +77,7 @@ it("formats colours as six-digit hex when opaque and eight when translucent", ()
 it("isComposedColor tells a composed value from a colour", () => {
 	expect(isComposedColor({ color: { r: 1, g: 0, b: 0 }, opacity: 50 })).toBe(true);
 	expect(isComposedColor({ r: 1, g: 0, b: 0, a: 1 })).toBe(false);
+	expect(isComposedColor({ r: 1, g: 0, b: 0, color: { r: 1, g: 0, b: 0 }, opacity: 50 })).toBe(false); // has r: a colour
 	expect(isComposedColor(null)).toBe(false);
 });
 it("composedAlpha keeps a translucent colour's alpha and clamps the opacity", () => {
@@ -95,7 +96,7 @@ describe("parseResolveModes", () => {
 		expect("pins" in r && r.pins.size).toBe(0);
 	});
 	it("refuses an unknown collection or mode and lists the multi-mode collections", () => {
-		for (const input of [{ nope: "x" }, { "zz-probe-brands": "brand-z" }]) {
+		for (const input of [{ nope: "x" }, { "zz-probe-brands": "brand-z" }] as Record<string, string>[]) {
 			const r = parseResolveModes(input, fixtureCollections);
 			expect("error" in r && r.error).toMatch(/zz-probe-brands \(brand-a, brand-b\)/);
 			expect("error" in r && r.error).toMatch(/zz-probe-themes \(light, dark\)/);
@@ -124,7 +125,7 @@ it("resolveVariablesForResponse decorates rows and reports aliasModes once", () 
 	expect(resolveVariablesForResponse([v("t/same")], ctx(), { includeChain: false }).aliasModes).toBeUndefined();
 });
 it("a row stripped by verbosity still resolves from the context's full variable", () => {
-	const stripped = { id: "V:t-same", name: "t/same", collectionId: "C:theme" } as never;
+	const stripped = { id: "V:t-same", name: "t/same", collectionId: "C:theme" };
 	const out = resolveVariablesForResponse([stripped], ctx(), { includeChain: false });
 	expect(out.variables[0].resolvedValuesByMode.dark.value).toBe("#000000");
 	expect(out.variables[0].resolvedValuesByMode.light.value).toBe("#FFFFFF");
