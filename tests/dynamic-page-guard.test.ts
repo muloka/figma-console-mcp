@@ -21,6 +21,10 @@ interface Rule {
 	mainComponent?: boolean;
 }
 
+// Variable methods take the object under dynamic-page; given an id they throw.
+const VARIABLE_OBJECT_FIX =
+	"pass the Variable or VariableCollection object, not its id (look it up with await figma.variables.get…ByIdAsync(id))";
+
 const RULES: Rule[] = [
 	{ re: /\bfigma\.getNodeById\s*\(/, fix: "use await figma.getNodeByIdAsync()" },
 	{ re: /\bfigma\.getStyleById\s*\(/, fix: "use await figma.getStyleByIdAsync()" },
@@ -46,6 +50,9 @@ const RULES: Rule[] = [
 		fix: "use await instance.getMainComponentAsync()",
 		mainComponent: true,
 	},
+	{ re: /\.setBoundVariable\(\s*[^,]+,\s*(['"]|[\w.]+\.id\b)/, fix: VARIABLE_OBJECT_FIX },
+	{ re: /\.(set|clear)ExplicitVariableModeForCollection\(\s*(['"]|[\w.]+\.id\b)/, fix: VARIABLE_OBJECT_FIX },
+	{ re: /figma\.variables\.createVariable\(\s*[^,]+,\s*(['"]|[\w.]+\.id\b)/, fix: VARIABLE_OBJECT_FIX },
 ];
 
 const ALLOW = "dynamic-page-guard: allow";
@@ -102,6 +109,13 @@ describe("dynamic-page guard rules", () => {
 		["figma.currentPage = p"],
 		["figma.getLocalPaintStyles()"],
 		["node.fillStyleId = id"],
+		['n.setBoundVariable("width", "VariableID:1:2")'],
+		["n.setBoundVariable('width', v.id)"],
+		["node.setBoundVariable(field, alias.id)"],
+		["frame.setExplicitVariableModeForCollection(collection.id, modeId)"],
+		['frame.clearExplicitVariableModeForCollection("VariableCollectionId:1:0")'],
+		['figma.variables.createVariable("x", collection.id, "COLOR")'],
+		['figma.variables.createVariable("x", "VariableCollectionId:1:0", "COLOR")'],
 	])("flags %s", (src) => {
 		expect(flagged(src)).toHaveLength(1);
 	});
@@ -152,6 +166,11 @@ describe("dynamic-page guard rules", () => {
 		["  * n.mainComponent is async"],
 		["/* n.mainComponent */"],
 		["const c = await n.getMainComponentAsync()"],
+		['n.setBoundVariable("width", null)'],
+		['n.setBoundVariable("width", variable)'],
+		["frame.setExplicitVariableModeForCollection(collection, modeId)"],
+		["figma.variables.createVariable(v.name, collection, v.resolvedType)"],
+		["figma.variables.setBoundVariableForPaint(paint, 'color', v)"],
 		["r.mainComponent = n.mainComponent; // dynamic-page-guard: allow (REST node, not the Plugin API)"],
 	])("does not flag %s", (src) => {
 		expect(flagged(src)).toEqual([]);
