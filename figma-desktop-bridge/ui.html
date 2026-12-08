@@ -561,6 +561,7 @@
     // window-model:end
 
     // Open WebSocket connections, the "live" count the status reads.
+    // count-live:begin
     function countLive() {
       var conns = (typeof window.__wsGetActiveConnections === 'function') ? (window.__wsGetActiveConnections() || []) : [];
       var live = 0;
@@ -569,6 +570,7 @@
       }
       return live;
     }
+    // count-live:end
 
     // Sets an element's text, and optionally its tooltip, only when they
     // change, so the 2s repaint doesn't churn the DOM or the live regions.
@@ -583,6 +585,7 @@
     // Opens every icon. It sets fill="none", so a filled icon sets fill on
     // its path: a second fill on the <svg> tag would be dropped by the HTML
     // parser, which keeps only the first of a repeated attribute.
+    // action-buttons:begin
     var SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" ';
     var STATUS_CIRCLE = 'M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0';
     var STATUS_GLYPHS = {
@@ -640,6 +643,7 @@
       el.title = b.label;
       el.hidden = false;
     }
+    // action-buttons:end
 
     // Single source of truth for the window's status. Gathers the facts:
     //   - live WS connections from the connection pool
@@ -729,10 +733,12 @@
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
 
+    // update-variable:begin
     window.updateVariable = (variableId, modeId, value, literalStrings) => {
       return window.sendPluginCommand('UPDATE_VARIABLE', { variableId: variableId, modeId: modeId, value: value, literalStrings: literalStrings === true })
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
+    // update-variable:end
 
     window.createVariable = (name, collectionId, resolvedType, options) => {
       var params = { name: name, collectionId: collectionId, resolvedType: resolvedType };
@@ -1090,6 +1096,7 @@
     // the MCP server. Scans port range 9223–9232 for multiple instances.
     // ============================================================================
     (function() {
+      // connection:begin
       // Port range for multi-instance support (matches server's port-discovery.ts)
       var WS_PORT_RANGE_START = 9223;
       var WS_PORT_RANGE_END = 9232;
@@ -1173,9 +1180,11 @@
           }
           return Promise.reject(new Error('Variables data not ready. Make sure the plugin has loaded.'));
         },
+        // get-file-info-entry:begin
         'GET_FILE_INFO': function() {
           return window.sendPluginCommand('GET_FILE_INFO', {});
         },
+        // get-file-info-entry:end
         // FigJam tools — forward directly to plugin code.js
         'CREATE_STICKY': function(params) {
           return window.sendPluginCommand('CREATE_STICKY', params);
@@ -1363,6 +1372,7 @@
       /**
        * Initialize a new connection to a server: send FILE_INFO, variables, attach handlers.
        */
+      // initialize-connection:begin
       function initializeConnection(connWs, port) {
         // Forward cached variables if available
         if (window.__figmaVariablesReady && window.__figmaVariablesData) {
@@ -1390,6 +1400,7 @@
           })
           .catch(function() { /* non-critical */ });
       }
+      // initialize-connection:end
 
       /**
        * Scan the port range and connect to ALL active MCP servers.
@@ -1874,6 +1885,7 @@
       // connected. Disconnect-triggered same-port retries handle quick drops.
       wsScanAndConnect();
       scheduleDiscovery();
+      // connection:end
     })();
 
     // ============================================================================
@@ -1887,6 +1899,7 @@
     // visible UI, the user drags the plugin window to reveal what's clipped.
     var PLUGIN_WIDTH = 240;
 
+    // send-resize:begin
     function sendResize() {
       // Force a layout pass so measurements reflect the current visible rows.
       void document.body.offsetHeight;
@@ -1905,6 +1918,7 @@
         pluginMessage: { type: 'RESIZE_UI', width: PLUGIN_WIDTH, height: Math.ceil(h) }
       }, '*');
     }
+    // send-resize:end
 
     function autoResize() {
       sendResize(); // immediate — fires before next paint so Figma can grow upward in the same frame
@@ -1966,6 +1980,7 @@
     // code.js (clientStorage), so the plugin reopens the same way in every
     // file. Only a person's click persists; the stored value read back at
     // startup doesn't write it again.
+    // set-minimized:begin
     function setMinimized(on, persist) {
       // The stored setting arrives shortly after startup; a click before it wins.
       if (!persist && _viewChosenByClick) return;
@@ -1979,6 +1994,7 @@
         parent.postMessage({ pluginMessage: { type: 'SET_UI_PREFS', minimized: _minimized } }, '*');
       }
     }
+    // set-minimized:end
 
     // The clicked button disappears with its view, so keyboard focus moves
     // to its counterpart in the other view.
@@ -2019,6 +2035,7 @@
 
     // The thin log scrollbar (see the styles) replaces scrollbars that take up
     // room; overlay scrollbars, which take none, are left alone.
+    // scrollbar-kind:begin
     (function markScrollbarKind() {
       var probe = document.createElement('div');
       probe.style.cssText = 'position:absolute;top:-200px;width:50px;height:50px;overflow:scroll;visibility:hidden';
@@ -2027,6 +2044,7 @@
       document.body.removeChild(probe);
       if (takesRoom) document.body.dataset.scrollbars = 'thin';
     })();
+    // scrollbar-kind:end
 
 
     // ============================================================================
@@ -2104,6 +2122,7 @@
 
     // Failed entries get their one "[!]" here, from their level; the on-screen
     // row shows failure by colour instead.
+    // copy-log:begin
     function copyLogToClipboard() {
       var lines = logHistory.map(function(e) {
         var prefix = e.level === 'error' ? '[!]  ' : e.level === 'warn' ? '[WARN]  ' : '';
@@ -2140,9 +2159,11 @@
         logWithHistory('Copy failed - clipboard not available', 'error');
       }
     }
+    // copy-log:end
 
     // Smart command summariser: turns raw message types and EXECUTE_CODE
     // payloads into human-readable log lines.
+    // command-labels:begin
     var COMMAND_LABELS = {
       'GET_FILE_INFO': 'Get file info',
       'REFRESH_VARIABLES': 'Refresh variables',
@@ -2222,9 +2243,11 @@
       // Fallback: turn "RENAME_VARIABLE" into "Rename variable"
       return type.replace(/_/g, ' ').toLowerCase().replace(/^\w/, function(c) { return c.toUpperCase(); });
     }
+    // command-labels:end
 
     // Wrap sendPluginCommand so every sent command is logged with a human
     // summary, and becomes the window's last action.
+    // send-plugin-command-wrapper:begin
     var _origSendPluginCommand = window.sendPluginCommand;
     window.sendPluginCommand = function(type, params, timeoutMs) {
       var summary = summariseCommand(type, params);
@@ -2275,6 +2298,7 @@
         }
       );
     };
+    // send-plugin-command-wrapper:end
 
     // Plugin update strip — shown when the server pushes
     // PLUGIN_UPDATE_AVAILABLE over the WebSocket. Dismiss sticks for the
@@ -2301,6 +2325,7 @@
       renderUpdateNotice();
       autoResize();
     }
+    // dismiss-update-banner:begin
     function dismissUpdateBanner() {
       if (_updateBannerDismissed) return;
       var strip = document.getElementById('update-strip');
@@ -2314,7 +2339,9 @@
         if (activity) activity.focus();
       }
     }
+    // dismiss-update-banner:end
 
+    // pause-resume:begin
     // Real Pause / Resume: toggles the local WebSocket bridge. The connection
     // button's state: 'on' | 'paused' | 'reconnect' | 'scanning'. Callers
     // repaint with deriveAndRenderStatus(), which draws the button from
@@ -2387,6 +2414,7 @@
         if (_ctaState !== 'reconnect') setCtaState('reconnect');
       }
     }
+    // pause-resume:end
 
     // Draw the status from the model straight away, so the first paint
     // already matches what the reconcile tick would show.
@@ -2422,6 +2450,7 @@
       if (!msg) return;
 
       // Generic result handler
+      // handle-result:begin
       const handleResult = (resultType, dataKey) => {
         const request = window.__figmaPendingRequests.get(msg.requestId);
         if (request) {
@@ -2453,6 +2482,7 @@
           window.__figmaPendingRequests.delete(msg.requestId);
         }
       };
+      // handle-result:end
 
       // Handle message types
       switch (msg.type) {

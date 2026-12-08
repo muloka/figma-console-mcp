@@ -5,9 +5,9 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { uiSection } from "./helpers/plugin-sections";
 
 const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
-const uiHtml = readFileSync(join(PLUGIN_DIR, "ui.html"), "utf8");
 const codeJs = readFileSync(join(PLUGIN_DIR, "code.js"), "utf8");
 
 type Action = { summary: string; failed: boolean; at: number } | null;
@@ -35,15 +35,7 @@ interface Model {
 }
 
 function loadModel(): Model {
-	const BEGIN = "// window-model:begin";
-	const END = "// window-model:end";
-	const start = uiHtml.indexOf(BEGIN);
-	const end = uiHtml.indexOf(END);
-	if (start < 0 || end < start) {
-		throw new Error("ui.html has no window-model block");
-	}
-	const block = uiHtml.slice(uiHtml.indexOf("\n", start) + 1, end);
-	return new Function(block + "; return { windowStatus, footerText, actionLabel };")() as Model;
+	return new Function(uiSection("window-model") + "; return { windowStatus, footerText, actionLabel };")() as Model;
 }
 
 const NOW = 100000;
@@ -216,15 +208,13 @@ describe("plugin window size", () => {
 	});
 
 	it("sendResize measures the fractional height, so the window never comes up 1px short", () => {
-		const start = uiHtml.indexOf("    function sendResize() {");
-		const end = uiHtml.indexOf("\n    }\n", start);
 		const postMessage = jest.fn();
 		const wrap = { offsetHeight: 67, getBoundingClientRect: () => ({ height: 67.4 }) };
 		new Function(
 			"document",
 			"window",
 			"parent",
-			"var PLUGIN_WIDTH = 240;\n" + uiHtml.slice(start, end + 6) + "\nsendResize();",
+			"var PLUGIN_WIDTH = 240;\n" + uiSection("send-resize") + "\nsendResize();",
 		)(
 			{ body: { offsetHeight: 0 }, querySelector: () => wrap },
 			{ getComputedStyle: () => ({ paddingTop: "0px", paddingBottom: "0px" }) },
@@ -236,11 +226,7 @@ describe("plugin window size", () => {
 
 describe("command summaries", () => {
 	function loadSummariser(): (type: string, params: Record<string, unknown>) => string {
-		const start = uiHtml.indexOf("    var COMMAND_LABELS = {");
-		const fn = uiHtml.indexOf("function summariseCommand(", start);
-		const end = uiHtml.indexOf("\n    }\n", fn);
-		if (start < 0 || fn < 0 || end < 0) throw new Error("ui.html has no summariser");
-		return new Function(uiHtml.slice(start, end + 6) + "\nreturn summariseCommand;")();
+		return new Function(uiSection("command-labels") + "\nreturn summariseCommand;")();
 	}
 	const summarise = (code: string) => loadSummariser()("EXECUTE_CODE", { code });
 
@@ -279,20 +265,12 @@ describe("command summaries", () => {
  * initializeConnection and methodMap entry against fakes, with no DOM.
  */
 describe("the last action counts only what the AI asked for", () => {
-	function slice(from: string, to: string): string {
-		const start = uiHtml.indexOf(from);
-		if (start < 0) throw new Error(`ui.html has no ${JSON.stringify(from)}`);
-		const end = uiHtml.indexOf(to, start);
-		if (end < 0) throw new Error(`ui.html has no end ${JSON.stringify(to)} after ${JSON.stringify(from)}`);
-		return uiHtml.slice(start, end + to.length);
-	}
-
 	type Reply = () => Promise<unknown>;
 
 	function load(reply?: Reply) {
-		const wrapper = slice("    var _origSendPluginCommand = window.sendPluginCommand;", "\n    };\n");
-		const handshake = slice("      function initializeConnection(connWs, port) {", "\n      }\n");
-		const entry = slice("'GET_FILE_INFO': function() {", "\n        }");
+		const wrapper = uiSection("send-plugin-command-wrapper");
+		const handshake = uiSection("initialize-connection");
+		const entry = uiSection("get-file-info-entry");
 
 		const fileInfo = { fileKey: "k", forkPluginRevision: 2 };
 		const raw = jest.fn((_type: string, _params: Record<string, unknown>) =>

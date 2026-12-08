@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { uiSection } from "./helpers/plugin-sections";
 
 const uiHtml = readFileSync(join(__dirname, "..", "figma-desktop-bridge", "ui.html"), "utf8");
 
@@ -29,15 +30,6 @@ interface Icons {
 	ACTION_BUTTONS: Record<"pause" | "resume" | "retry", { label: string; svg: string }>;
 	statusIconSvg: (badge: string) => string;
 	renderActionButton: (id: string, action: string | null) => void;
-}
-
-/** ui.html from `var SVG_OPEN` through the end of renderActionButton. */
-function iconBlock(): string {
-	const start = uiHtml.indexOf("    var SVG_OPEN = ");
-	const fn = uiHtml.indexOf("function renderActionButton(", start);
-	const end = uiHtml.indexOf("\n    }\n", fn);
-	if (start < 0 || fn < 0 || end < 0) throw new Error("ui.html has no icon block");
-	return uiHtml.slice(start, end + "\n    }\n".length);
 }
 
 function fakeDocument(): FakeDoc {
@@ -71,7 +63,7 @@ function fakeDocument(): FakeDoc {
 function load(doc: FakeDoc = fakeDocument()): Icons {
 	return new Function(
 		"document",
-		iconBlock() +
+		uiSection("action-buttons") +
 			"\nreturn { SVG_OPEN: SVG_OPEN, ACTION_BUTTONS: ACTION_BUTTONS, statusIconSvg: statusIconSvg, renderActionButton: renderActionButton };",
 	)(doc) as Icons;
 }
@@ -193,15 +185,6 @@ describe("plugin window action button focus", () => {
 	});
 });
 
-/** ui.html from `from` through the end of the 4-space-indented function `fn`. */
-function sliceThrough(from: string, fn: string): string {
-	const start = uiHtml.indexOf(from);
-	const fnAt = uiHtml.indexOf(fn, start);
-	const end = uiHtml.indexOf("\n    }\n", fnAt);
-	if (start < 0 || fnAt < 0 || end < 0) throw new Error(`ui.html has no ${fn}`);
-	return uiHtml.slice(start, end + "\n    }\n".length);
-}
-
 describe("the connection button", () => {
 	type Conn = { ws: { readyState: number } };
 
@@ -223,8 +206,8 @@ describe("the connection button", () => {
 		};
 		const code =
 			"var _ctaState = null; var _retryFailed = false;\n" +
-			sliceThrough("    function countLive() {", "function countLive(") +
-			sliceThrough("    // Real Pause / Resume:", "function reconcileCta(") +
+			uiSection("count-live") +
+			uiSection("pause-resume") +
 			"\nreturn { toggle: toggleLocalConnection, reconcileCta: reconcileCta, state: function () { return { ctaState: _ctaState, retryFailed: _retryFailed }; } };";
 		const api = new Function("window", "deriveAndRenderStatus", "logWithHistory", code)(
 			window,
@@ -298,7 +281,7 @@ describe("the minimized setting", () => {
 		const setLogOpen = jest.fn();
 		const code =
 			"var _minimized = false; var _viewChosenByClick = false;\n" +
-			sliceThrough("    function setMinimized(on, persist) {", "function setMinimized(") +
+			uiSection("set-minimized") +
 			"\nreturn setMinimized;";
 		const setMinimized = new Function("document", "parent", "setLogOpen", "deriveAndRenderStatus", "autoResize", code)(
 			{ body },
@@ -357,7 +340,7 @@ describe("focus after the update strip's × and Copy", () => {
 		doc.activeElement = dismiss;
 		const code =
 			"var _updateBannerDismissed = false;\n" +
-			sliceThrough("    function dismissUpdateBanner() {", "function dismissUpdateBanner(") +
+			uiSection("dismiss-update-banner") +
 			"\nreturn dismissUpdateBanner;";
 		const dismissUpdateBanner = new Function("document", "renderUpdateNotice", "autoResize", code)(
 			doc,
@@ -381,7 +364,7 @@ describe("focus after the update strip's × and Copy", () => {
 		doc.activeElement = other;
 		const code =
 			"var _updateBannerDismissed = false;\n" +
-			sliceThrough("    function dismissUpdateBanner() {", "function dismissUpdateBanner(") +
+			uiSection("dismiss-update-banner") +
 			"\nreturn dismissUpdateBanner;";
 		new Function("document", "renderUpdateNotice", "autoResize", code)(doc, () => {}, () => {})();
 		expect(doc.activeElement.id).toBe("other");
@@ -414,7 +397,7 @@ describe("focus after the update strip's × and Copy", () => {
 		const logged: string[] = [];
 		const code =
 			"var logHistory = [{ ts: 't', level: 'info', message: 'm' }]; var PLUGIN_REVISION = 2; var PLUGIN_VERSION = 'v1.35.0';\n" +
-			sliceThrough("    function copyLogToClipboard() {", "function copyLogToClipboard(") +
+			uiSection("copy-log") +
 			"\nreturn copyLogToClipboard;";
 		new Function("document", "logWithHistory", code)(doc, (m: string) => logged.push(m))();
 		expect(logged[0]).toMatch(/^Copied to clipboard/);

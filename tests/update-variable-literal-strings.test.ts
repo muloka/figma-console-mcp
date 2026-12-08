@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { uiSection } from "./helpers/plugin-sections";
 
 const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
 const codeJs = readFileSync(join(PLUGIN_DIR, "code.js"), "utf8");
@@ -94,10 +95,7 @@ describe("UPDATE_VARIABLE literalStrings (plugin handler)", () => {
 
 describe("UPDATE_VARIABLE literalStrings (ui.html relay)", () => {
 	function relay() {
-		const defStart = uiHtml.indexOf("window.updateVariable = ");
-		expect(defStart).toBeGreaterThan(-1);
-		const defEnd = uiHtml.indexOf("\n    };", defStart);
-		const definition = uiHtml.slice(defStart, defEnd + "\n    };".length);
+		const definition = uiSection("update-variable");
 
 		const entryStart = uiHtml.indexOf("'UPDATE_VARIABLE': function(params)");
 		expect(entryStart).toBeGreaterThan(-1);

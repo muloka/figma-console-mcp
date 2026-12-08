@@ -4,23 +4,15 @@
  * client (the whole connection IIFE) against a fake WebSocket, a fake fetch
  * and Jest's fake timers, with no DOM.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const uiHtml = readFileSync(join(__dirname, "..", "figma-desktop-bridge", "ui.html"), "utf8");
-
-const IIFE_START = "    (function() {\n      // Port range for multi-instance support";
-const IIFE_END = "\n    })();\n";
+import { uiSection } from "./helpers/plugin-sections";
 
 /** The connection IIFE, with one line added that hands its two dialers to the test. */
 function connectionCode(): string {
-	const start = uiHtml.indexOf(IIFE_START);
-	const end = uiHtml.indexOf(IIFE_END, start);
-	if (start < 0 || end < 0) throw new Error("ui.html has no connection IIFE");
 	return (
-		uiHtml.slice(start, end) +
-		"\n      __expose({ wsReconnectPort: wsReconnectPort, wsConnectToPort: wsConnectToPort });" +
-		IIFE_END
+		"(function() {\n" +
+		uiSection("connection") +
+		"      __expose({ wsReconnectPort: wsReconnectPort, wsConnectToPort: wsConnectToPort });" +
+		"\n})();\n"
 	);
 }
 

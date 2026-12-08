@@ -19,10 +19,10 @@
 
 import { readFileSync } from "fs";
 import { join } from "path";
+import { uiSection } from "./helpers/plugin-sections";
 
 const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
 const codeJs = readFileSync(join(PLUGIN_DIR, "code.js"), "utf8");
-const uiHtml = readFileSync(join(PLUGIN_DIR, "ui.html"), "utf8");
 
 /**
  * Extract the top-level keys of the object literal passed to the
@@ -99,11 +99,7 @@ function executeCodeSuccessKeys(): string[] {
 
 /** The body of handleResult() in ui.html — the field-by-field rebuild. */
 function handleResultBody(): string {
-	const start = uiHtml.indexOf("const handleResult = (resultType, dataKey) => {");
-	expect(start).toBeGreaterThan(-1);
-	const end = uiHtml.indexOf("\n      };", start);
-	expect(end).toBeGreaterThan(start);
-	return uiHtml.slice(start, end);
+	return uiSection("handle-result");
 }
 
 describe("Desktop Bridge relay field passthrough", () => {

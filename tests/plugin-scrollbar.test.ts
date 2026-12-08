@@ -6,16 +6,13 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { uiSection } from "./helpers/plugin-sections";
 
 const UI = readFileSync(join(__dirname, "..", "figma-desktop-bridge", "ui.html"), "utf8");
 const CSS = UI.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** Runs the startup marker against a page whose scrollbars are `scrollbarWidth` wide. */
 function runMarker(scrollbarWidth: number) {
-	const start = UI.indexOf("(function markScrollbarKind() {");
-	expect(start).toBeGreaterThan(-1);
-	const end = UI.indexOf("})();", start);
-	expect(end).toBeGreaterThan(start);
 	const children: unknown[] = [];
 	const body = {
 		dataset: {} as Record<string, string>,
@@ -37,7 +34,7 @@ function runMarker(scrollbarWidth: number) {
 			};
 		},
 	};
-	new Function("document", UI.slice(start, end + "})();".length))(document);
+	new Function("document", uiSection("scrollbar-kind"))(document);
 	return { marker: body.dataset.scrollbars, leftBehind: children.length };
 }
 
