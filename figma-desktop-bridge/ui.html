@@ -1112,6 +1112,7 @@
       var wsConnected = false;
 
       // Method-to-function mapping
+      // method-table:begin
       var methodMap = {
         'EXECUTE_CODE': function(params) { return window.executeCode(params.code, params.timeout); },
         'UPDATE_VARIABLE': function(params) { return window.updateVariable(params.variableId, params.modeId, params.value, params.literalStrings === true); },
@@ -1291,6 +1292,7 @@
           return window.sendPluginCommand('GET_ANNOTATION_CATEGORIES', params || {}, 5000);
         }
       };
+      // method-table:end
 
       // Ports with an in-flight CONNECTING handshake: { [port]: { ws, timer } }.
       // Kept separate from activeConnections so status-pill counts reflect only

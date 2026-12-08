@@ -23,6 +23,7 @@ const UI_SECTIONS = [
 	"update-variable",
 	"handle-result",
 	"window-model",
+	"method-table",
 ];
 
 describe("sliceSection", () => {
