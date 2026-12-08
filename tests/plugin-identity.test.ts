@@ -26,7 +26,14 @@ import {
 import { pluginImportDir, setupStablePluginDir } from "../src/core/plugin-import-dir";
 import { registerDiagnoseTool } from "../src/core/diagnose-tool";
 import { FigmaWebSocketServer } from "../src/core/websocket-server";
+import { logger } from "../src/core/logger";
 import { childEnv, testRunMarker } from "./helpers/raw-stdio";
+
+// setupStablePluginDir logs a warning when it can't set up the folder. Keep it out of the test output.
+jest.mock("../src/core/logger", () => {
+	const quiet = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
+	return { createChildLogger: () => quiet, logger: quiet };
+});
 
 const REPO_ROOT = join(__dirname, "..");
 const PLUGIN_DIR = join(REPO_ROOT, "figma-desktop-bridge");
@@ -78,6 +85,10 @@ describe("plugin identity", () => {
 			const homeFile = join(tmp, "home-file");
 			writeFileSync(homeFile, "not a directory");
 			expect(setupStablePluginDir(PLUGIN_DIR, homeFile)).toBeNull();
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.objectContaining({ error: expect.objectContaining({ code: "ENOTDIR" }) }),
+				"Could not set up the plugin import directory (non-critical)",
+			);
 		} finally {
 			rmSync(tmp, { recursive: true, force: true });
 		}
@@ -286,6 +297,82 @@ describe("FigmaWebSocketServer.getLastClose", () => {
 			expect(server.getLastClose()!.at).toBeGreaterThanOrEqual(before);
 		} finally {
 			clearTimeout(client.gracePeriodTimer);
+		}
+	});
+
+	// A named client, as handleClientDisconnect finds it. Its grace timer is cleared by the caller.
+	const named = (fileKey: string) => {
+		const ws = { readyState: 1, send: jest.fn() };
+		return { fileKey, ws, client: { ws, fileInfo: { fileName: "Deck" }, lastActivity: 0, gracePeriodTimer: null as any } };
+	};
+
+	it("returns a copy: changing it doesn't change the next call's", () => {
+		const server = new FigmaWebSocketServer({} as any);
+		const a = named("K");
+		(server as any).clients = new Map([["K", a.client]]);
+		try {
+			(server as any).handleClientDisconnect(a.ws, 1006, "");
+			const first = server.getLastClose()!;
+			first.code = 1;
+			first.reason = "changed";
+			first.fileKey = "other";
+			first.at = 0;
+			expect(server.getLastClose()).toEqual({ code: 1006, reason: "", fileKey: "K", at: expect.any(Number) });
+			expect(server.getLastClose()!.at).toBeGreaterThan(0);
+			expect(server.getLastClose()).not.toBe(first);
+			expect(server.getLastClose()).not.toBe(server.getLastClose());
+		} finally {
+			clearTimeout(a.client.gracePeriodTimer);
+		}
+	});
+
+	it("after a Pause and then a crash of the reconnected socket, it holds the crash", () => {
+		const server = new FigmaWebSocketServer({} as any);
+		const first = named("K");
+		const second = named("K");
+		try {
+			(server as any).clients = new Map([["K", first.client]]);
+			(server as any).handleClientDisconnect(first.ws, 1000, "Manual disconnect"); // Pause
+			expect(server.getLastClose()).toEqual({ code: 1000, reason: "Manual disconnect", fileKey: "K", at: expect.any(Number) });
+
+			(server as any).clients = new Map([["K", second.client]]); // the plugin reconnected
+			(server as any).handleClientDisconnect(second.ws, 1006, ""); // then the connection dropped
+			// One record, the latest: the Pause is no longer what diagnose reports.
+			expect(server.getLastClose()).toEqual({ code: 1006, reason: "", fileKey: "K", at: expect.any(Number) });
+		} finally {
+			clearTimeout(first.client.gracePeriodTimer);
+			clearTimeout(second.client.gracePeriodTimer);
+		}
+	});
+
+	it("an unknown socket's close leaves the record alone, before and after a recorded close", () => {
+		const server = new FigmaWebSocketServer({} as any);
+		const stranger = { readyState: 1, send: jest.fn() };
+		(server as any).handleClientDisconnect(stranger, 1006, "");
+		expect(server.getLastClose()).toBeNull();
+
+		const a = named("K");
+		(server as any).clients = new Map([["K", a.client]]);
+		try {
+			(server as any).handleClientDisconnect(a.ws, 1000, "Manual disconnect");
+			const recorded = server.getLastClose();
+			(server as any).handleClientDisconnect(stranger, 1006, "");
+			expect(server.getLastClose()).toEqual(recorded);
+		} finally {
+			clearTimeout(a.client.gracePeriodTimer);
+		}
+	});
+
+	it("a socket that closes before it names its file leaves the record alone", () => {
+		const server = new FigmaWebSocketServer({} as any);
+		const pending = { readyState: 1, send: jest.fn() };
+		const timer = setTimeout(() => {}, 60_000); // the close clears it; the finally clears it if that breaks
+		(server as any)._pendingClients.set(pending, timer);
+		try {
+			(server as any).handleClientDisconnect(pending, 1006, "");
+			expect(server.getLastClose()).toBeNull();
+		} finally {
+			clearTimeout(timer);
 		}
 	});
 });

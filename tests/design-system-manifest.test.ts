@@ -668,6 +668,21 @@ describe("manifest variables use the shared resolver (0.6.9)", () => {
 		expect(m.tokens.spacing["p/pct"].value).toBe(40);
 	});
 
+	it("a composed colour's translucent colour part keeps its alpha, and an opacity alias is followed", () => {
+		const m = createEmptyManifest("F");
+		addVariablesToManifest(m, { variables: fixtureVariables, variableCollections: fixtureCollections });
+		expect(m.tokens.colors["t/composed-semi"].value).toBe("#00000080"); // the 80% opacity is ignored: the colour is already translucent
+		expect(m.tokens.colors["t/composed-semi"].aliasOf).toBeUndefined(); // aliasOf is for a value that is itself an alias
+		expect(m.tokens.colors["t/composed-pct"].value).toBe("#FF000066"); // p/pct is 40
+	});
+
+	it("a composed colour whose opacity isn't a number reports null", () => {
+		const m = createEmptyManifest("F");
+		addVariablesToManifest(m, { variables: extraVariables(), variableCollections: fixtureCollections });
+		expect(m.tokens.colors["x/bad-opacity"].value).toBeNull(); // opacity aliases a colour
+		expect(m.tokens.colors["x/over"].value).toBe("#0000FF"); // 150% clamps to opaque
+	});
+
 	it("an alias to a variable outside the file stays null", () => {
 		const m = createEmptyManifest("F");
 		addVariablesToManifest(m, { variables: extraVariables(), variableCollections: fixtureCollections });

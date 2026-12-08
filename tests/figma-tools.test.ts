@@ -473,16 +473,54 @@ describe("Figma API Tools", () => {
 
 			it("a bad resolveModes is refused on the REST paths too", async () => {
 				for (const extra of [{ format: "summary" }, { format: "filtered", namePattern: "^no-such-variable$" }]) {
-					const result = await restTool.handler({ ...extra, resolveModes: { nope: "x" } });
+					// refreshCache: the second pass would otherwise read the cache the first one filled.
+					mockApi.getAllVariables.mockClear();
+					const result = await restTool.handler({ ...extra, refreshCache: true, resolveModes: { nope: "x" } });
+					expect(mockApi.getAllVariables).toHaveBeenCalledTimes(1);
 					expect(result.isError).toBe(true);
 					expect(parseResult(result).error).toMatch(/no collection named "nope"/);
 				}
 				// The REST fallback after a failed desktop read.
 				mockConnector.readVariables.mockRejectedValue(new Error("plugin refresh failed"));
+				mockApi.getAllVariables.mockClear();
 				const result = await tool.handler({ format: "summary", resolveModes: { nope: "x" } });
 				expect(result.isError).toBe(true);
 				expect(parseResult(result).error).toMatch(/no collection named "nope"/);
-				expect(mockApi.getAllVariables).toHaveBeenCalled();
+				expect(mockApi.getAllVariables).toHaveBeenCalledTimes(1);
+			});
+
+			it("REST: published rows resolve too, with an aliasModes of their own", async () => {
+				// A library collection with two modes, and a published variable that aliases into it.
+				const lib = { id: "C:lib", name: "zz-lib-sizes", defaultModeId: "m:s", modes: [{ modeId: "m:s", name: "small" }, { modeId: "m:g", name: "large" }] };
+				const pubTheme = { id: "C:pub", name: "zz-pub-themes", defaultModeId: "m:x", modes: [{ modeId: "m:x", name: "Mode 1" }] };
+				const libSize = { id: "V:lib-size", name: "lib/size", resolvedType: "FLOAT", variableCollectionId: "C:lib", valuesByMode: { "m:s": 10, "m:g": 20 } };
+				const pubGap = {
+					id: "V:pub-gap",
+					name: "pub/gap",
+					resolvedType: "FLOAT",
+					variableCollectionId: "C:pub",
+					valuesByMode: { "m:x": { type: "VARIABLE_ALIAS", id: "V:lib-size" } },
+				};
+				mockApi.getAllVariables.mockResolvedValue(
+					restResponse({
+						variables: keyedById([libSize, pubGap]),
+						variableCollections: keyedById([lib, pubTheme]),
+					}),
+				);
+				const parsed = parseResult(await restTool.handler({ format: "full", includePublished: true, resolveAliases: true }));
+				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+				expect(parsed.published.aliasModes).toEqual({ "zz-lib-sizes": { mode: "small", source: "default" } });
+				const gap = parsed.published.variables.find((x: any) => x.name === "pub/gap");
+				expect(gap.resolvedValuesByMode).toEqual({ "Mode 1": { value: 10, aliasTo: "lib/size", defaulted: true } });
+
+				// Pinned, the published rows read the pinned mode and report it as resolveModes.
+				const pinned = parseResult(
+					await restTool.handler({ format: "full", includePublished: true, refreshCache: true, resolveModes: { "zz-lib-sizes": "large" } }),
+				);
+				expect(pinned.published.aliasModes).toEqual({ "zz-lib-sizes": { mode: "large", source: "resolveModes" } });
+				expect(pinned.published.variables.find((x: any) => x.name === "pub/gap").resolvedValuesByMode).toEqual({
+					"Mode 1": { value: 20, aliasTo: "lib/size" },
+				});
 			});
 
 			it("resolving never changes what the cache holds", async () => {

@@ -22,6 +22,13 @@ interface Rule {
 }
 
 // Variable methods take the object under dynamic-page; given an id they throw.
+// The three rules below catch an id given as a quoted string, a template literal,
+// or a `.id` read (`v.id`, `v?.id`, `a.b?.id`), on one line. They don't catch a
+// plain variable that happens to hold an id (`variableId`), a call split across
+// lines, or a first argument that is itself a call (`n.setBoundVariable(pick(a, "b"), v)`
+// is skipped on purpose, so a comma inside a call can't pass for the argument
+// separator). toko-atlas's `variable-method-string-id` check covers more.
+const ID_ARG = "(?:['\"`]|(?:\\w+\\??\\.)+id\\b)";
 const VARIABLE_OBJECT_FIX =
 	"pass the Variable or VariableCollection object, not its id (look it up with await figma.variables.get…ByIdAsync(id))";
 
@@ -50,9 +57,9 @@ const RULES: Rule[] = [
 		fix: "use await instance.getMainComponentAsync()",
 		mainComponent: true,
 	},
-	{ re: /\.setBoundVariable\(\s*[^,]+,\s*(['"]|[\w.]+\.id\b)/, fix: VARIABLE_OBJECT_FIX },
-	{ re: /\.(set|clear)ExplicitVariableModeForCollection\(\s*(['"]|[\w.]+\.id\b)/, fix: VARIABLE_OBJECT_FIX },
-	{ re: /figma\.variables\.createVariable\(\s*[^,]+,\s*(['"]|[\w.]+\.id\b)/, fix: VARIABLE_OBJECT_FIX },
+	{ re: new RegExp("\\.setBoundVariable\\(\\s*[^,()]+,\\s*" + ID_ARG), fix: VARIABLE_OBJECT_FIX },
+	{ re: new RegExp("\\.(set|clear)ExplicitVariableModeForCollection\\(\\s*" + ID_ARG), fix: VARIABLE_OBJECT_FIX },
+	{ re: new RegExp("figma\\.variables\\.createVariable\\(\\s*[^,()]+,\\s*" + ID_ARG), fix: VARIABLE_OBJECT_FIX },
 ];
 
 const ALLOW = "dynamic-page-guard: allow";
@@ -116,6 +123,17 @@ describe("dynamic-page guard rules", () => {
 		['frame.clearExplicitVariableModeForCollection("VariableCollectionId:1:0")'],
 		['figma.variables.createVariable("x", collection.id, "COLOR")'],
 		['figma.variables.createVariable("x", "VariableCollectionId:1:0", "COLOR")'],
+		// A template literal in the id position.
+		["n.setBoundVariable('width', `VariableID:${n}`)"],
+		["frame.setExplicitVariableModeForCollection(`VariableCollectionId:${n}`, modeId)"],
+		["frame.clearExplicitVariableModeForCollection(`VariableCollectionId:1:0`)"],
+		['figma.variables.createVariable("x", `VariableCollectionId:${n}`, "COLOR")'],
+		// Optional chaining on the id.
+		["n.setBoundVariable('width', v?.id)"],
+		["node.setBoundVariable(field, a.b?.id)"],
+		["frame.setExplicitVariableModeForCollection(collection?.id, modeId)"],
+		["frame.clearExplicitVariableModeForCollection(this.collection?.id)"],
+		['figma.variables.createVariable("x", collection?.id, "COLOR")'],
 	])("flags %s", (src) => {
 		expect(flagged(src)).toHaveLength(1);
 	});
@@ -169,6 +187,13 @@ describe("dynamic-page guard rules", () => {
 		['n.setBoundVariable("width", null)'],
 		['n.setBoundVariable("width", variable)'],
 		["frame.setExplicitVariableModeForCollection(collection, modeId)"],
+		// A first argument with a comma inside a call isn't mistaken for the separator.
+		['n.setBoundVariable(pick(a, "b"), variable)'],
+		["n.setBoundVariable(pick(a, 'b'), variable)"],
+		['figma.variables.createVariable(pick(a, "b"), collection, "COLOR")'],
+		// `.id` has to be the whole name, and optional chaining on another property isn't an id.
+		['n.setBoundVariable("width", v?.identity)'],
+		['n.setBoundVariable("width", v?.value)'],
 		["figma.variables.createVariable(v.name, collection, v.resolvedType)"],
 		["figma.variables.setBoundVariableForPaint(paint, 'color', v)"],
 		["r.mainComponent = n.mainComponent; // dynamic-page-guard: allow (REST node, not the Plugin API)"],

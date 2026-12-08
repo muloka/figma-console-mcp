@@ -965,6 +965,79 @@ describe("composed colours on import", () => {
     }
   });
 
+  it("a multi-mode variable with one composed mode skips that mode and writes its plain sibling", async () => {
+    const state = composedState();
+    state.variableCollections[0].modes.push({ modeId: "m2", name: "Dark" });
+    const valuesOf = (name: string) => state.variables.find((v) => v.name === name)!.valuesByMode as Record<string, unknown>;
+    valuesOf("color/overlay").m2 = { r: 0, g: 1, b: 0, a: 1 }; // Default is composed, Dark is a plain #00FF00
+    valuesOf("color/primary").m2 = { r: 1, g: 0, b: 0, a: 1 };
+    valuesOf("color/accent").m2 = { r: 0, g: 1, b: 0, a: 1 };
+    const payload = JSON.stringify({
+      Theme: {
+        color: {
+          overlay: {
+            $type: "color",
+            $value: "#123456",
+            $extensions: { "figma-console-mcp": { modes: { Dark: "#FF00FF" } } },
+          },
+        },
+      },
+    });
+    const skipped = `Skipped Theme::color.overlay (mode "Default") — it's a composed colour (a colour at an opacity) in Figma, which a token file can't express. Change it in Figma or with figma_update_variable.`;
+    for (const dryRun of [true, false]) {
+      const connector = makeMockConnector(state);
+      const res = await runImport(captureImportHandler(connector), { payload, dryRun, strategy: "merge" });
+      expect(composedWarnings(res)).toEqual([skipped]); // Default only: Dark isn't composed
+      const updates = connector.calls.filter((c) => c.type === "update");
+      if (dryRun) {
+        expect(updates).toHaveLength(0);
+      } else {
+        expect(updates).toHaveLength(1);
+        expect(updates[0].detail).toHaveLength(1);
+        expect(updates[0].detail[0].variableId).toBe("VariableID:1:12");
+        expect(updates[0].detail[0].valuesByMode).toEqual({ m2: { r: 1, g: 0, b: 1, a: 1 } }); // no m1 entry
+        expect(res.applyResult.applied).toBe(1);
+      }
+    }
+  });
+
+  it("a metadata-only update on a composed colour writes its scopes, no value, and no composed warning", async () => {
+    // The flat colour matches Figma's (#FF000080), so only the scopes differ.
+    const payload = overlay("#FF000080", { scopes: ["ALL_FILLS"] });
+    for (const dryRun of [true, false]) {
+      const connector = makeMockConnector(composedState());
+      const res = await runImport(captureImportHandler(connector), { payload, dryRun, strategy: "merge" });
+      expect(res.diff.summary.toUpdate).toBe(1);
+      expect(composedWarnings(res)).toEqual([]);
+      const updates = connector.calls.filter((c) => c.type === "update");
+      if (dryRun) {
+        expect(updates).toHaveLength(0);
+      } else {
+        expect(updates).toHaveLength(1);
+        expect(updates[0].detail).toEqual([
+          expect.objectContaining({ variableId: "VariableID:1:12", valuesByMode: {}, scopes: ["ALL_FILLS"] }),
+        ]);
+        expect(updates[0].detail[0]).not.toHaveProperty("newName");
+      }
+    }
+  });
+
+  it("a metadata-only update on a plain variable writes its scopes and no value", async () => {
+    const payload = JSON.stringify({
+      Theme: {
+        color: {
+          primary: { $type: "color", $value: "#FF0000", $extensions: { "figma-console-mcp": { scopes: ["ALL_FILLS"] } } },
+        },
+      },
+    });
+    const connector = makeMockConnector(figmaState());
+    const res = await runImport(captureImportHandler(connector), { payload, dryRun: false, strategy: "merge" });
+    expect(res.diff.summary.toUpdate).toBe(1);
+    expect(connector.calls.filter((c) => c.type === "update").map((c) => c.detail)).toEqual([
+      [expect.objectContaining({ variableId: "VariableID:1:10", valuesByMode: {}, scopes: ["ALL_FILLS"] })],
+    ]);
+  });
+
   it("a rename that keeps a composed colour's value warns about nothing", async () => {
     const payload = JSON.stringify({
       Theme: {

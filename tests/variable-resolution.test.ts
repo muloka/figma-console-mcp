@@ -1,12 +1,14 @@
 import {
 	buildResolveContext,
 	composedAlpha,
+	defaultModeIdOf,
 	formatColorHex,
 	isComposedColor,
 	parseResolveModes,
 	resolveVariablesForResponse,
 	resolveVariableValue,
 } from "../src/core/variable-resolution";
+import type { ResolvableCollection, ResolvableVariable } from "../src/core/variable-resolution";
 import { extraVariables, fixtureCollections, fixtureVariables } from "./fixtures/variable-resolution-fixture";
 
 const ctx = (pins?: Record<string, string>) =>
@@ -97,6 +99,110 @@ it("untested Figma cases: nested composed, out-of-range opacity, non-number opac
 	expect(bad.value).toBeNull();
 	expect(bad.reason).toMatch(/opacity/i);
 });
+describe("a chain that leaves the row's collection and comes back", () => {
+	const alias = (id: string) => ({ type: "VARIABLE_ALIAS", id });
+	const make = (name: string, collectionId: string, resolvedType: string, valuesByMode: Record<string, unknown>): ResolvableVariable => ({
+		id: `V:${name}`,
+		name,
+		resolvedType,
+		variableCollectionId: collectionId,
+		valuesByMode,
+	});
+	// t/leave (theme) -> b/back (brand, read in its default brand-a) -> t/base (theme again).
+	const all = [
+		...fixtureVariables,
+		make("b/back", "C:brand", "COLOR", { "m:a": alias("V:t-base"), "m:b": alias("V:t-base") }),
+		make("t/leave", "C:theme", "COLOR", { "m:l": alias("V:b/back"), "m:d": alias("V:b/back") }),
+	];
+	const row = all.find((x) => x.name === "t/leave")!;
+
+	it("reads the row's mode again after the detour", () => {
+		const c = buildResolveContext(all, fixtureCollections);
+		expect(resolveVariableValue(row, "m:l", c).value).toBe("#FFFFFF");
+		expect(resolveVariableValue(row, "m:d", c).value).toBe("#000000");
+	});
+	it("lists each hop in the mode it was read in, and defaults only the foreign read", () => {
+		const aliasModes = {};
+		const r = resolveVariableValue(row, "m:d", buildResolveContext(all, fixtureCollections), aliasModes);
+		expect(r.aliasChain).toEqual([
+			{ variable: "b/back", collection: "zz-probe-brands", mode: "brand-a" },
+			{ variable: "t/base", collection: "zz-probe-themes", mode: "dark" },
+		]);
+		expect(r.defaulted).toBe(true);
+		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } }); // the theme hop isn't reported
+	});
+	it("a pin on the foreign collection changes the detour but not the return", () => {
+		const r = resolveVariableValue(row, "m:d", buildResolveContext(all, fixtureCollections, new Map([["C:brand", "m:b"]])));
+		expect(r.aliasChain.map((h) => h.mode)).toEqual(["brand-b", "dark"]);
+		expect(r.value).toBe("#000000");
+		expect(r.defaulted).toBeUndefined();
+	});
+});
+describe("defaultModeIdOf", () => {
+	const variable = { id: "V:x", name: "x", resolvedType: "FLOAT", variableCollectionId: "C:x", valuesByMode: { "m:v1": 1, "m:v2": 2 } };
+	const collection = (extra: Partial<ResolvableCollection>): ResolvableCollection => ({ id: "C:x", name: "x", ...extra });
+	it("takes defaultModeId first, even when it isn't the first mode", () => {
+		expect(defaultModeIdOf(collection({ defaultModeId: "m:b", modes: [{ modeId: "m:a" }, { modeId: "m:b" }] }), variable)).toBe("m:b");
+	});
+	it("then the first mode, by modeId or by id", () => {
+		expect(defaultModeIdOf(collection({ modes: [{ modeId: "m:a" }, { modeId: "m:b" }] }), variable)).toBe("m:a");
+		expect(defaultModeIdOf(collection({ modes: [{ id: "m:c" }, { id: "m:d" }] }), variable)).toBe("m:c");
+	});
+	it("then the variable's first valuesByMode key, when the collection has no usable mode", () => {
+		expect(defaultModeIdOf(collection({ modes: [] }), variable)).toBe("m:v1");
+		expect(defaultModeIdOf(collection({ modes: [{ name: "no id" }] }), variable)).toBe("m:v1");
+		expect(defaultModeIdOf(undefined, variable)).toBe("m:v1");
+	});
+	it("is null when nothing names a mode", () => {
+		expect(defaultModeIdOf(collection({}))).toBeNull();
+		expect(defaultModeIdOf(undefined, { ...variable, valuesByMode: {} })).toBeNull();
+		expect(defaultModeIdOf(undefined, { ...variable, valuesByMode: undefined })).toBeNull();
+	});
+});
+describe("a composed colour whose opacity aliases into a multi-mode collection", () => {
+	// b/op holds 40 in brand-a and 80 in brand-b.
+	const all: ResolvableVariable[] = [
+		...extraVariables(),
+		{ id: "V:b-op", name: "b/op", resolvedType: "FLOAT", variableCollectionId: "C:brand", valuesByMode: { "m:a": 40, "m:b": 80 } },
+		{
+			id: "V:x-op",
+			name: "x/op",
+			resolvedType: "COLOR",
+			variableCollectionId: "C:theme",
+			valuesByMode: { "m:l": { color: { r: 1, g: 0, b: 0 }, opacity: { type: "VARIABLE_ALIAS", id: "V:b-op" } } },
+		},
+	];
+	const row = all.find((x) => x.name === "x/op")!;
+	it("reads the default mode and says so", () => {
+		const aliasModes = {};
+		const r = resolveVariableValue(row, "m:l", buildResolveContext(all, fixtureCollections), aliasModes);
+		expect(r.value).toBe("#FF000066");
+		expect(r.rgba).toEqual({ r: 1, g: 0, b: 0, a: 0.4 });
+		expect(r.defaulted).toBe(true);
+		expect(r.aliasTo).toBe("b/op");
+		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+	});
+	it("reads the pinned mode and reports resolveModes", () => {
+		const aliasModes = {};
+		const r = resolveVariableValue(row, "m:l", buildResolveContext(all, fixtureCollections, new Map([["C:brand", "m:b"]])), aliasModes);
+		expect(r.value).toBe("#FF0000CC");
+		expect(r.rgba).toEqual({ r: 1, g: 0, b: 0, a: 0.8 });
+		expect(r.defaulted).toBeUndefined();
+		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes" } });
+	});
+});
+it("a negative opacity on a composed colour gives alpha 0, not a negative or an opaque one", () => {
+	const neg: ResolvableVariable = {
+		id: "V:x-neg",
+		name: "x/neg",
+		resolvedType: "COLOR",
+		variableCollectionId: "C:theme",
+		valuesByMode: { "m:l": { color: { r: 0, g: 0, b: 1 }, opacity: -20 } },
+	};
+	const r = resolveVariableValue(neg, "m:l", buildResolveContext([...fixtureVariables, neg], fixtureCollections));
+	expect(r.rgba).toEqual({ r: 0, g: 0, b: 1, a: 0 });
+	expect(r.value).toBe("#0000FF00");
+});
 describe("composed colours with both parts aliased", () => {
 	const alias = (id: string) => ({ type: "VARIABLE_ALIAS", id });
 	const composed = (name: string, value: unknown) => ({
@@ -152,6 +258,25 @@ describe("parseResolveModes", () => {
 	it("matches names and IDs, exact then case-insensitive", () => {
 		const r = parseResolveModes({ "ZZ-PROBE-BRANDS": "Brand-B", "C:theme": "m:d" }, fixtureCollections);
 		expect("pins" in r && [...r.pins]).toEqual([["C:brand", "m:b"], ["C:theme", "m:d"]]);
+	});
+	it("an exact-case match wins over a case-insensitive one", () => {
+		const collection = (id: string, name: string, modes: string[]): ResolvableCollection => ({
+			id,
+			name,
+			modes: modes.map((m) => ({ modeId: `${id}:${m}`, name: m })),
+		});
+		// "Brand" and "brand" are different collections; "Dark" and "dark" are different modes.
+		const cs = [collection("C:1", "Brand", ["Dark", "dark"]), collection("C:2", "brand", ["Dark", "dark"])];
+		const pins = (input: Record<string, string>) => {
+			const r = parseResolveModes(input, cs);
+			return "pins" in r ? [...r.pins] : r.error;
+		};
+		expect(pins({ brand: "dark" })).toEqual([["C:2", "C:2:dark"]]);
+		expect(pins({ Brand: "Dark" })).toEqual([["C:1", "C:1:Dark"]]);
+		// No exact match: both collections fit case-insensitively, so it's ambiguous.
+		expect(pins({ BRAND: "dark" })).toMatch(/matches more than one collection \(C:1, C:2\)/);
+		// No exact mode name: the first case-insensitive match.
+		expect(pins({ brand: "DARK" })).toEqual([["C:2", "C:2:Dark"]]);
 	});
 	it("no input means no pins", () => {
 		const r = parseResolveModes(undefined, fixtureCollections);

@@ -117,6 +117,38 @@ describe("a plugin reply carrying Figma's 10 s error", () => {
 		});
 	});
 
+	it("a null entry and a non-string .error in data.errors pass through, and the other items are still explained", async () => {
+		const { server, reply } = setup();
+		const p = server.sendCommand("CREATE_STICKIES", {}, 1000);
+		const detail = { code: 7, text: FIGMA_10S };
+		reply({
+			result: {
+				success: true,
+				data: {
+					errors: [
+						null,
+						{ index: 1, error: 42 },
+						{ index: 2, error: null },
+						{ index: 3, error: detail },
+						{ index: 4, error: FIGMA_10S },
+					],
+				},
+			},
+		});
+		await expect(p).resolves.toEqual({
+			success: true,
+			data: {
+				errors: [
+					null,
+					{ index: 1, error: 42 },
+					{ index: 2, error: null },
+					{ index: 3, error: { code: 7, text: FIGMA_10S } }, // an object isn't a message: untouched
+					{ index: 4, error: FIGMA_10S + meaning(` ("Deck", K)`) },
+				],
+			},
+		});
+	});
+
 	it("per-item errors are explained even when the batch reports success", async () => {
 		const { server, reply } = setup();
 		const p = server.sendCommand("CREATE_STICKIES", {}, 1000);

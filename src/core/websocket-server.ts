@@ -878,9 +878,9 @@ export class FigmaWebSocketServer extends EventEmitter {
     this.emit('fileConnected', { fileKey, fileName: data.fileName, pluginVersion, forkPluginRevision, pluginUpdateAvailable });
   }
 
-  /** The most recent close of a named client's socket, or null when none has closed. */
+  /** The most recent close of a named client's socket, or null when none has closed. A copy: changing it doesn't change the record. */
   getLastClose(): { code: number; reason: string; fileKey: string | null; at: number } | null {
-    return this._lastClose;
+    return this._lastClose ? { ...this._lastClose } : null;
   }
 
   /**

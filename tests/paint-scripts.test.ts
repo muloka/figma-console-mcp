@@ -146,22 +146,24 @@ describe("buildSetPaintsScript", () => {
 		const { log } = await run(
 			{ nodeId: "1:1", target: "strokes", paints: [{ type: "SOLID", variableId: "VariableID:2:2" }] },
 			{
+				// strokeWeight is last here, so the order below comes from the script, not from this object.
 				boundVariables: {
-					strokeWeight: { type: "VARIABLE_ALIAS", id: "VariableID:9:2" },
 					strokeTopWeight: { type: "VARIABLE_ALIAS", id: "VariableID:9:1" },
 					strokeRightWeight: [{ type: "VARIABLE_ALIAS", id: "VariableID:9:1" }],
 					strokeBottomWeight: { type: "VARIABLE_ALIAS", id: "VariableID:9:1" },
 					strokeLeftWeight: { type: "VARIABLE_ALIAS", id: "VariableID:9:1" },
+					strokeWeight: { type: "VARIABLE_ALIAS", id: "VariableID:9:2" },
 				},
 			},
 		);
 		const binds = log.filter((e) => e.op.startsWith("setBoundVariable"));
-		expect(binds.map((e) => e.op).sort()).toEqual([
+		// strokeWeight is bound first, so a per-side binding is bound last and isn't overwritten by it.
+		expect(binds.map((e) => e.op)).toEqual([
+			"setBoundVariable strokeWeight",
+			"setBoundVariable strokeTopWeight",
+			"setBoundVariable strokeRightWeight",
 			"setBoundVariable strokeBottomWeight",
 			"setBoundVariable strokeLeftWeight",
-			"setBoundVariable strokeRightWeight",
-			"setBoundVariable strokeTopWeight",
-			"setBoundVariable strokeWeight",
 		]);
 		for (const b of binds) expect(typeof b.value).toBe("object");
 		expect(log.map((e) => e.op)).not.toContain("set strokeWeight");
@@ -291,11 +293,24 @@ describe("buildSetPaintsScript", () => {
 		...extra,
 	});
 
+	// Figma throws when a removed node's parent is read, so the script must check `removed` first.
+	const removedNode = {
+		id: "1:1",
+		name: "Rect",
+		type: "RECTANGLE",
+		removed: true,
+		fills: [],
+		strokes: [],
+		get parent(): never {
+			throw new Error("The node with id 1:1 does not exist");
+		},
+	};
+
 	it.each([
 		["a missing node", null, /Node not found: 1:1/],
 		["a node without strokes", { id: "1:1", name: "G", type: "GROUP", removed: false, parent: { type: "DOCUMENT", parent: null } }, /Node type GROUP does not support strokes/],
 		["a node that isn't on a page", offPage({}), /isn't on a page/],
-		["a removed node", offPage({ removed: true, parent: { type: "PAGE", parent: { type: "DOCUMENT", parent: null } } }), /was deleted/],
+		["a removed node", removedNode, /was deleted/],
 	])("refuses %s", async (_label, node, message) => {
 		const { error } = await run(
 			{ nodeId: "1:1", target: "strokes", paints: [{ type: "SOLID", color: "#FF0000" }] },

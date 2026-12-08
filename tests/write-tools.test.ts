@@ -563,6 +563,93 @@ describe("Write Tools", () => {
 				}
 			});
 
+			it("doesn't warn about an opaque colour part when figma_create_variable creates it", async () => {
+				for (const value of [COMPOSED, { color: "#36FF", opacity: ALIAS }, ALIAS_AT_50, BOTH_ALIASES]) {
+					const out = parseResult(await server._getTool("figma_create_variable").handler(inputs.figma_create_variable(value)));
+					expect(out.success).toBe(true);
+					expect(out).not.toHaveProperty("warning");
+				}
+			});
+
+			const TRANSLUCENT_WARNING = "The colour part is translucent, so Figma ignores the opacity: the opacity has no effect.";
+			const RGBA_36F8 = { r: 0x33 / 255, g: 0x66 / 255, b: 1, a: 0x88 / 255 };
+
+			it("a translucent #RGBA colour part (#36F8) is converted, and warned about", async () => {
+				const value = { color: "#36F8", opacity: COMPOSED.opacity };
+				const updated = parseResult(await server._getTool("figma_update_variable").handler(inputs.figma_update_variable(value)));
+				expect(mockConnector.updateVariable).toHaveBeenLastCalledWith("VariableID:1:1", "1:0", { color: RGBA_36F8, opacity: COMPOSED.opacity });
+				expect(updated.warning).toBe(TRANSLUCENT_WARNING);
+
+				const created = parseResult(await server._getTool("figma_create_variable").handler(inputs.figma_create_variable(value)));
+				expect(mockConnector.createVariable).toHaveBeenLastCalledWith(
+					"n",
+					"VariableCollectionId:1:0",
+					"COLOR",
+					expect.objectContaining({ valuesByMode: { "1:0": { color: RGBA_36F8, opacity: COMPOSED.opacity } } }),
+				);
+				expect(created.warning).toBe(`Mode "1:0": ${TRANSLUCENT_WARNING}`);
+
+				const named: Record<string, string> = {
+					figma_batch_update_variables: 'Variable "n" (mode "1:0")',
+					figma_batch_create_variables: 'Variable "n" (mode "1:0")',
+					figma_setup_design_tokens: 'Token "t" (mode "Light")',
+				};
+				for (const tool of BATCH_TOOLS) {
+					const { out, calls } = await runScript(tool, inputs[tool](value));
+					expect({ tool, calls, warnings: out.warnings }).toEqual({
+						tool,
+						calls: [{ modeId: "1:0", value: { color: RGBA_36F8, opacity: COMPOSED.opacity } }],
+						warnings: [`${named[tool]}: ${TRANSLUCENT_WARNING}`],
+					});
+				}
+			});
+
+			it("figma_create_variable warns once per translucent mode, in mode order", async () => {
+				const out = parseResult(
+					await server._getTool("figma_create_variable").handler({
+						name: "n",
+						collectionId: "VariableCollectionId:1:0",
+						resolvedType: "COLOR",
+						valuesByMode: {
+							"1:0": TRANSLUCENT, // #3366FF80
+							"1:1": COMPOSED, // opaque: no warning
+							"1:2": { color: "#36F8", opacity: ALIAS },
+							"1:3": ALIAS_AT_50,
+						},
+					}),
+				);
+				expect(out.warning).toBe(`Mode "1:0": ${TRANSLUCENT_WARNING} Mode "1:2": ${TRANSLUCENT_WARNING}`);
+			});
+
+			it.each([0, 100])("accepts an opacity of %i, the ends of the range", async (opacity) => {
+				const value = { color: ALIAS, opacity };
+				const updated = await server._getTool("figma_update_variable").handler(inputs.figma_update_variable(value));
+				expect(updated.isError).toBeFalsy();
+				expect(mockConnector.updateVariable).toHaveBeenLastCalledWith("VariableID:1:1", "1:0", value);
+				const created = await server._getTool("figma_create_variable").handler(inputs.figma_create_variable(value));
+				expect(created.isError).toBeFalsy();
+				expect(mockConnector.createVariable).toHaveBeenLastCalledWith(
+					"n",
+					"VariableCollectionId:1:0",
+					"COLOR",
+					expect.objectContaining({ valuesByMode: { "1:0": value } }),
+				);
+				for (const tool of BATCH_TOOLS) {
+					const { calls, out } = await runScript(tool, inputs[tool](value));
+					expect({ tool, calls }).toEqual({ tool, calls: [{ modeId: "1:0", value }] });
+					expect(out.error).toBeUndefined();
+				}
+			});
+
+			it.each([NaN, Infinity, -Infinity])("refuses an opacity of %p before anything is sent", async (opacity) => {
+				for (const tool of TOOLS) {
+					const res = await server._getTool(tool).handler(inputs[tool]({ color: ALIAS, opacity }));
+					expect({ tool, isError: res.isError }).toEqual({ tool, isError: true });
+					expect(parseResult(res).error).toMatch(/outside 0–100/);
+					nothingSent();
+				}
+			});
+
 			it("figma_batch_update_variables names the variable by ID in a warning when its update failed", async () => {
 				mockConnector.executeCodeViaUI.mockResolvedValue({
 					success: true,
@@ -932,10 +1019,7 @@ describe("Write Tools", () => {
 			expect(parseResult(result).error).toBe('Error: Fill variable not found: "VariableID:404".');
 		});
 
-		it.each([
-			["figma_set_fills", "Fill"],
-			["figma_set_strokes", "Stroke"],
-		])("%s says the plugin's name and what binding again does", (name) => {
+		it.each(["figma_set_fills", "figma_set_strokes"])("%s says the plugin's name and what binding again does", (name) => {
 			const tool = server._getTool(name);
 			expect(tool.description).toContain(PLUGIN_NAME);
 			expect(tool.description).not.toMatch(/the bridge/);
