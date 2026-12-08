@@ -915,8 +915,9 @@ describe("Write Tools", () => {
 			const item = tool.schema[name === "figma_set_fills" ? "fills" : "strokes"].element.shape;
 			expect(item.color.description).toContain("Ignored when variableId is set.");
 			expect(item.opacity.description).toContain(
-				"For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.",
+				"Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
 			);
+			expect(item.opacity.description).not.toMatch(/composed colour \(a colour at an opacity\), Figma replaces/);
 		});
 
 		it("figma_set_text passes text and optional fontSize", async () => {

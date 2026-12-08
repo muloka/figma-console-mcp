@@ -90,7 +90,7 @@ for (const input of inputs) {
     if (!variable) {
       throw new Error('${label} variable not found: "' + input.variableId + '". Pass a local variable id from figma_get_variables (e.g. "VariableID:1:23"). Library variables must be imported first via figma_import_library_variable.');
     }
-    // color is ignored: once the paints are cleared, the variable's colour shows.
+    // color and opacity are ignored: once the paints are cleared, Figma draws the variable's colour at the variable's own alpha.
     const base = { type: 'SOLID', color: { r: 0, g: 0, b: 0 }, opacity: input.opacity ?? 1 };
     paints.push(figma.variables.setBoundVariableForPaint(base, 'color', variable));
   } else {

@@ -190,8 +190,9 @@ const PAINT_SCRIPT_TIMEOUT_MS = 15000;
 
 const REBIND_NOTE = "Binding again to the variable a paint already uses keeps the variable's colour.";
 
-const COMPOSED_OPACITY_NOTE =
-	"For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.";
+/** Figma sets a bound paint's opacity from the variable, and sets it again on every mode switch or value change (checked live for 0.6.9). */
+const VARIABLE_OPACITY_NOTE =
+	"Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.";
 
 export interface WriteToolsOptions {
 	/** Called after a variable, collection, or mode write succeeds, and after every figma_execute run, so caches can invalidate immediately. */
@@ -2240,7 +2241,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 							opacity: z
 								.number()
 								.optional()
-								.describe("Opacity 0-1 (default: 1). " + COMPOSED_OPACITY_NOTE),
+								.describe("Opacity 0-1 (default: 1). " + VARIABLE_OPACITY_NOTE),
 							variableId: z
 								.string()
 								.optional()
@@ -2367,7 +2368,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 								.string()
 								.optional()
 								.describe("Hex color string. Optional when variableId is provided. Ignored when variableId is set."),
-							opacity: z.number().optional().describe("Opacity 0-1. " + COMPOSED_OPACITY_NOTE),
+							opacity: z.number().optional().describe("Opacity 0-1. " + VARIABLE_OPACITY_NOTE),
 							variableId: z
 								.string()
 								.optional()

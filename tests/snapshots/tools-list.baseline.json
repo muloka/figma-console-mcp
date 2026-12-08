@@ -1791,7 +1791,7 @@
                 "type": "string"
               },
               "opacity": {
-                "description": "Opacity 0-1 (default: 1). For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.",
+                "description": "Opacity 0-1 (default: 1). Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
                 "type": "number"
               },
               "variableId": {
@@ -1893,7 +1893,7 @@
                 "type": "string"
               },
               "opacity": {
-                "description": "Opacity 0-1. For a variable that's a composed colour (a colour at an opacity), Figma replaces this with the variable's alpha.",
+                "description": "Opacity 0-1. Ignored when variableId is set: Figma draws a variable's colour at the variable's own alpha, so a plain colour variable is fully opaque. For a translucent variable colour, bind a variable whose colour has an alpha, or a composed colour.",
                 "type": "number"
               },
               "variableId": {
