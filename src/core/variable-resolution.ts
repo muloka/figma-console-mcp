@@ -95,6 +95,7 @@ export function isComposedColor(value: unknown): value is { color: unknown; opac
 /** Figma applies a composed colour's opacity only when the colour is fully opaque. */
 export function composedAlpha(colorAlpha: number, opacityPercent: number): number {
 	if (colorAlpha < 1) return colorAlpha;
+	// Untested in Figma: an opacity outside 0–100. The alpha is clamped to 0–1.
 	return Math.min(1, Math.max(0, opacityPercent / 100));
 }
 
@@ -106,6 +107,9 @@ const isRgb = (value: unknown): value is { r: number; g: number; b: number; a?: 
 	return !!c && typeof c === "object" && typeof c.r === "number" && typeof c.g === "number" && typeof c.b === "number";
 };
 
+type Step<T> = { ok: true; value: T } | { ok: false; reason: string };
+type Rgba = { r: number; g: number; b: number; a: number };
+
 /** Resolve one variable in one mode of its own collection. */
 export function resolveVariableValue(
 	variable: ResolvableVariable,
@@ -114,8 +118,7 @@ export function resolveVariableValue(
 	aliasModes?: AliasModes,
 ): ResolvedValue {
 	const rowCollectionId = variable.variableCollectionId;
-	const aliasChain: AliasHop[] = [];
-	const visited: ResolvableVariable[] = [variable];
+	const aliasChain: AliasHop[] = []; // a composed colour's parts share it: the colour part's hops, then the opacity part's
 	let defaulted = false;
 
 	const result = (partial: Pick<ResolvedValue, "value" | "rgba" | "reason">): ResolvedValue => ({
@@ -126,56 +129,94 @@ export function resolveVariableValue(
 	});
 	const fail = (reason: string) => result({ value: null, reason });
 
-	let current: ResolvableVariable = variable;
-	let raw: unknown = variable.valuesByMode?.[modeId];
-	if (raw === undefined) {
+	/**
+	 * Follow alias hops from `raw`, a value held by `owner`, until it isn't an alias.
+	 * `visited` is the path so far and grows in place, so a part that needs a path of
+	 * its own passes a copy.
+	 */
+	const follow = (
+		owner: ResolvableVariable,
+		raw: unknown,
+		visited: ResolvableVariable[],
+	): Step<{ current: ResolvableVariable; raw: unknown }> => {
+		let current = owner;
+		while (isAlias(raw)) {
+			const target = ctx.variablesById.get(raw.id);
+			if (!target) {
+				return { ok: false, reason: `alias target \`${raw.id}\` isn't in this file (a library variable that hasn't been imported?)` };
+			}
+			if (visited.some((x) => x.id === target.id)) {
+				return { ok: false, reason: `alias cycle: ${[...visited, target].map((x) => x.name).join(" → ")}` };
+			}
+			if (aliasChain.length >= MAX_HOPS) return { ok: false, reason: `alias chain longer than ${MAX_HOPS}` };
+			visited.push(target);
+
+			const collection = ctx.collectionsById.get(target.variableCollectionId);
+			let readMode: string | null;
+			let source: "row" | "pin" | "default";
+			if (target.variableCollectionId === rowCollectionId) {
+				readMode = modeId;
+				source = "row";
+			} else if (ctx.pins.has(target.variableCollectionId)) {
+				readMode = ctx.pins.get(target.variableCollectionId)!;
+				source = "pin";
+			} else {
+				readMode = defaultModeIdOf(collection, target);
+				source = "default";
+			}
+			if (readMode === null) return { ok: false, reason: `\`${target.name}\` has no value for any mode` };
+
+			const readModeName = modeName(collection, readMode);
+			aliasChain.push({ variable: target.name, collection: collection?.name ?? target.variableCollectionId, mode: readModeName });
+			if (source !== "row" && (collection?.modes?.length ?? 0) > 1) {
+				if (source === "default") defaulted = true;
+				if (aliasModes && collection) {
+					aliasModes[collection.name] = { mode: readModeName, source: source === "pin" ? "resolveModes" : "default" };
+				}
+			}
+
+			current = target;
+			raw = target.valuesByMode?.[readMode];
+			if (raw === undefined) return { ok: false, reason: `\`${target.name}\` has no value for mode \`${readModeName}\`` };
+		}
+		return { ok: true, value: { current, raw } };
+	};
+
+	/** A colour value held by `owner`: a literal, or a composed colour whose parts resolve through `follow`. */
+	const colorOf = (owner: ResolvableVariable, raw: unknown, visited: ResolvableVariable[]): Step<Rgba> => {
+		if (isRgb(raw)) return { ok: true, value: { r: raw.r, g: raw.g, b: raw.b, a: typeof raw.a === "number" ? raw.a : 1 } };
+		if (!isComposedColor(raw)) return { ok: false, reason: `\`${owner.name}\` doesn't hold a colour value` };
+
+		// Untested in Figma: both parts aliases. Each part follows the same hop rules, with no special case.
+		const colorPath = [...visited];
+		const colorHop = follow(owner, raw.color, colorPath);
+		if (!colorHop.ok) return colorHop;
+		// Untested in Figma: a colour part that aliases another composed colour. colorOf recurses, then the alpha rule applies again.
+		const color = colorOf(colorHop.value.current, colorHop.value.raw, colorPath);
+		if (!color.ok) return color;
+
+		// Untested in Figma: an opacity alias whose value differs between modes. It follows the row's mode, pins and defaults like any alias.
+		const opacityHop = follow(owner, raw.opacity, [...visited]);
+		if (!opacityHop.ok) return opacityHop;
+		const opacity = opacityHop.value.raw;
+		if (typeof opacity !== "number") return { ok: false, reason: "opacity part didn't resolve to a number" };
+
+		return { ok: true, value: { ...color.value, a: composedAlpha(color.value.a, opacity) } };
+	};
+
+	const start = variable.valuesByMode?.[modeId];
+	if (start === undefined) {
 		return fail(`\`${variable.name}\` has no value for mode \`${modeName(ctx.collectionsById.get(rowCollectionId), modeId)}\``);
 	}
-
-	while (isAlias(raw)) {
-		const target = ctx.variablesById.get(raw.id);
-		if (!target) {
-			return fail(`alias target \`${raw.id}\` isn't in this file (a library variable that hasn't been imported?)`);
-		}
-		if (visited.some((x) => x.id === target.id)) {
-			return fail(`alias cycle: ${[...visited, target].map((x) => x.name).join(" → ")}`);
-		}
-		if (aliasChain.length >= MAX_HOPS) return fail(`alias chain longer than ${MAX_HOPS}`);
-		visited.push(target);
-
-		const collection = ctx.collectionsById.get(target.variableCollectionId);
-		let readMode: string | null;
-		let source: "row" | "pin" | "default";
-		if (target.variableCollectionId === rowCollectionId) {
-			readMode = modeId;
-			source = "row";
-		} else if (ctx.pins.has(target.variableCollectionId)) {
-			readMode = ctx.pins.get(target.variableCollectionId)!;
-			source = "pin";
-		} else {
-			readMode = defaultModeIdOf(collection, target);
-			source = "default";
-		}
-		if (readMode === null) return fail(`\`${target.name}\` has no value for any mode`);
-
-		const readModeName = modeName(collection, readMode);
-		aliasChain.push({ variable: target.name, collection: collection?.name ?? target.variableCollectionId, mode: readModeName });
-		if (source !== "row" && (collection?.modes?.length ?? 0) > 1) {
-			if (source === "default") defaulted = true;
-			if (aliasModes && collection) {
-				aliasModes[collection.name] = { mode: readModeName, source: source === "pin" ? "resolveModes" : "default" };
-			}
-		}
-
-		current = target;
-		raw = target.valuesByMode?.[readMode];
-		if (raw === undefined) return fail(`\`${target.name}\` has no value for mode \`${readModeName}\``);
-	}
+	const visited = [variable];
+	const end = follow(variable, start, visited);
+	if (!end.ok) return fail(end.reason);
+	const { current, raw } = end.value;
 
 	if (current.resolvedType === "COLOR") {
-		if (!isRgb(raw)) return fail(`\`${current.name}\` doesn't hold a colour value`);
-		const rgba = { r: raw.r, g: raw.g, b: raw.b, a: typeof raw.a === "number" ? raw.a : 1 };
-		return result({ value: formatColorHex(rgba), rgba });
+		const color = colorOf(current, raw, visited);
+		if (!color.ok) return fail(color.reason);
+		return result({ value: formatColorHex(color.value), rgba: color.value });
 	}
 	if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") return result({ value: raw });
 	return fail(`\`${current.name}\` doesn't hold a ${current.resolvedType} value`);

@@ -70,6 +70,68 @@ it("a chain of exactly 10 hops still resolves", () => {
 	const c = buildResolveContext(all, fixtureCollections);
 	expect(resolveVariableValue(all.find((x) => x.name === "x/long-1")!, "m:l", c).value).toBe("#FFFFFF");
 });
+it.each([
+	["t/composed-alias", "m:l", undefined, "#0000FF80"],
+	["t/composed-pct", "m:l", undefined, "#FF000066"],
+	["t/composed-semi", "m:l", undefined, "#00000080"], // 80% ignored: the colour part is translucent
+	["t/composed-mode", "m:l", undefined, "#FFFFFF80"],
+	["t/composed-mode", "m:d", undefined, "#00000080"],
+	["t/composed-cross", "m:l", undefined, "#FF000080"],
+	["t/composed-cross", "m:l", { "C:brand": "m:b" }, "#0000FF80"],
+])("%s in %s with pins %j is %s", (name, mode, pins, hex) => {
+	expect(resolveVariableValue(v(name), mode, ctx(pins)).value).toBe(hex); // 0.6.8 gave null
+});
+it("composed parts report defaulted and their hops", () => {
+	const r = resolveVariableValue(v("t/composed-cross"), "m:l", ctx());
+	expect(r.defaulted).toBe(true);
+	expect(r.aliasTo).toBe("b/accent");
+	expect(r.rgba).toEqual({ r: 1, g: 0, b: 0, a: 0.5 });
+});
+it("untested Figma cases: nested composed, out-of-range opacity, non-number opacity", () => {
+	const all = extraVariables();
+	const c = buildResolveContext(all, fixtureCollections);
+	const x = (n: string) => all.find((y) => y.name === n)!;
+	expect(resolveVariableValue(x("x/nested"), "m:l", c).value).toBe("#0000FF80"); // inner alpha 0.5 < 1, so 80% is ignored
+	expect(resolveVariableValue(x("x/over"), "m:l", c).value).toBe("#0000FF"); // clamped to alpha 1
+	const bad = resolveVariableValue(x("x/bad-opacity"), "m:l", c);
+	expect(bad.value).toBeNull();
+	expect(bad.reason).toMatch(/opacity/i);
+});
+describe("composed colours with both parts aliased", () => {
+	const alias = (id: string) => ({ type: "VARIABLE_ALIAS", id });
+	const composed = (name: string, value: unknown) => ({
+		id: `V:${name}`,
+		name,
+		resolvedType: "COLOR",
+		variableCollectionId: "C:theme",
+		valuesByMode: { "m:l": value },
+	});
+	const resolve = (extra: ReturnType<typeof composed>[], name: string) => {
+		const all = [...extraVariables(), ...extra];
+		return resolveVariableValue(all.find((y) => y.name === name)!, "m:l", buildResolveContext(all, fixtureCollections));
+	};
+	it("lists the colour part's hops, then the opacity part's", () => {
+		const r = resolve([composed("x-both", { color: alias("V:p-red"), opacity: alias("V:p-pct") })], "x-both");
+		expect(r.value).toBe("#FF000066");
+		expect(r.aliasChain.map((h) => h.variable)).toEqual(["p/red", "p/pct"]);
+		expect(r.aliasTo).toBe("p/red");
+	});
+	it("a variable used as the opacity of two nested composed colours isn't a cycle", () => {
+		const r = resolve(
+			[
+				composed("x-inner", { color: alias("V:p-red"), opacity: alias("V:p-pct") }),
+				composed("x-outer", { color: alias("V:x-inner"), opacity: alias("V:p-pct") }),
+			],
+			"x-outer",
+		);
+		expect(r.value).toBe("#FF000066");
+	});
+	it("a composed colour whose colour part aliases itself is a cycle", () => {
+		const r = resolve([composed("x-self", { color: alias("V:x-self"), opacity: 50 })], "x-self");
+		expect(r.value).toBeNull();
+		expect(r.reason).toMatch(/cycle/i);
+	});
+});
 it("formats colours as six-digit hex when opaque and eight when translucent", () => {
 	expect(formatColorHex({ r: 1, g: 0, b: 0 })).toBe("#FF0000");
 	expect(formatColorHex({ r: 0, g: 0, b: 0, a: 0.5 })).toBe("#00000080");
