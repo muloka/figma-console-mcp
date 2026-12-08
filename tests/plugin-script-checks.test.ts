@@ -13,10 +13,12 @@ import { join } from "node:path";
 import {
 	PLUGIN_GLOBALS,
 	inlineScript,
+	onclickTargets,
 	syntaxError,
 	undeclaredNames,
 	undefinedOnclickTargets,
 	undefinedWindowCalls,
+	windowCalls,
 } from "./helpers/plugin-script-checks";
 import { uiSection } from "./helpers/plugin-sections";
 
@@ -54,6 +56,22 @@ describe("the checks can fail", () => {
 		).toEqual(["gone"]);
 	});
 
+	it("windowCalls lists each window.<name>( call", () => {
+		expect(windowCalls("'A': function () { return window.a(); }, 'B': function () { return window.b(1) || window.a(); }")).toEqual([
+			"a",
+			"b",
+			"a",
+		]);
+	});
+
+	it("onclickTargets lists the function each onclick calls", () => {
+		expect(onclickTargets('<button onclick="go()">x</button><button onclick=\'stop(1)\'>y</button>')).toEqual(["go", "stop"]);
+	});
+
+	it("onclickTargets refuses an onclick it can't read, rather than skipping it", () => {
+		expect(() => onclickTargets('<button onclick="window.go()">x</button>')).toThrow(/onclick.*window\.go\(\)/);
+	});
+
 	it("undeclaredNames reports a call to an undeclared function", () => {
 		const found = undeclaredNames("foo();", { lib: ES2020, globals: PLUGIN_GLOBALS });
 		expect(found).toHaveLength(1);
@@ -78,13 +96,12 @@ describe("the plugin's scripts", () => {
 
 	it("every method-table call names a defined window function", () => {
 		const table = uiSection("method-table");
-		expect((table.match(/window\.[A-Za-z_$][\w$]*\s*\(/g) ?? []).length).toBeGreaterThanOrEqual(30);
+		expect(windowCalls(table).length).toBeGreaterThanOrEqual(30);
 		expect(undefinedWindowCalls(inlineScript(uiHtml), table)).toEqual([]);
 	});
 
 	it("every onclick names a defined function", () => {
-		const markup = uiHtml.slice(0, uiHtml.indexOf("<script>"));
-		expect((markup.match(/onclick="/g) ?? []).length).toBeGreaterThanOrEqual(6);
+		expect(onclickTargets(uiHtml).length).toBeGreaterThanOrEqual(6);
 		expect(undefinedOnclickTargets(uiHtml, inlineScript(uiHtml))).toEqual([]);
 	});
 

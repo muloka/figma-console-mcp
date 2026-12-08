@@ -47,18 +47,38 @@ function undefinedOf(names: string[], script: string): string[] {
 	return [...new Set(names)].filter((name) => !defines(script, name)).sort();
 }
 
-/** Names called as `window.<name>(` in `table` that `script` never defines. */
-export function undefinedWindowCalls(script: string, table: string): string[] {
-	const names = [...table.matchAll(new RegExp(`window\\.(${IDENT})\\s*\\(`, "g"))].map((m) => m[1]);
-	return undefinedOf(names, script);
+/** The name in each `window.<name>(` call in `table`, in order, repeats included. */
+export function windowCalls(table: string): string[] {
+	return [...table.matchAll(new RegExp(`window\\.(${IDENT})\\s*\\(`, "g"))].map((m) => m[1]);
 }
 
-/** Names called by an inline `onclick="<name>(` in the markup that `script` never defines. */
-export function undefinedOnclickTargets(html: string, script: string): string[] {
+/**
+ * The function each inline `onclick` in the markup (before the first
+ * `<script`) calls, in order. Throws on an onclick that doesn't start with
+ * `<name>(`, so a form the check can't read fails instead of going unchecked.
+ */
+export function onclickTargets(html: string): string[] {
 	const scriptAt = html.indexOf("<script");
 	const markup = scriptAt < 0 ? html : html.slice(0, scriptAt);
-	const names = [...markup.matchAll(new RegExp(`onclick="\\s*(${IDENT})\\s*\\(`, "g"))].map((m) => m[1]);
-	return undefinedOf(names, script);
+	const call = new RegExp(`^\\s*(${IDENT})\\s*\\(`);
+	return [...markup.matchAll(/\bonclick\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => {
+		const value = m[1] ?? m[2];
+		const name = call.exec(value)?.[1];
+		if (!name) {
+			throw new Error(`onclick ${JSON.stringify(value)} doesn't start with a call to a named function`);
+		}
+		return name;
+	});
+}
+
+/** Names called as `window.<name>(` in `table` that `script` never defines. */
+export function undefinedWindowCalls(script: string, table: string): string[] {
+	return undefinedOf(windowCalls(table), script);
+}
+
+/** Functions inline `onclick`s in the markup call that `script` never defines. */
+export function undefinedOnclickTargets(html: string, script: string): string[] {
+	return undefinedOf(onclickTargets(html), script);
 }
 
 /**
