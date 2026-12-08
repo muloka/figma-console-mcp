@@ -9,8 +9,10 @@ import {
 	cacheGeneration,
 	evictCacheEntry,
 	fileKeyOfCacheKey,
+	isVariablesCacheData,
 	setCacheIfCurrent,
 } from "../src/core/variables-cache";
+import { desktopVariablesCacheData, restVariablesCacheData } from "../src/core/figma-api";
 
 const entry = (data: any = { variables: [] }) => ({ data, timestamp: Date.now() });
 
@@ -188,5 +190,29 @@ describe("variablesCache stores", () => {
 				.map(({ at, line }) => `${at}: ${line.trim()}`),
 		);
 		expect(offenders).toEqual([]);
+	});
+});
+
+describe("VariablesCacheData (CacheData)", () => {
+	it("desktopVariablesCacheData builds the desktop_connection shape", () => {
+		const v = { id: "v1" };
+		const c = { id: "c1" };
+		expect(desktopVariablesCacheData("K", [v], [c], 5)).toEqual({
+			fileKey: "K",
+			source: "desktop_connection",
+			timestamp: 5,
+			variables: [v],
+			variableCollections: [c],
+		});
+	});
+
+	it("desktopVariablesCacheData defaults the timestamp to a number", () => {
+		expect(typeof desktopVariablesCacheData("K", [], []).timestamp).toBe("number");
+	});
+
+	it("isVariablesCacheData is true for both helpers' output and false for a ResolvedVariables", () => {
+		expect(isVariablesCacheData(desktopVariablesCacheData("K", [], []))).toBe(true);
+		expect(isVariablesCacheData(restVariablesCacheData("K", { variables: {}, variableCollections: {} }))).toBe(true);
+		expect(isVariablesCacheData({ collections: [], variables: [], summary: {} } as any)).toBe(false);
 	});
 });

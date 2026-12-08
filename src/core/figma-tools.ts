@@ -9,9 +9,9 @@ import { z } from "zod";
 import * as fs from "fs";
 import * as path from "path";
 import type { FigmaAPI, FigmaUrlInfo } from "./figma-api.js";
-import { extractFileKey, extractFigmaUrlInfo, formatVariables, restVariablesCacheData, formatComponentData, withTimeout } from "./figma-api.js";
+import { extractFileKey, extractFigmaUrlInfo, formatVariables, restVariablesCacheData, desktopVariablesCacheData, formatComponentData, withTimeout } from "./figma-api.js";
 import { createChildLogger } from "./logger.js";
-import { cacheGeneration, evictCacheEntry, setCacheIfCurrent } from "./variables-cache.js";
+import { cacheGeneration, evictCacheEntry, isVariablesCacheData, setCacheIfCurrent, type VariablesCacheData, type VariablesCacheEntry } from "./variables-cache.js";
 import { buildResolveContext, parseResolveModes, resolveVariablesForResponse, type AliasModes } from "./variable-resolution.js";
 import { identifiedError, withIdentity } from "./identity.js";
 import { fileKeyArg } from "./write-tools.js";
@@ -629,7 +629,7 @@ function paginateVariables(
  * Manage LRU cache eviction
  */
 function evictOldestCacheEntry(
-	cache: Map<string, { data: any; timestamp: number }>
+	cache: Map<string, VariablesCacheEntry>
 ): void {
 	if (cache.size >= MAX_CACHE_ENTRIES) {
 		// Find oldest entry
@@ -747,7 +747,7 @@ export function registerFigmaAPITools(
 	server: McpServer,
 	getFigmaAPI: () => Promise<FigmaAPI>,
 	getCurrentUrl: () => string | null,
-	variablesCache?: Map<string, { data: any; timestamp: number }>,
+	variablesCache?: Map<string, VariablesCacheEntry>,
 	options?: FigmaAPIToolsOptions,
 	getDesktopConnector?: (fileKey?: string) => Promise<any>,
 ) {
@@ -1247,7 +1247,7 @@ export function registerFigmaAPITools(
 				// =====================================================================
 				// CACHE-FIRST LOGIC: Check if we have cached data before fetching
 				// =====================================================================
-				let cachedData: any = null;
+				let cachedData: VariablesCacheData | null = null;
 				let shouldFetch = true;
 
 				if (variablesCache && !parseFromConsole) {
@@ -1256,7 +1256,7 @@ export function registerFigmaAPITools(
 					if (cacheEntry) {
 						const isValid = isCacheValid(cacheEntry.timestamp);
 
-						if (isValid && !refreshCache) {
+						if (isValid && !refreshCache && isVariablesCacheData(cacheEntry.data)) {
 							// Cache hit! Use cached data
 							cachedData = cacheEntry.data;
 							shouldFetch = false;
@@ -1952,13 +1952,12 @@ export function registerFigmaAPITools(
 							);
 
 							// Prepare data for caching (using the raw data, not enriched)
-							const dataForCache = {
+							const dataForCache = desktopVariablesCacheData(
 								fileKey,
-								source: "desktop_connection",
-								timestamp: variableData.timestamp || Date.now(),
-								variables: variableData.variables,
-								variableCollections: variableData.variableCollections,
-							};
+								variableData.variables,
+								variableData.variableCollections,
+								variableData.timestamp || Date.now(),
+							);
 
 							// Store in cache with LRU eviction, unless a write or edit
 							// invalidated the cache while this read ran.

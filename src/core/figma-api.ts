@@ -5,6 +5,7 @@
 
 import { PLUGIN_NAME } from "./plugin-name.js";
 import { createChildLogger } from './logger.js';
+import type { VariablesCacheData } from "./variables-cache.js";
 
 const logger = createChildLogger({ component: 'figma-api' });
 
@@ -583,13 +584,7 @@ export class FigmaAPI {
 export function restVariablesCacheData(
   fileKey: string,
   local: any,
-): {
-  fileKey: string;
-  source: "rest_api";
-  timestamp: number;
-  variables: any[];
-  variableCollections: any[];
-} {
+): VariablesCacheData {
   const formatted = formatVariables(local);
   return {
     fileKey,
@@ -598,6 +593,20 @@ export function restVariablesCacheData(
     variables: (formatted.variables || []).map((v: any) => ({ ...v })),
     variableCollections: (formatted.collections || []).map((c: any) => ({ ...c })),
   };
+}
+
+/**
+ * The entry every Desktop Bridge store puts in the variables cache: the same
+ * shape `restVariablesCacheData` returns, so every reader of one cache key
+ * sees one shape. `timestamp` is when the data was read (default: now).
+ */
+export function desktopVariablesCacheData(
+  fileKey: string,
+  variables: any[],
+  variableCollections: any[],
+  timestamp: number = Date.now(),
+): VariablesCacheData {
+  return { fileKey, source: "desktop_connection", timestamp, variables, variableCollections };
 }
 
 /**

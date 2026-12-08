@@ -9,6 +9,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import { extractFileKey } from "./figma-api.js";
+import type { VariablesCacheEntry } from "./variables-cache.js";
 import { createChildLogger } from "./logger.js";
 import { EnrichmentService } from "./enrichment/index.js";
 import type { EnrichmentOptions, EnrichedComponent } from "./types/enriched.js";
@@ -2688,7 +2689,7 @@ export function registerDesignCodeTools(
 	server: McpServer,
 	getFigmaAPI: () => Promise<FigmaAPI>,
 	getCurrentUrl: () => string | null,
-	variablesCache?: Map<string, { data: any; timestamp: number }>,
+	variablesCache?: Map<string, VariablesCacheEntry>,
 	options?: { isRemoteMode?: boolean },
 	getDesktopConnector?: () => Promise<any>,
 ): void {

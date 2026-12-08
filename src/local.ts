@@ -36,6 +36,7 @@ import {
 	extractFileKey,
 	extractFigmaUrlInfo,
 	restVariablesCacheData,
+	desktopVariablesCacheData,
 } from "./core/figma-api.js";
 import { registerFigmaAPITools } from "./core/figma-tools.js";
 import { registerDesignCodeTools } from "./core/design-code-tools.js";
@@ -71,7 +72,7 @@ import {
 	searchComponents,
 } from "./core/design-system-manifest.js";
 import { ensureManifest, type ManifestBuildResult } from "./core/manifest-build.js";
-import { VariablesCache, cacheGeneration, setCacheIfCurrent } from "./core/variables-cache.js";
+import { VariablesCache, cacheGeneration, isVariablesCacheData, setCacheIfCurrent } from "./core/variables-cache.js";
 import {
 	DEFAULT_WS_PORT,
 	getPortRange,
@@ -3089,7 +3090,11 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 				// Check cache first (works for both Desktop Bridge and REST API data)
 				const cacheEntry = this.variablesCache.get(fileKey);
-				if (cacheEntry && Date.now() - cacheEntry.timestamp < 5 * 60 * 1000) {
+				if (
+					cacheEntry &&
+					Date.now() - cacheEntry.timestamp < 5 * 60 * 1000 &&
+					isVariablesCacheData(cacheEntry.data)
+				) {
 					const cached = cacheEntry.data;
 					return {
 						variables: cached.variables,
@@ -3109,10 +3114,11 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						// Cache the desktop result, unless the cache was invalidated
 						// while it was read
 						setCacheIfCurrent(this.variablesCache, fileKey, {
-							data: {
-								variables: desktopResult.variables,
-								variableCollections: desktopResult.variableCollections,
-							},
+							data: desktopVariablesCacheData(
+								fileKey,
+								desktopResult.variables,
+								desktopResult.variableCollections,
+							),
 							timestamp: Date.now(),
 						}, startedAt);
 
@@ -3191,7 +3197,11 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 					// 1. Check cache first
 					const cacheEntry = this.variablesCache.get(fileKey);
-					if (cacheEntry && Date.now() - cacheEntry.timestamp < 5 * 60 * 1000) {
+					if (
+						cacheEntry &&
+						Date.now() - cacheEntry.timestamp < 5 * 60 * 1000 &&
+						isVariablesCacheData(cacheEntry.data)
+					) {
 						const cached = cacheEntry.data;
 						variables = cached.variables;
 						collections = cached.variableCollections || [];
@@ -3209,10 +3219,11 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 							if (desktopResult.success && desktopResult.variables) {
 								setCacheIfCurrent(this.variablesCache, fileKey, {
-									data: {
-										variables: desktopResult.variables,
-										variableCollections: desktopResult.variableCollections,
-									},
+									data: desktopVariablesCacheData(
+										fileKey,
+										desktopResult.variables,
+										desktopResult.variableCollections,
+									),
 									timestamp: Date.now(),
 								}, startedAt);
 								variables = desktopResult.variables;

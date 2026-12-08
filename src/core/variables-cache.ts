@@ -12,10 +12,30 @@
  * another. A `vars:<fileKey>` key counts as part of `<fileKey>`.
  */
 import { FileGenerations } from "./file-generations.js";
+import type { ResolvedVariables } from "./variable-resolver.js";
 
-export interface VariablesCacheEntry {
-	data: any;
+/**
+ * What every plain `<fileKey>` entry holds: the Desktop Bridge shape, with
+ * variables and collections as arrays. Build one with `desktopVariablesCacheData`
+ * or `restVariablesCacheData` (src/core/figma-api.ts).
+ */
+export interface VariablesCacheData {
+	fileKey: string;
+	source: "rest_api" | "desktop_connection";
 	timestamp: number;
+	variables: any[];
+	variableCollections: any[];
+}
+
+/** A `<fileKey>` key holds a `VariablesCacheData`; a `vars:<fileKey>` key holds a `ResolvedVariables`. */
+export interface VariablesCacheEntry {
+	data: VariablesCacheData | ResolvedVariables;
+	timestamp: number;
+}
+
+/** Whether `d` is a `VariablesCacheData` rather than a `ResolvedVariables`: only it carries `fileKey`. */
+export function isVariablesCacheData(d: VariablesCacheEntry["data"]): d is VariablesCacheData {
+	return "fileKey" in d;
 }
 
 const VARS_PREFIX = "vars:";

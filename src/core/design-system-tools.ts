@@ -12,8 +12,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import { extractFileKey, formatComponentData } from "./figma-api.js";
-import { resolveFormattedVariables } from "./variable-resolver.js";
-import { cacheGeneration, setCacheIfCurrent } from "./variables-cache.js";
+import { resolveFormattedVariables, type ResolvedVariables } from "./variable-resolver.js";
+import { cacheGeneration, isVariablesCacheData, setCacheIfCurrent, type VariablesCacheEntry } from "./variables-cache.js";
 import { createChildLogger } from "./logger.js";
 
 const logger = createChildLogger({ component: "design-system-tools" });
@@ -554,7 +554,7 @@ export function registerDesignSystemTools(
 	server: McpServer,
 	getFigmaAPI: () => Promise<FigmaAPI>,
 	getCurrentUrl: () => string | null,
-	variablesCache?: Map<string, { data: any; timestamp: number }>,
+	variablesCache?: Map<string, VariablesCacheEntry>,
 	options?: { isRemoteMode?: boolean },
 	getDesktopConnector?: () => Promise<any>,
 ): void {
@@ -644,13 +644,11 @@ export function registerDesignSystemTools(
 
 						// Check cache first
 						const cacheKey = `vars:${resolvedFileKey}`;
-						let formatted:
-							| { collections: any[]; variables: any[]; summary: any }
-							| null = null;
+						let formatted: ResolvedVariables | null = null;
 
 						if (variablesCache) {
 							const cached = variablesCache.get(cacheKey);
-							if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
+							if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000 && !isVariablesCacheData(cached.data)) {
 								formatted = cached.data;
 								logger.info("Using cached variables data");
 							}
