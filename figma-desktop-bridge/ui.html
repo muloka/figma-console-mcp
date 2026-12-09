@@ -2343,10 +2343,12 @@
     // `action` is the one windowStatus() gave the button: 'pause' runs the
     // pause path, 'resume' and 'retry' the resume path.
     // `event` is the click, when there is one. The second click of a
-    // double-click (detail > 1) must not undo a Resume's Pause; a key press
-    // (detail 0) or a call with no event still resumes.
+    // double-click (detail > 1) is ignored whatever the action: after a
+    // Resume or Try again the button turns to Pause within milliseconds, so
+    // the second click would pause what the first started. A key press
+    // (detail 0), a single click and a call with no event still act.
     function toggleLocalConnection(action, event) {
-      if (action === 'resume' && event && event.detail > 1) return;
+      if (event && event.detail > 1) return;
       if (action === 'pause') {
         // Pause shows as soon as a server connects, before the press's poller
         // has noticed; pausing then ends that press.

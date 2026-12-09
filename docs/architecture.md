@@ -32,7 +32,7 @@ Figma splits every plugin into two isolated runtimes, which shapes the bridge de
 
 ### Wire protocol & timeout propagation
 
-1. **Server → `ui.html` (WebSocket):** `{ id, method, params, timeoutMs }`. Every command carries its real server-side budget (`timeoutMs`) so long operations — such as 300 s variable/component scans, 120 s lint/audit runs, or variant-scaled component-set builds — aren't cut off at a fixed 30 s default.
+1. **Server → `ui.html` (WebSocket):** `{ id, method, params, timeoutMs }`. Every command carries its real server-side budget (`timeoutMs`) so long operations — such as 300 s variable/component scans (302 s on the server), 120 s lint/audit runs, or variant-scaled component-set builds — aren't cut off at a fixed 30 s default. Each command's server budget is the plugin's own budget for it plus 2 s (default 17 s against the plugin's 15 s), so the plugin's reply, Figma's own error or the plugin's time-out arrives first; `tests/command-timeouts.test.ts` enforces it.
 2. **`ui.html` → `code.js` (`postMessage`):** correlates requests by `requestId` and races the worker against `timeoutMs + 5 s` so method-specific worker timeouts fire first.
 3. **`code.js` → `ui.html` → Server:** returns `{ id, result }` or `{ id, error }` (forwarding `resultAnalysis` and `fileContext` on `EXECUTE_CODE`).
 4. **Unsolicited plugin events:** `FILE_INFO`, `VARIABLES_DATA`, `DOCUMENT_CHANGE`, `METADATA_CHANGE`, `CONSOLE_CAPTURE`, `SELECTION_CHANGE`, and `PAGE_CHANGE` broadcast to every connected MCP server.

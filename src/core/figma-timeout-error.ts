@@ -83,7 +83,7 @@ export function explainShortTimeout(
 	if ("script" in lookup) {
 		return (
 			`${message}${stop} If the script looks up a node id that isn't in the file it ran in${where}, ${TIMEOUT_NOTE_MARK}, longer than this limit.` +
-			" Check the ids the script uses, or run it through figma_execute with a timeout of 15000 or more to get Figma's own answer."
+			` Check the ids the script uses, or run it through figma_execute with a timeout of ${NODE_LOOKUP_TIMEOUT_MS} or more to get Figma's own answer.`
 		);
 	}
 	return (

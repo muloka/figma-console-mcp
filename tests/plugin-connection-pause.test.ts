@@ -97,6 +97,7 @@ interface Client {
 	};
 	handshake: jest.Mock;
 	renderVersionLine: jest.Mock;
+	log: jest.Mock;
 }
 
 function start(fetchImpl: (url: string) => Promise<unknown> = fakeFetch): Client {
@@ -104,7 +105,8 @@ function start(fetchImpl: (url: string) => Promise<unknown> = fakeFetch): Client
 	const handshake = jest.fn(() => Promise.resolve({ success: true, fileInfo: { fileKey: "k" } }));
 	const renderVersionLine = jest.fn();
 	let dial: Client["dial"] | null = null;
-	const quiet = { log: () => {}, warn: () => {}, error: () => {} };
+	const log = jest.fn();
+	const quiet = { log, warn: () => {}, error: () => {} };
 	new Function(
 		"window",
 		"WebSocket",
@@ -134,7 +136,7 @@ function start(fetchImpl: (url: string) => Promise<unknown> = fakeFetch): Client
 		},
 	);
 	if (!dial) throw new Error("the connection IIFE didn't run to its end");
-	return { window, dial, handshake, renderVersionLine };
+	return { window, dial, handshake, renderVersionLine, log };
 }
 
 const live = (c: Client) => (c.window.__wsGetActiveConnections() as Array<{ ws: FakeSocket }>).length;
@@ -280,7 +282,10 @@ describe("a fast Pause and Resume", () => {
 		sock.readyState = 3;
 		const dialled = FakeSocket.all.length;
 		pauseThenResume(c);
+		c.log.mockClear();
 		sock.onclose?.({ code: 1006, reason: "" });
+		// The stale close returns before removeConnection and its log line.
+		expect(c.log.mock.calls.filter((a) => String(a[0]).includes("disconnected from port"))).toEqual([]);
 		await jest.advanceTimersByTimeAsync(1500);
 
 		// The Resume scan's dial, and no same-port retry.

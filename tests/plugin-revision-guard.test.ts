@@ -22,7 +22,7 @@ const REVISION_HASHES: Record<number, string> = {
 	1: "48377a0eda2dcdfba89e44676d1fc2fab509ea3c58e269da875046a662bd34e7",
 	2: "951236603fa66f6ae467fc2af1fa17dec766ccadca5e7b4c936319732816a543",
 	3: "ac2658d00c28ffe52b1308b9de744a2142fa6f03003b2eac85d593a0f8b6f8d2",
-	4: "4f57c23f2347f1f1c43d051d1121222549244aea53c139797cf12b8eed1f95a7",
+	4: "b17b79571e06383e2c6c62d1ab30943ec5f2532114064f522562cdb6e1c3c09a",
 };
 
 function pluginFilesHash(): string {

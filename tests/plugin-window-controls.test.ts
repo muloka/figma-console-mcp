@@ -292,6 +292,38 @@ describe("the connection button", () => {
 		expect(window.__wsManualScan).toHaveBeenCalledTimes(1);
 	});
 
+	it("a double-click on Resume doesn't pause once a server connects", () => {
+		const { api, window, conns } = load();
+		api.toggle("pause");
+		(window.__wsDisconnectAll as jest.Mock).mockClear();
+		api.toggle("resume", { detail: 1 });
+		conns.push({ ws: { readyState: 1 } }); // connects; the button now says Pause
+		jest.advanceTimersByTime(50);
+		api.toggle("pause", { detail: 2 });
+		expect(window.__wsDisconnectAll).not.toHaveBeenCalled();
+		expect(api.state().ctaState).not.toBe("paused");
+	});
+
+	it("a double-click on Try again doesn't pause", () => {
+		const { api, window, conns } = load();
+		api.toggle("retry", { detail: 1 });
+		conns.push({ ws: { readyState: 1 } });
+		jest.advanceTimersByTime(50);
+		api.toggle("pause", { detail: 2 });
+		expect(window.__wsDisconnectAll).not.toHaveBeenCalled();
+		expect(api.state().ctaState).not.toBe("paused");
+	});
+
+	it("a key press still pauses", () => {
+		const { api, window, conns } = load();
+		api.toggle("resume", { detail: 1 });
+		conns.push({ ws: { readyState: 1 } });
+		jest.advanceTimersByTime(1000);
+		api.toggle("pause", { detail: 0 });
+		expect(window.__wsDisconnectAll).toHaveBeenCalledTimes(1);
+		expect(api.state().ctaState).toBe("paused");
+	});
+
 	it("Resume logs Connected once the connection is live", () => {
 		const { api, conns, logged } = load();
 		api.toggle("resume");

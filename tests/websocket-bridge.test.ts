@@ -851,7 +851,7 @@ describe('WebSocketConnector.readVariables', () => {
     variableCollections: [],
   };
 
-  test('readVariables sends REFRESH_VARIABLES to the target file with a 300 s budget', async () => {
+  test('readVariables sends REFRESH_VARIABLES to the target file with a 302 s budget (300 s in the plugin plus 2 s)', async () => {
     const { connector, sendCommand } = connectorWith(async () => ({ success: true, data: SNAPSHOT }));
     await connector.readVariables('FILE_A');
     expect(sendCommand).toHaveBeenCalledWith('REFRESH_VARIABLES', {}, 302000, 'FILE_A');
