@@ -1,4 +1,5 @@
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
+import { hintUnlessDeleted } from "./deleted-node-hint.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -1745,7 +1746,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									success: true,
 									message:
 										result.warnings && result.warnings.length
-											? "Component instantiated, but some overrides did not apply (see warnings)"
+											? "Component instantiated, with warnings (see warnings)"
 											: "Component instantiated successfully",
 									instance: result.instance,
 									...(result.warnings && result.warnings.length
@@ -1759,16 +1760,16 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to instantiate component");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error:
-										error instanceof Error ? error.message : String(error),
+									error: errorText,
 									message: "Failed to instantiate component",
-									hint: "Make sure the component key is correct and the " + PLUGIN_NAME_WITH_OLD + " plugin is running",
+									hint: hintUnlessDeleted(errorText, "Make sure the component key is correct and the " + PLUGIN_NAME_WITH_OLD + " plugin is running"),
 								},
 							),
 						},
@@ -1831,15 +1832,15 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to set description");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error:
-										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the node supports descriptions (components, component sets, styles)",
+									error: errorText,
+									hint: hintUnlessDeleted(errorText, "Make sure the node supports descriptions (components, component sets, styles)"),
 								},
 							),
 						},
@@ -1945,15 +1946,15 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to add component property");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error:
-										error instanceof Error ? error.message : String(error),
-									hint: "Cannot add properties to variant components. Add to the parent component set instead.",
+									error: errorText,
+									hint: hintUnlessDeleted(errorText, "Cannot add properties to variant components. Add to the parent component set instead."),
 								},
 							),
 						},
@@ -2088,15 +2089,15 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to delete component property");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error:
-										error instanceof Error ? error.message : String(error),
-									hint: "Cannot delete VARIANT properties. BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT can be deleted.",
+									error: errorText,
+									hint: hintUnlessDeleted(errorText, "Cannot delete VARIANT properties. BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT can be deleted."),
 								},
 							),
 						},
@@ -2662,15 +2663,15 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to set text content");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error:
-										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the node is a TEXT node",
+									error: errorText,
+									hint: hintUnlessDeleted(errorText, "Make sure the node is a TEXT node"),
 								},
 							),
 						},
@@ -2746,15 +2747,15 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to create child node");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error:
-										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the parent node supports children (frames, groups, etc.)",
+									error: errorText,
+									hint: hintUnlessDeleted(errorText, "Make sure the parent node supports children (frames, groups, etc.)"),
 								},
 							),
 						},
@@ -2832,6 +2833,9 @@ if (componentSet.removed) {
 if (componentSet.type !== "COMPONENT_SET") {
 	return { error: "Component set not found. Provide componentSetId, componentSetName, or select a component set." };
 }
+if (componentSet.remote === true) {
+	return { error: "The component set is from a library, so it can't be arranged in this file." };
+}
 
 // The set's own page: by id the set can be on any page. The plugin runs with
 // documentAccess "dynamic-page", so the page is loaded before anything on it
@@ -2845,7 +2849,7 @@ while (page) {
 	page = page.parent;
 }
 if (!page) {
-	return { error: "Component set is not on a page." };
+	return { error: "The component set was deleted. Call figma_search_components for current IDs." };
 }
 await page.loadAsync();
 const onCurrentPage = page.id === figma.currentPage.id;

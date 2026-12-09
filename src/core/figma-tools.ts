@@ -3,6 +3,7 @@
  * MCP tool definitions for Figma REST API data extraction
  */
 
+import { hintUnlessDeleted } from "./deleted-node-hint.js";
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, PLUGIN_MENU_PATH } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -3967,13 +3968,13 @@ export function registerFigmaAPITools(
 							text: JSON.stringify({
 								error: errorMessage,
 								message: "Failed to set instance properties via the " + PLUGIN_NAME + " plugin",
-								suggestions: [
+								suggestions: hintUnlessDeleted(errorMessage, [
 									"Verify the node is a component INSTANCE (not a regular frame)",
 									"Check available properties with figma_get_component first",
 									"Ensure property names match exactly (case-sensitive)",
 									"For TEXT properties, provide string values",
 									"For BOOLEAN properties, provide true/false",
-								],
+								]),
 							}),
 						},
 					],

@@ -1,3 +1,4 @@
+import { hintUnlessDeleted } from "./deleted-node-hint.js";
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { IS_DELETED_NODE_SOURCE } from "./deleted-node-script.js";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -86,13 +87,14 @@ export function registerSlotTools(
 				};
 			} catch (error) {
 				logger.error({ error }, "figma_create_slot failed");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify({
-								error: error instanceof Error ? error.message : String(error),
-								hint: "Target a COMPONENT node (standalone or a variant inside a COMPONENT_SET). Ensure Figma Desktop supports Slots.",
+								error: errorText,
+								hint: hintUnlessDeleted(errorText, "Target a COMPONENT node (standalone or a variant inside a COMPONENT_SET). Ensure Figma Desktop supports Slots."),
 							}),
 						},
 					],
@@ -219,17 +221,18 @@ export function registerSlotTools(
 				};
 			} catch (error) {
 				logger.error({ error }, "figma_append_to_slot failed");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify({
-								error: error instanceof Error ? error.message : String(error),
-								hints: [
+								error: errorText,
+								hints: hintUnlessDeleted(errorText, [
 									"Use figma_get_slots on the instance to find slot IDs/names",
 									"Clone instances or frames — not raw ComponentNodes",
 									"SLOT properties cannot be set via figma_set_instance_properties",
-								],
+								]),
 							}),
 						},
 					],

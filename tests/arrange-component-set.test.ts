@@ -562,6 +562,34 @@ describe("figma_arrange_component_set and a removed set", () => {
 			error: expect.stringMatching(/was deleted/),
 		});
 	});
+
+	it("a set with no page is called deleted", async () => {
+		const fake = createFakeFigma();
+		const set = componentSet(fake, fake.figma.currentPage, "Button");
+		(set as any).parent = null;
+		await expect(arrange(fake, { componentSetId: set.id })).resolves.toEqual({
+			error: expect.stringMatching(/was deleted.*figma_search_components/),
+		});
+	});
+
+	it("a library set is refused as a library set", async () => {
+		const fake = createFakeFigma();
+		const set = componentSet(fake, fake.figma.currentPage, "Button");
+		(set as any).parent = null;
+		(set as any).remote = true;
+		const reply = await arrange(fake, { componentSetId: set.id });
+		expect(reply.error).toMatch(/from a library/);
+		expect(reply.error).not.toMatch(/deleted/);
+	});
+
+	it("a set under a removed page is called deleted", async () => {
+		const fake = createFakeFigma();
+		const set = componentSet(fake, fake.figma.currentPage, "Button");
+		fake.figma.currentPage.removed = true;
+		await expect(arrange(fake, { componentSetId: set.id })).resolves.toEqual({
+			error: expect.stringMatching(/was deleted/),
+		});
+	});
 });
 
 describe("figma_create_component_set with autoArrange", () => {
