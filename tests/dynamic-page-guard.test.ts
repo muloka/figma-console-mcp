@@ -72,9 +72,6 @@ const ALLOW = "dynamic-page-guard: allow";
  * fails while an entry no longer matches a finding.
  */
 const KNOWN_FINDINGS: { file: string; text: string }[] = [
-	// LINT_DESIGN's token-misuse rule: the lookup throws under dynamic-page and
-	// a try swallows it, so the rule never reports anything (#34).
-	{ file: "figma-desktop-bridge/code.js", text: "var tmVar = figma.variables.getVariableById(tmVarId);" },
 ];
 const DTO_WINDOW = 25;
 

@@ -4435,7 +4435,7 @@ figma.ui.onmessage = async (msg) => {
         'wcag-reflow': 'Frame uses fixed positioning without auto-layout. Content must support 400% zoom on 1280px viewport (equivalent to 320px minimum width) without horizontal scrolling or loss of content (WCAG 1.4.10)',
         'wcag-reading-order': 'Visual position of elements does not match layer order. Keyboard navigation and screen reader order must follow a logical sequence (WCAG 1.3.2)',
         'wcag-disabled-no-context': 'Disabled variant has no tooltip, helper text, or annotation explaining why the element is disabled. Use aria-disabled (not HTML disabled) to keep the element focusable for screen readers, and add a tooltip so all users understand the disabled reason.',
-        'token-misuse': 'Variable name prefix does not match its usage context (e.g., a bg/* token used as a text fill, or a text/* token used as a background). This may cause contrast issues and indicates a misbound token.',
+        'token-misuse': 'A color variable\'s name says one role and the layer uses it for another: a background, surface or container variable as a text fill, or a text or foreground variable as a frame\'s background. The role is read from words anywhere in the name (tokenRoles sets the words). This may cause contrast issues and indicates a misbound token.',
         'hardcoded-color': 'Fill color is not bound to a variable or style',
         'no-text-style': 'Text node is not using a text style',
         'default-name': 'Node has a default Figma name (e.g., "Frame 1")',
@@ -4571,7 +4571,6 @@ figma.ui.onmessage = async (msg) => {
       // ---- Collect context (styles and variables for design-system rules) ----
       var paintStyleIds = {};
       var textStyleIds = {};
-      var variableIds = {};
 
       if (activeRuleSet['hardcoded-color'] || activeRuleSet['no-text-style']) {
         try {
@@ -4587,13 +4586,33 @@ figma.ui.onmessage = async (msg) => {
             textStyleIds[textStyles[ti].id] = true;
           }
         } catch (e) { /* ignore */ }
+      }
 
-        try {
-          var localVars = await figma.variables.getLocalVariablesAsync();
-          for (var vi = 0; vi < localVars.length; vi++) {
-            variableIds[localVars[vi].id] = true;
-          }
-        } catch (e) { /* ignore */ }
+      // ---- token-misuse context: role lists, and local variable names ----
+      var tmRoles = (msg.tokenRoles && typeof msg.tokenRoles === 'object' &&
+        Array.isArray(msg.tokenRoles.background) && Array.isArray(msg.tokenRoles.foreground) &&
+        Array.isArray(msg.tokenRoles.neither)) ? msg.tokenRoles : null;
+      var tmHasVariables = false;
+      try { tmHasVariables = !!figma.variables; } catch (e) { /* no variables API */ }
+      var skippedRules = [];
+      var tmRuns = false;
+      var tmLocalNames = {};
+      var tmLibraryCandidates = [];
+      if (activeRuleSet['token-misuse'] && tmHasVariables) {
+        if (tmRoles) {
+          tmRuns = true;
+          try {
+            var tmLocals = await figma.variables.getLocalVariablesAsync();
+            for (var tli = 0; tli < tmLocals.length; tli++) {
+              tmLocalNames[tmLocals[tli].id] = tmLocals[tli].name;
+            }
+          } catch (e) { tmLocalNames = {}; }
+        } else {
+          skippedRules.push({
+            rule: 'token-misuse',
+            reason: 'No token role lists came with this lint call, so token-misuse was skipped.'
+          });
+        }
       }
 
       // ---- Findings storage ----
@@ -4606,6 +4625,32 @@ figma.ui.onmessage = async (msg) => {
       var totalFindings = 0;
       var nodesScanned = 0;
       var truncated = false;
+
+      // ---- token-misuse judging: a finding for one layer and variable name, or null ----
+      function tmFinding(id, name, type, variableName) {
+        var role = tokenRoleOf(variableName, tmRoles);
+        if (type === 'TEXT' && role === 'background') {
+          return {
+            id: id,
+            name: name,
+            variable: variableName,
+            usage: 'text fill',
+            expectedPrefix: 'a foreground name, with one of: ' + tmRoles.foreground.join(', '),
+            suggestion: 'This text\'s fill uses "' + variableName + '", whose name reads as a background color. Bind it to a foreground (text) variable instead.'
+          };
+        }
+        if (type !== 'TEXT' && role === 'foreground') {
+          return {
+            id: id,
+            name: name,
+            variable: variableName,
+            usage: 'background fill',
+            expectedPrefix: 'a background name, with one of: ' + tmRoles.background.join(', '),
+            suggestion: 'This layer\'s background uses "' + variableName + '", whose name reads as a text (foreground) color. Bind it to a background or surface variable instead.'
+          };
+        }
+        return null;
+      }
 
       // ---- Tree walk ----
       function walkNode(node, depth) {
@@ -5160,58 +5205,30 @@ figma.ui.onmessage = async (msg) => {
 
         // ---- Design System checks ----
 
-        // token-misuse: Variable name prefix doesn't match usage context
-        if (activeRuleSet['token-misuse'] && !isPage && !isSection && !truncated) {
+        // token-misuse: a color variable's name says one role, the layer uses it for another.
+        // A local variable is judged now; any other ID waits for the library pass after the walk.
+        if (tmRuns && !isPage && !isSection && !truncated) {
           try {
-            var tmFills = node.fills;
+            var tmIsText = nodeType === 'TEXT';
+            var tmIsContainer = nodeType === 'FRAME' || nodeType === 'COMPONENT' || nodeType === 'INSTANCE' || nodeType === 'RECTANGLE';
+            var tmFills = (tmIsText || tmIsContainer) ? node.fills : null;
             if (tmFills && tmFills.length > 0) {
-              for (var tmi = 0; tmi < tmFills.length; tmi++) {
+              for (var tmi = 0; tmi < tmFills.length && !truncated; tmi++) {
                 var tmFill = tmFills[tmi];
-                if (tmFill.type === 'SOLID' && tmFill.visible !== false) {
-                  try {
-                    if (tmFill.boundVariables && tmFill.boundVariables.color) {
-                      var tmVarId = tmFill.boundVariables.color.id;
-                      // Resolve variable name
-                      try {
-                        var tmVar = figma.variables.getVariableById(tmVarId);
-                        if (tmVar) {
-                          var tmVarName = tmVar.name.toLowerCase();
-                          var isBgToken = /^(bg|background|surface|fill)[\/-]/.test(tmVarName);
-                          var isTextNode = nodeType === 'TEXT';
-                          // Flag: bg/surface token used as text fill
-                          if (isTextNode && isBgToken) {
-                            if (totalFindings < maxFindings) {
-                              findings['token-misuse'].push({
-                                id: nodeId,
-                                name: nodeName,
-                                variable: tmVar.name,
-                                usage: 'text fill',
-                                expectedPrefix: 'text/*, fg/*, foreground/*',
-                                suggestion: 'This text node uses a background/surface token ("' + tmVar.name + '") as its fill color. This is likely a misbound token — use a text/foreground token instead.'
-                              });
-                              totalFindings++;
-                            } else { truncated = true; }
-                          }
-                          // Flag: text/foreground token used as frame/shape background
-                          var isTextToken = /^(text|fg|foreground|font)[\/-]/.test(tmVarName);
-                          var isContainerNode = nodeType === 'FRAME' || nodeType === 'COMPONENT' || nodeType === 'INSTANCE' || nodeType === 'RECTANGLE';
-                          if (isContainerNode && isTextToken && !truncated) {
-                            if (totalFindings < maxFindings) {
-                              findings['token-misuse'].push({
-                                id: nodeId,
-                                name: nodeName,
-                                variable: tmVar.name,
-                                usage: 'background fill',
-                                expectedPrefix: 'bg/*, background/*, surface/*',
-                                suggestion: 'This container uses a text/foreground token ("' + tmVar.name + '") as its background fill. This is likely a misbound token — use a background/surface token instead.'
-                              });
-                              totalFindings++;
-                            } else { truncated = true; }
-                          }
-                        }
-                      } catch (e) { /* can't resolve variable */ }
+                if (tmFill.type === 'SOLID' && tmFill.visible !== false &&
+                    tmFill.boundVariables && tmFill.boundVariables.color) {
+                  var tmVarId = tmFill.boundVariables.color.id;
+                  if (Object.prototype.hasOwnProperty.call(tmLocalNames, tmVarId)) {
+                    var tmHit = tmFinding(nodeId, nodeName, nodeType, tmLocalNames[tmVarId]);
+                    if (tmHit) {
+                      if (totalFindings < maxFindings) {
+                        findings['token-misuse'].push(tmHit);
+                        totalFindings++;
+                      } else { truncated = true; }
                     }
-                  } catch (e) { /* no bound vars */ }
+                  } else {
+                    tmLibraryCandidates.push({ id: nodeId, name: nodeName, type: nodeType, variableId: tmVarId });
+                  }
                 }
               }
             }
@@ -5400,6 +5417,30 @@ figma.ui.onmessage = async (msg) => {
         }
       }
 
+      // ---- Post-walk: token-misuse for variables from libraries ----
+      if (tmRuns && tmLibraryCandidates.length > 0 && !truncated) {
+        var tmLibraryNames = {};
+        for (var tlc = 0; tlc < tmLibraryCandidates.length && !truncated; tlc++) {
+          var tmCand = tmLibraryCandidates[tlc];
+          if (!Object.prototype.hasOwnProperty.call(tmLibraryNames, tmCand.variableId)) {
+            var tmResolved = null;
+            try {
+              tmResolved = await figma.variables.getVariableByIdAsync(tmCand.variableId);
+            } catch (e) { tmResolved = null; }
+            tmLibraryNames[tmCand.variableId] = tmResolved ? tmResolved.name : null;
+          }
+          var tmLibName = tmLibraryNames[tmCand.variableId];
+          if (tmLibName === null) continue;
+          var tmLibHit = tmFinding(tmCand.id, tmCand.name, tmCand.type, tmLibName);
+          if (tmLibHit) {
+            if (totalFindings < maxFindings) {
+              findings['token-misuse'].push(tmLibHit);
+              totalFindings++;
+            } else { truncated = true; }
+          }
+        }
+      }
+
       // ---- Build response ----
       var categories = [];
       var summaryObj = { critical: 0, warning: 0, info: 0, total: 0 };
@@ -5427,6 +5468,10 @@ figma.ui.onmessage = async (msg) => {
         categories: categories,
         summary: summaryObj
       };
+
+      if (skippedRules.length > 0) {
+        responseData.skippedRules = skippedRules;
+      }
 
       if (truncated) {
         responseData.warning = 'Showing first ' + maxFindings + ' findings...';

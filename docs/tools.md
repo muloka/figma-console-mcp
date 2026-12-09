@@ -2625,7 +2625,7 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 | `wcag-reading-order` | warning | A | Layer order doesn't match visual reading order |
 | `wcag-line-height` | info | best-practice | Line height below 1.5x (WCAG 1.4.12 requires supporting user overrides, not specific defaults) |
 | `wcag-paragraph-spacing` | info | best-practice | Paragraph spacing below 2x font size (same — about user override support) |
-| `token-misuse` | warning | — | Variable name prefix doesn't match usage (e.g., bg/* token as text fill) |
+| `token-misuse` | warning | — | A color variable whose name says one role is used for another (a bg/surface/container variable as a text fill, a text/foreground variable as a background). The role comes from words anywhere in the name; tokenRoles sets the words |
 | `hardcoded-color` | warning | — | Solid fills not bound to a variable or style |
 | `no-text-style` | warning | — | Text nodes without an applied text style |
 | `default-name` | warning | — | Nodes with generic Figma names |
