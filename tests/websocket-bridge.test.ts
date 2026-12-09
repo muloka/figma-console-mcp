@@ -2629,3 +2629,78 @@ describe('Multi-client WebSocket', () => {
     });
   });
 });
+
+// =============================================================================
+// Metadata change buffer (#36)
+// =============================================================================
+
+describe('Metadata change buffer', () => {
+  let server: FigmaWebSocketServer;
+  let client: WebSocket;
+  const port = 19234;
+
+  beforeEach(async () => {
+    server = new FigmaWebSocketServer({ port, host: 'localhost' });
+    await server.start();
+    client = await connectClient(server, port);
+  });
+
+  afterEach(async () => {
+    await closeClient(client);
+    await server.stop();
+  });
+
+  const change = (overrides: Record<string, unknown> = {}) => ({
+    node_id: '1:2',
+    node_name: 'Button',
+    node_type: 'COMPONENT',
+    field: 'description',
+    new_value: 'See Docs',
+    new_value_markdown: '[See Docs](https://example.com)',
+    timestamp: Date.now(),
+    ...overrides,
+  });
+
+  async function send(changes: Array<Record<string, unknown>>): Promise<void> {
+    const arrived = new Promise<void>((resolve) => server.once('metadataChange', () => resolve()));
+    client.send(JSON.stringify({ type: 'METADATA_CHANGE', data: { changes } }));
+    await arrived;
+  }
+
+  it('stores new_value_markdown', async () => {
+    await send([change()]);
+    expect(server.getMetadataChanges()[0].new_value_markdown).toBe('[See Docs](https://example.com)');
+  });
+
+  it('drops an equal repeat', async () => {
+    await send([change()]);
+    await send([change({ timestamp: Date.now() + 5 })]);
+    expect(server.getMetadataChanges()).toHaveLength(1);
+  });
+
+  it('keeps a Markdown-only change', async () => {
+    await send([change()]);
+    await send([change({ new_value_markdown: '**See Docs**' })]);
+    expect(server.getMetadataChanges()).toHaveLength(2);
+  });
+
+  it('compares annotations by value', async () => {
+    const annotations = () => [{ label: 'Use for hero', labelMarkdown: null, categoryId: null, properties: [] }];
+    await send([change({ field: 'annotations', new_value: annotations(), new_value_markdown: undefined })]);
+    await send([change({ field: 'annotations', new_value: annotations(), new_value_markdown: undefined })]);
+    expect(server.getMetadataChanges()).toHaveLength(1);
+  });
+
+  it('dedupes per node and field', async () => {
+    await send([change()]);
+    await send([change({ node_id: '3:4' })]);
+    expect(server.getMetadataChanges()).toHaveLength(2);
+  });
+
+  it('clearing resets the dedupe', async () => {
+    await send([change()]);
+    server.clearMetadataChanges();
+    await send([change()]);
+    expect(server.getMetadataChanges()).toHaveLength(1);
+  });
+});

@@ -7351,6 +7351,70 @@ figma.on('selectionchange', function() {
   });
 });
 
+// metadata-change:begin
+// Entries for the two node fields Figma's REST never returns: the description
+// (with its Markdown) and the annotations. A change on a removed node, whose
+// reads throw, gives none. Each entry reads in its own try, so one that throws
+// is dropped and the other stays.
+function metadataEntriesFor(change) {
+  var entries = [];
+  if (!change || change.type !== 'PROPERTY_CHANGE' || !change.node || !Array.isArray(change.properties)) {
+    return entries;
+  }
+  var node = change.node;
+  try {
+    if (node.removed === true) return entries;
+  } catch (e) {
+    return entries;
+  }
+  var props = change.properties;
+  if (props.indexOf('description') !== -1 || props.indexOf('descriptionMarkdown') !== -1) {
+    try {
+      var descEntry = {
+        node_id: node.id,
+        node_name: node.name || null,
+        node_type: node.type || null,
+        field: 'description',
+        new_value: node.description,
+        timestamp: Date.now()
+      };
+      if (typeof node.descriptionMarkdown === 'string') {
+        descEntry.new_value_markdown = node.descriptionMarkdown;
+      }
+      entries.push(descEntry);
+    } catch (e) {
+      // A read can throw on a detached node
+    }
+  }
+  if (props.indexOf('annotations') !== -1) {
+    try {
+      var annotations = node.annotations;
+      if (Array.isArray(annotations)) {
+        annotations = annotations.map(function(a) {
+          return {
+            label: a.label || null,
+            labelMarkdown: a.labelMarkdown || null,
+            categoryId: a.categoryId || null,
+            properties: a.properties || []
+          };
+        });
+      }
+      entries.push({
+        node_id: node.id,
+        node_name: node.name || null,
+        node_type: node.type || null,
+        field: 'annotations',
+        new_value: annotations,
+        timestamp: Date.now()
+      });
+    } catch (e) {
+      // A read can throw on a detached node
+    }
+  }
+  return entries;
+}
+// metadata-change:end
+
 // ============================================================================
 // DOCUMENT CHANGE LISTENER - Forward change events for cache invalidation
 // Fires when variables, styles, or nodes change (by any means — user edits, API, etc.)
@@ -7379,39 +7443,10 @@ figma.loadAllPagesAsync().then(function() {
         }
       }
 
-      // Metadata change detection. PROPERTY_CHANGE includes a `properties` array
-      // listing which fields changed; we only snapshot the new value for the
-      // two fields Figma's REST never returns: `description` and `annotations`.
-      if (change.type === 'PROPERTY_CHANGE' && change.node && Array.isArray(change.properties)) {
-        for (var p = 0; p < change.properties.length; p++) {
-          var prop = change.properties[p];
-          if (prop === 'description' || prop === 'descriptionMarkdown' || prop === 'annotations') {
-            try {
-              var newValue = change.node[prop];
-              // Serialize annotations to plain JSON-safe form
-              if (prop === 'annotations' && Array.isArray(newValue)) {
-                newValue = newValue.map(function(a) {
-                  return {
-                    label: a.label || null,
-                    labelMarkdown: a.labelMarkdown || null,
-                    categoryId: a.categoryId || null,
-                    properties: a.properties || []
-                  };
-                });
-              }
-              metadataChanges.push({
-                node_id: change.node.id,
-                node_name: change.node.name || null,
-                node_type: change.node.type || null,
-                field: prop === 'descriptionMarkdown' ? 'description' : prop,
-                new_value: newValue,
-                timestamp: Date.now()
-              });
-            } catch (e) {
-              // Some property reads can throw on detached / deleted nodes
-            }
-          }
-        }
+      // Metadata change detection: see metadataEntriesFor above.
+      var entries = metadataEntriesFor(change);
+      for (var m = 0; m < entries.length; m++) {
+        metadataChanges.push(entries[m]);
       }
     }
 

@@ -21,6 +21,7 @@ import type { Server as HttpServer } from 'http';
 import { readFileSync } from 'fs';
 import { connect as netConnect } from 'net';
 import { join } from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import { createChildLogger } from './logger.js';
 import { recordCommandTarget } from './call-context.js';
 import { explainFigmaTimeoutError, explainShortTimeout, nodeLookupOf, type NodeLookup } from './figma-timeout-error.js';
@@ -258,6 +259,8 @@ export interface MetadataChangeEntry {
   node_type: string | null;
   field: 'description' | 'annotations';
   new_value: any;
+  /** A description's Markdown, which keeps its formatting; absent for annotations */
+  new_value_markdown?: string;
   timestamp: number;
 }
 
@@ -659,6 +662,25 @@ export class FigmaWebSocketServer extends EventEmitter {
               new_value: c.new_value,
               timestamp: typeof c.timestamp === 'number' ? c.timestamp : Date.now(),
             };
+            if (typeof c.new_value_markdown === 'string') {
+              entry.new_value_markdown = c.new_value_markdown;
+            }
+            // Drop an entry equal to the last one for the same node and field.
+            const buffer = found.client.metadataChanges;
+            let last: MetadataChangeEntry | undefined;
+            for (let i = buffer.length - 1; i >= 0; i--) {
+              if (buffer[i].node_id === entry.node_id && buffer[i].field === entry.field) {
+                last = buffer[i];
+                break;
+              }
+            }
+            if (
+              last &&
+              isDeepStrictEqual(last.new_value, entry.new_value) &&
+              last.new_value_markdown === entry.new_value_markdown
+            ) {
+              continue;
+            }
             found.client.metadataChanges.push(entry);
             if (found.client.metadataChanges.length > this.documentChangeBufferSize) {
               found.client.metadataChanges.shift();

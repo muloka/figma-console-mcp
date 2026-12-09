@@ -149,6 +149,7 @@ export interface MetadataChangeBufferEntry {
 	node_type: string | null;
 	field: "description" | "annotations";
 	new_value: any;
+	new_value_markdown?: string;
 	timestamp: number;
 }
 
@@ -631,6 +632,9 @@ export function registerVersionTools(
 						(target.metadata_changes ??= []).push({
 							field: entry.field,
 							new_value: entry.new_value,
+							...(entry.new_value_markdown !== undefined && {
+								new_value_markdown: entry.new_value_markdown,
+							}),
 							timestamp: entry.timestamp,
 							source: "plugin_buffer",
 						});
@@ -772,6 +776,9 @@ export function registerVersionTools(
 								node_type: e.node_type,
 								field: e.field,
 								new_value: e.new_value,
+								...(e.new_value_markdown !== undefined && {
+									new_value_markdown: e.new_value_markdown,
+								}),
 								timestamp: e.timestamp,
 								source: "plugin_buffer" as const,
 							}))
@@ -878,7 +885,7 @@ export function registerVersionTools(
 	server.registerTool(
 		"figma_diff_versions",
 		{
-			description: "Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the " + PLUGIN_NAME + " plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
+			description: "Diff two versions of a Figma file. Always returns a cheap page-structure diff (added/removed/renamed pages, 2 API calls). Pass component_ids to additionally get per-node deep diffs at depth=2 (added/removed children, name/description changes, componentPropertyDefinitions changes for COMPONENT_SETs, boundVariables deltas) — costs 2 API calls per scoped node. Use 'current' for to_version to diff against HEAD. v1.25.0: when the " + PLUGIN_NAME + " plugin is connected, description and Dev Mode annotation changes are ALSO tracked via a session buffer and surfaced under `scoped_nodes[].metadata_changes[]` and `unscoped_metadata_changes[]` (description entries also carry `new_value_markdown`, the description as Markdown, which keeps its formatting) — Figma REST omits these from version snapshots so they're otherwise invisible. STILL NOT tracked: instances of components on the canvas, raw layout properties (layoutSizingHorizontal/Vertical, unbound paddings/widths), raw visual properties (cornerRadius, unbound fills), variable VALUE changes, style content, and metadata edits made while the plugin was disconnected. See `scope_coverage` and `notes[]` for the full coverage map and complementary tools.",
 			inputSchema: z.object({
 				fileUrl: z
 					.string()

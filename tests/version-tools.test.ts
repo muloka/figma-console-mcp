@@ -856,6 +856,60 @@ describe("Version Tools", () => {
 				expect(data.scope_coverage.metadata_buffer.entries_outside_scope).toBe(0);
 			});
 
+			describe("new_value_markdown (#36)", () => {
+				const t0 = Date.parse("2026-05-01T00:00:00Z");
+				const t1 = Date.parse("2026-05-01T00:05:00Z");
+				const run = async (entry: Record<string, unknown>, nodeId: string) => {
+					registerWithBuffer([
+						{
+							node_name: "Button",
+							node_type: "COMPONENT",
+							field: "description",
+							new_value: "See Docs",
+							timestamp: t0 + 60_000,
+							...entry,
+							node_id: nodeId,
+						},
+					]);
+					mockApi.getFile
+						.mockResolvedValueOnce(datedFileResp(new Date(t0).toISOString()))
+						.mockResolvedValueOnce(datedFileResp(new Date(t1).toISOString()));
+					mockApi.getNodes.mockResolvedValue({
+						nodes: {
+							"4271:9562": {
+								document: { id: "4271:9562", name: "Button", type: "COMPONENT", children: [] },
+							},
+						},
+					});
+					const tool = server._getTool("figma_diff_versions");
+					const result = await tool.handler({
+						from_version: "vA",
+						to_version: "vB",
+						component_ids: ["4271:9562"],
+					});
+					return JSON.parse(result.content[0].text);
+				};
+
+				it("scoped entries carry new_value_markdown", async () => {
+					const data = await run({ new_value_markdown: "[See Docs](https://example.com)" }, "4271:9562");
+					expect(data.scoped_nodes[0].metadata_changes[0].new_value_markdown).toBe(
+						"[See Docs](https://example.com)",
+					);
+				});
+
+				it("unscoped entries carry new_value_markdown", async () => {
+					const data = await run({ new_value_markdown: "" }, "999:999");
+					expect(data.unscoped_metadata_changes[0]).toHaveProperty("new_value_markdown", "");
+				});
+
+				it("no Markdown, no key", async () => {
+					const scoped = await run({}, "4271:9562");
+					expect(scoped.scoped_nodes[0].metadata_changes[0]).not.toHaveProperty("new_value_markdown");
+					const unscoped = await run({}, "999:999");
+					expect(unscoped.unscoped_metadata_changes[0]).not.toHaveProperty("new_value_markdown");
+				});
+			});
+
 			it("surfaces unscoped buffer events under unscoped_metadata_changes", async () => {
 				const t0 = Date.parse("2026-05-01T00:00:00Z");
 				const t1 = Date.parse("2026-05-01T00:05:00Z");

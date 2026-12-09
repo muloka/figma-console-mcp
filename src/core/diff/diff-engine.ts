@@ -271,6 +271,7 @@ export interface NodeChildSummary {
 export interface MetadataChange {
 	field: "description" | "annotations";
 	new_value: any;
+	new_value_markdown?: string;
 	timestamp: number;
 	source: "plugin_buffer";
 }
