@@ -517,6 +517,68 @@ async function resolveSlotNode(params) {
 }
 // resolve-slot-node:end
 
+// token-roles:begin
+// The server owns the word lists and sends them with each lint call; the
+// plugin owns only the matching. A word that misfires is then fixed in a
+// server-only release, with no plugin update.
+
+// A name as segments (split on "/" and "."), each an array of lowercase words
+// (split on "-", "_", whitespace and camelCase boundaries).
+function tokenNameSegments(name) {
+  var segments = [];
+  String(name).split(/[\/.]/).forEach(function(raw) {
+    var segment = raw.trim();
+    if (!segment) return;
+    var words = segment
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .split(/[-_\s]+/)
+      .map(function(w) { return w.toLowerCase(); })
+      .filter(function(w) { return w.length > 0; });
+    if (words.length) segments.push(words);
+  });
+  return segments;
+}
+
+// 'background', 'foreground' or null. roles is { background, foreground,
+// neither }, lists of lowercase words.
+function tokenRoleOf(name, roles) {
+  if (typeof name !== 'string') return null;
+  var segments = tokenNameSegments(name);
+  var roleOfWord = function(w) {
+    if (roles.background.indexOf(w) !== -1) return 'background';
+    if (roles.foreground.indexOf(w) !== -1) return 'foreground';
+    return null;
+  };
+  var i, j;
+  // 1. A word that names neither role rules the name out.
+  for (i = 0; i < segments.length; i++) {
+    for (j = 0; j < segments[i].length; j++) {
+      if (roles.neither.indexOf(segments[i][j]) !== -1) return null;
+    }
+  }
+  // 2. Whole segments: the last one that counts decides.
+  var whole = null;
+  for (i = 0; i < segments.length; i++) {
+    var seg = segments[i];
+    if (seg.length === 1) {
+      whole = roleOfWord(seg[0]) || whole;
+    } else if (seg[0] === 'on') {
+      whole = 'foreground';
+    }
+  }
+  if (whole) return whole;
+  // 3. Words inside segments: the last role word decides.
+  var inside = null;
+  for (i = 0; i < segments.length; i++) {
+    for (j = 0; j < segments[i].length; j++) {
+      inside = roleOfWord(segments[i][j]) || inside;
+    }
+  }
+  // 4. Otherwise the name has no role.
+  return inside;
+}
+// token-roles:end
+
 // Listen for requests from UI (e.g., component data requests, write operations)
 figma.ui.onmessage = async (msg) => {
   // message-handlers:begin
