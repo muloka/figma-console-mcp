@@ -1240,8 +1240,9 @@ describe('figma_lint_design', () => {
 
 		it('should NOT flag when component description mentions disabled tooltip', () => {
 			const description = 'When disabled, show a tooltip explaining why the action is unavailable.';
-			const hasAnnotation = /disabled.*tooltip|disabled.*helper|aria-disabled/i.test(description);
-			expect(hasAnnotation).toBe(true);
+			const hasAnnotation = /disabled[\s\S]*(tooltip|helper|hint|explain|reason)|aria-disabled|why[\s\S]*disabled/i;
+			expect(hasAnnotation.test(description)).toBe(true);
+			expect(hasAnnotation.test('When a button is disabled, explain the state in the copy beside it.')).toBe(true);
 		});
 
 		it('should detect disabled and inactive variant names', () => {
@@ -1251,15 +1252,14 @@ describe('figma_lint_design', () => {
 			expect('state=hover').not.toMatch(disabledPattern);
 		});
 
-		it('should produce finding with Isabella pattern suggestion', () => {
+		it('should produce a set-level finding with the aria-disabled and tooltip suggestion', () => {
 			const finding = {
 				id: '1:2',
-				name: 'Button / state=disabled',
-				suggestion: 'Disabled elements should remain focusable (use aria-disabled, not HTML disabled). Add a tooltip or helper text explaining why the element is disabled so screen reader users understand the context.',
+				name: 'Button',
+				suggestion: 'Add guidance to the component description on explaining a disabled state where the component is used (helper text, or a tooltip on an aria-disabled control).',
 			};
 			expect(finding.suggestion).toContain('aria-disabled');
 			expect(finding.suggestion).toContain('tooltip');
-			expect(finding.suggestion).toContain('screen reader');
 		});
 	});
 });

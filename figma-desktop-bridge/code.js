@@ -4509,6 +4509,24 @@ figma.ui.onmessage = async (msg) => {
         return false;
       }
 
+      // A focus variant: "State=Focus", "State=Focused", "State=Focus-visible", a
+      // boolean "Focus=True" / "Focused=yes", or a plain layer name like "Button Focus".
+      // "Focus=False" is the unfocused half of a boolean property, not a focus variant.
+      function lintIsFocusVariant(name) {
+        var s = String(name);
+        if (s.indexOf('=') < 0) return /focus/i.test(s);
+        var parts = s.split(',');
+        for (var fpi = 0; fpi < parts.length; fpi++) {
+          var eq = parts[fpi].indexOf('=');
+          if (eq < 0) continue;
+          var key = parts[fpi].slice(0, eq).trim();
+          var val = parts[fpi].slice(eq + 1).trim();
+          if (/^focus(ed)?([- ]?visible)?$/i.test(val)) return true;
+          if (/focus/i.test(key) && /^(true|yes|on)$/i.test(val)) return true;
+        }
+        return false;
+      }
+
       // The outermost interactive layer is the target; its interactive descendants
       // (the box inside a checkbox, its label) are part of the same target.
       // Only an actual control can absorb its descendants as one target: an
@@ -4768,7 +4786,7 @@ figma.ui.onmessage = async (msg) => {
         // ---- WCAG checks ----
 
         // wcag-contrast: TEXT nodes
-        if (activeRuleSet['wcag-contrast'] && nodeType === 'TEXT' && !truncated && !lintIsDisabledState(node)) {
+        if (activeRuleSet['wcag-contrast'] && nodeType === 'TEXT' && !truncated) {
           try {
             var fills = node.fills;
             if (fills && fills.length > 0) {
@@ -4786,7 +4804,7 @@ figma.ui.onmessage = async (msg) => {
                   var required = isLarge ? 3.0 : 4.5;
                   var fgOpacity = (fills[fci].opacity !== undefined) ? fills[fci].opacity : 1;
                   var approximate = fgOpacity < 1 || bg.opacity < 1;
-                  if (ratio < required) {
+                  if (ratio < required && !lintIsDisabledState(node)) {
                     if (totalFindings < maxFindings) {
                       var finding = {
                         id: nodeId,
@@ -4877,7 +4895,7 @@ figma.ui.onmessage = async (msg) => {
         // wcag-non-text-contrast: UI components need 3:1 against adjacent color (WCAG 1.4.11).
         // The criterion is about the visual information that IDENTIFIES the control:
         // a field whose border meets 3:1 passes even if its fill is close to the page.
-        if (activeRuleSet['wcag-non-text-contrast'] && !isPage && !isSection && !truncated && !lintIsDisabledState(node)) {
+        if (activeRuleSet['wcag-non-text-contrast'] && !isPage && !isSection && !truncated) {
           try {
             if ((nodeType === 'FRAME' || nodeType === 'COMPONENT' || nodeType === 'INSTANCE' || nodeType === 'COMPONENT_SET') && lintIsInteractiveName(nodeName)) {
               var uiFill = lintGetNodeFillColor(node);
@@ -4885,7 +4903,7 @@ figma.ui.onmessage = async (msg) => {
               var uiBg = lintGetEffectiveBg(node);
               var fillRatio = uiFill ? lintContrastRatio(uiFill.r, uiFill.g, uiFill.b, uiBg.r, uiBg.g, uiBg.b) : 0;
               var strokeRatio = uiStroke ? lintContrastRatio(uiStroke.r, uiStroke.g, uiStroke.b, uiBg.r, uiBg.g, uiBg.b) : 0;
-              if ((uiFill || uiStroke) && fillRatio < 3.0 && strokeRatio < 3.0) {
+              if ((uiFill || uiStroke) && fillRatio < 3.0 && strokeRatio < 3.0 && !lintIsDisabledState(node)) {
                 // Either side reaching 3:1 passes, so report the side CLOSEST to passing:
                 // raising that one is the smallest fix. Both ratios are reported too.
                 var useStroke = strokeRatio >= fillRatio && uiStroke;
@@ -4969,7 +4987,7 @@ figma.ui.onmessage = async (msg) => {
               var csVariants = node.children || [];
               var focusVariants = [];
               for (var fvi = 0; fvi < csVariants.length; fvi++) {
-                if (/focus/i.test(csVariants[fvi].name)) focusVariants.push(csVariants[fvi]);
+                if (lintIsFocusVariant(csVariants[fvi].name)) focusVariants.push(csVariants[fvi]);
               }
               if (focusVariants.length === 0) {
                 if (totalFindings < maxFindings) {

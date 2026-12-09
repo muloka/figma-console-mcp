@@ -2594,7 +2594,7 @@ figma_lint_design({
 
 ```javascript
 // Treat "canvas" as a background word too
-figma_lint_design({ rules: ["token-misuse"], tokenRoles: { background: ["bg", "surface", "canvas"] } })
+figma_lint_design({ rules: ["token-misuse"], tokenRoles: { background: ["bg", "background", "surface", "container", "canvas"] } })
 ```
 
 **Rule Groups:**
@@ -2613,9 +2613,9 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 | Rule | Severity | Level | Description |
 |------|----------|-------|-------------|
 | `wcag-contrast` | critical | AA | Text contrast below 4.5:1 (3:1 for large text ≥24px or ≥18.5px bold) |
-| `wcag-non-text-contrast` | critical | AA | UI component/graphical object below 3:1 against background |
+| `wcag-non-text-contrast` | critical | AA | UI component/graphical object below 3:1 against background. A control passes when either its fill or its border reaches 3:1 |
 | `wcag-color-only` | critical | A | Information conveyed only through color (no icon/border indicator) |
-| `wcag-target-size` | critical | AA | Interactive elements smaller than 24x24px |
+| `wcag-target-size` | critical | AA | Interactive elements smaller than 24x24px. A small target passes when it is spaced at least 24px from other targets (WCAG 2.5.8's spacing exception); group containers aren't targets |
 | `wcag-focus-indicator` | critical | AA | Interactive component missing a focus variant, or a focus variant with no ring, outline or shadow (on the variant or its layers) that its non-focus state doesn't already have — blocker for keyboard users |
 | `wcag-disabled-no-context` | info | Best practice | A component set with disabled variants whose description gives no guidance on explaining a disabled state where it's used (helper text, or a tooltip on an `aria-disabled` control). Reported once per set; native `disabled` conforms to WCAG. |
 | `wcag-text-size` | warning | best-practice | Text below 12px (readability best practice — WCAG 1.4.4 is about zoom support, not minimum size) |
@@ -2659,6 +2659,8 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
   }
 }
 ```
+
+`skippedRules` (present only when a rule was skipped) lists `{ rule, reason }`, e.g. `token-misuse` when no token role lists came with the call.
 
 **Natural language triggers:**
 - "Check my design for accessibility issues"

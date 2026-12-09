@@ -136,11 +136,19 @@ describe("LINT_DESIGN token-misuse", () => {
 
 	it("a library variable that doesn't resolve is skipped", async () => {
 		const root = node("Root", {
-			children: [text("X", "VariableID:lib/x"), text("Y", "VariableID:lib/y"), text("Z", "VariableID:lib/z")],
+			children: [
+				text("X", "VariableID:lib/x"),
+				text("X2", "VariableID:lib/x"),
+				text("Y", "VariableID:lib/y"),
+				text("Y2", "VariableID:lib/y"),
+				text("Z", "VariableID:lib/z"),
+			],
 		});
 		const vars = variables({}, { "VariableID:lib/x": null, "VariableID:lib/y": new Error("no access"), "VariableID:lib/z": "bg/z" });
 		const { by } = await lint(root, { rules: ["token-misuse"] }, { variables: vars });
 		expect(names(by["token-misuse"])).toEqual(["Z"]);
+		// A failed lookup is cached too: one call per distinct ID.
+		expect(vars.getVariableByIdAsync).toHaveBeenCalledTimes(3);
 	});
 
 	it("with no lists, token-misuse is skipped with a note, and the other rules run", async () => {

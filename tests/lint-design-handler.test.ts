@@ -291,6 +291,27 @@ describe("focus indicator (WCAG 2.4.7)", () => {
 		expect((by["wcag-focus-indicator"] ?? []).map((f: any) => f.name)).toEqual(["Checkbox / State=Focus, Checked=Off"]);
 	});
 
+	it("a boolean Focus property: Focus=False variants aren't focus variants", async () => {
+		const v = (focus: string, size: string, hasRing: boolean) =>
+			node(`Focus=${focus}, Size=${size}`, { type: "COMPONENT", w: 26, h: 26, children: hasRing ? [ring()] : [] });
+		const { by } = await lintSet([v("False", "Sm", false), v("False", "Lg", false), v("True", "Sm", true), v("True", "Lg", true)]);
+		expect(by["wcag-focus-indicator"] ?? []).toEqual([]);
+	});
+
+	it("a Focus=True variant without a ring is still flagged", async () => {
+		const v = (focus: string, size: string, hasRing: boolean) =>
+			node(`Focus=${focus}, Size=${size}`, { type: "COMPONENT", w: 26, h: 26, children: hasRing ? [ring()] : [] });
+		const { by } = await lintSet([v("False", "Sm", false), v("False", "Lg", false), v("True", "Sm", true), v("True", "Lg", false)]);
+		const found = by["wcag-focus-indicator"] ?? [];
+		expect(found.map((f: any) => f.issue)).toEqual(["no-visible-indicator"]);
+		expect(found[0].name).toBe("Checkbox / Focus=True, Size=Lg");
+	});
+
+	it("State=Focus Visible counts as a focus variant", async () => {
+		const { by } = await lintSet([variant("Default", false), variant("Focus Visible", false)]);
+		expect((by["wcag-focus-indicator"] ?? []).map((f: any) => f.issue)).toEqual(["no-visible-indicator"]);
+	});
+
 	it("container sets aren't asked for a focus variant", async () => {
 		for (const name of ["Checkbox Group", "Tabs", "Radio Group"]) {
 			const { by } = await lintSet([node("Orientation=Horizontal", { type: "COMPONENT", w: 100, h: 40 })], name);
