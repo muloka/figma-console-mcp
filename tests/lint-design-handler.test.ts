@@ -109,3 +109,71 @@ describe("non-text contrast on either side (WCAG 1.4.11)", () => {
 		expect(by["wcag-non-text-contrast"][0]).toMatchObject({ element: "stroke", fillRatio: null });
 	});
 });
+
+describe("target size (WCAG 2.5.8)", () => {
+	const NOTE = "Under 24x24 and too close to another target for the spacing exception.";
+
+	it("BEM sub-layers and a control's own parts aren't separate targets", async () => {
+		const { by } = await lint(signUpForm("#7C7A70"));
+		expect(by["wcag-target-size"] ?? []).toEqual([]);
+	});
+
+	it("phase 0's Table isn't a target", async () => {
+		const text = node("Row", { type: "TEXT", w: 40, h: 16 });
+		const { by } = await lint(node("Table", { w: 120, h: 20, fills: solid("#FFFFFF"), children: [text] }));
+		expect(by["wcag-target-size"] ?? []).toEqual([]);
+	});
+
+	it("a group container isn't a target, and its spaced controls pass", async () => {
+		const radio = (x: number) => node("Radio", { type: "INSTANCE", x, y: 0, w: 16, h: 16, strokes: solid("#7C7A70") });
+		const group = node("Radio group", { w: 200, h: 20, children: [radio(0), radio(60)] });
+		const { by } = await lint(node("Form", { fills: solid("#FFFFFF"), w: 300, h: 100, children: [group] }));
+		expect(by["wcag-target-size"] ?? []).toEqual([]);
+	});
+
+	it("a lone small target passes by spacing", async () => {
+		const btn = node("Icon button", { type: "INSTANCE", x: 50, y: 40, w: 16, h: 16 });
+		const { by } = await lint(node("Frame", { fills: solid("#FFFFFF"), w: 200, h: 100, children: [btn] }));
+		expect(by["wcag-target-size"] ?? []).toEqual([]);
+	});
+
+	it("small targets too close together are flagged, with the note", async () => {
+		const a = node("Button", { type: "INSTANCE", x: 0, y: 0, w: 20, h: 20, fills: solid("#8EA6FF") });
+		const b = node("Button", { type: "INSTANCE", x: 22, y: 0, w: 20, h: 20, fills: solid("#8EA6FF") });
+		const { by } = await lint(node("Toolbar", { fills: solid("#FFFFFF"), w: 200, h: 40, children: [a, b] }));
+		expect(by["wcag-target-size"]).toHaveLength(2);
+		for (const f of by["wcag-target-size"]) expect(f).toMatchObject({ note: NOTE });
+	});
+
+	it("small controls inside a group container are still checked", async () => {
+		const radio = (x: number) => node("Radio", { type: "INSTANCE", x, y: 0, w: 16, h: 16, strokes: solid("#7C7A70") });
+		const group = node("Radio group", { w: 120, h: 16, children: [radio(0), radio(18), radio(36)] });
+		const { by } = await lint(node("Form", { fills: solid("#FFFFFF"), w: 300, h: 100, children: [group] }));
+		expect((by["wcag-target-size"] ?? []).map((n: any) => n.name)).toEqual(["Radio", "Radio", "Radio"]);
+		const tableRow = node("Data Table", {
+			type: "INSTANCE",
+			w: 300,
+			h: 40,
+			children: [
+				node("Checkbox", { type: "INSTANCE", x: 0, y: 0, w: 16, h: 16 }),
+				node("Checkbox", { type: "INSTANCE", x: 18, y: 0, w: 16, h: 16 }),
+			],
+		});
+		const { by: by2 } = await lint(node("Page", { fills: solid("#FFFFFF"), w: 400, h: 100, children: [tableRow] }));
+		expect(by2["wcag-target-size"]).toHaveLength(2);
+	});
+
+	it("linting one control doesn't treat its parts as targets", async () => {
+		const box = node("Checkbox box", { type: "INSTANCE", x: 0, y: 2, w: 16, h: 16, strokes: solid("#7C7A70") });
+		const root = node("Checkbox", { type: "COMPONENT", w: 120, h: 24, fills: solid("#FFFFFF"), children: [box] });
+		const { by } = await lint(root);
+		expect((by["wcag-target-size"] ?? []).map((n: any) => n.name)).not.toContain("Checkbox box");
+	});
+
+	it("a control's component set still checks each variant", async () => {
+		const v = (x: number) => node("Checkbox / State=Off", { type: "COMPONENT", x, y: 0, w: 16, h: 16, strokes: solid("#7C7A70") });
+		const set = node("Checkbox", { type: "COMPONENT_SET", w: 200, h: 80, fills: solid("#FFFFFF"), children: [v(0), v(20)] });
+		const { by } = await lint(set);
+		expect(by["wcag-target-size"]).toHaveLength(2);
+	});
+});
