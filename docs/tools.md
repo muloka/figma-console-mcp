@@ -416,7 +416,7 @@ figma_import_tokens({
 - ✅ Alias updates (code-side `{color.primary}` references): written as real `{ type: "VARIABLE_ALIAS", id }` values. Resolver priority: just-created variable → live Figma snapshot → pending in this batch → recorded `$extensions` variable ID. Unresolvable references are skipped with a warning.
 - ✅ `toDelete` (Figma-only variables): applied **only** under `strategy: "replace"`, and announced loudly in the response. The default `merge` strategy reports them without deleting.
 
-Partial-success semantics throughout — per-variable errors don't fail the batch; results are returned in `applyResult.errors[]`.
+Partial-success semantics throughout — per-variable errors don't fail the batch; results are returned in `applyResult.errors[]`. When nothing was written and something failed, the reply has `success: false` and the tool result is flagged `isError: true`. `applyResult.newCollections` lists the collections the import created, with their ids. `applyResult.timedOut` is `true` when the plugin timed out; its writes may still land, so run a dry run to see what's left. A value that failed on a variable the import created is listed in `applyResult.errors` too.
 
 ---
 

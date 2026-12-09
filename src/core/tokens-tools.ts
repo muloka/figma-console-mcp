@@ -92,7 +92,7 @@ const IMPORT_TOOL_DESCRIPTION = `Push design tokens from your codebase into Figm
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
-APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token file are permanently deleted (a loud warning lists the count); merge (default) preserves them and only reports. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[] without failing the batch.
+APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token file are permanently deleted (a loud warning lists the count); merge (default) preserves them and only reports. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[] without failing the batch; when nothing was written and something failed, the reply is an error.
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: Figma variable ID (in \`$extensions["figma-console-mcp"].variableId\`), then exact token path, then value fingerprint.
 
@@ -490,6 +490,8 @@ async function handleImport(
       deleted: 0,
       failed: 0,
       errors: [],
+      newCollections: [],
+      timedOut: false,
     };
 
     const collectionModeMap = buildCollectionModeMap(figmaPayload);
@@ -526,6 +528,8 @@ async function handleImport(
         acc.createdCollections += createResult.createdCollections;
         acc.failed += createResult.failed;
         acc.errors.push(...createResult.errors);
+        acc.newCollections.push(...createResult.newCollections);
+        acc.timedOut ||= createResult.timedOut;
         for (const [key, id] of createResult.createdIdByKey) {
           createdIdByKey.set(key, id);
         }
@@ -551,10 +555,9 @@ async function handleImport(
           updates.filter((u) => u.newName !== undefined).map((u) => u.variableId),
         );
         const updateResult = await applyUpdates(connector, updates);
-        const renamedFailed = updateResult.errors.filter((e) =>
-          renameIds.has(e.variableId),
+        const renamedOk = updateResult.succeededIds.filter((id) =>
+          renameIds.has(id),
         ).length;
-        const renamedOk = renameIds.size - renamedFailed;
         acc.renamed += renamedOk;
         // `applied` counts successful non-rename update entries; a rename
         // entry (even one that also carried value changes) counts once,
@@ -562,6 +565,7 @@ async function handleImport(
         acc.applied += updateResult.applied - renamedOk;
         acc.failed += updateResult.failed;
         acc.errors.push(...updateResult.errors);
+        acc.timedOut ||= updateResult.timedOut;
       }
     }
 
@@ -620,13 +624,15 @@ async function handleImport(
     },
   };
 
+  const failedApply = applyResult !== null && nothingWritten(applyResult);
+
   return {
     content: [
       {
         type: "text" as const,
         text: JSON.stringify(
           {
-            success: true,
+            success: !failedApply,
             mode: dryRun ? "dry-run" : applyResult ? "applied" : "no-changes",
             applyNote: dryRun
               ? "Dry-run only — no Figma mutations performed."
@@ -646,6 +652,17 @@ async function handleImport(
                       ? `Deleted ${applyResult.deleted} variable(s) (replace strategy).`
                       : null,
                     `${applyResult.failed} failed.`,
+                    failedApply && applyResult.newCollections.length > 0
+                      ? ` New collection(s) still in the file: ${applyResult.newCollections
+                          .map((c) => JSON.stringify(c.name))
+                          .join(", ")}. Their ids are in applyResult.newCollections.`
+                      : null,
+                    applyResult.timedOut
+                      ? " The plugin timed out, so some of these writes may still land."
+                      : null,
+                    failedApply || applyResult.timedOut
+                      ? " Run the import again with dryRun: true to see what's left."
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(" ")
@@ -676,6 +693,8 @@ async function handleImport(
                   deleted: applyResult.deleted,
                   failed: applyResult.failed,
                   errors: applyResult.errors.slice(0, 10),
+                  newCollections: applyResult.newCollections,
+                  timedOut: applyResult.timedOut,
                 }
               : null,
             warnings: parseWarnings,
@@ -685,6 +704,7 @@ async function handleImport(
         ),
       },
     ],
+    ...(failedApply ? { isError: true as const } : {}),
   };
 }
 
@@ -1179,6 +1199,23 @@ interface ApplyResult {
   deleted: number;
   failed: number;
   errors: Array<{ variableId: string; error: string }>;
+  /** Collections the create phase made. */
+  newCollections: Array<{ name: string; id: string }>;
+  /** True when a phase's plugin call came back with the plugin's time-out error. */
+  timedOut: boolean;
+}
+
+/**
+ * The plugin's own time-out ("Error: Execution timed out after <ms>ms") and
+ * the relay's ("EXECUTE_CODE request timed out after <ms>ms"). Unanchored, so
+ * it matches both. Neither stops the script, so its writes may still land.
+ */
+const PLUGIN_TIMED_OUT =
+  /Execution timed out after \d+ms|EXECUTE_CODE request timed out after \d+ms/;
+
+/** The apply wrote nothing and something failed. */
+function nothingWritten(r: ApplyResult): boolean {
+  return r.created + r.applied + r.renamed + r.deleted === 0 && r.failed > 0;
 }
 
 /**
@@ -1791,7 +1828,11 @@ function inferFigmaResolvedType(
 async function applyUpdates(
   connector: any,
   updates: VariableUpdate[],
-): Promise<Pick<ApplyResult, "applied" | "failed" | "errors">> {
+): Promise<
+  Pick<ApplyResult, "applied" | "failed" | "errors" | "timedOut"> & {
+    succeededIds: string[];
+  }
+> {
   // Serialize the update list into the script payload. JSON.stringify
   // handles escape correctly even with nested objects (RGBA color values).
   const payload = JSON.stringify(updates);
@@ -1859,6 +1900,8 @@ async function applyUpdates(
             "Plugin executeCodeViaUI returned an error or timed out.",
         },
       ],
+      timedOut: PLUGIN_TIMED_OUT.test(execResult?.error ?? ""),
+      succeededIds: [],
     };
   }
 
@@ -1871,6 +1914,10 @@ async function applyUpdates(
     applied: inner.applied ?? 0,
     failed: inner.failed ?? 0,
     errors,
+    timedOut: false,
+    succeededIds: (inner.results ?? [])
+      .filter((r: any) => r.success)
+      .map((r: any) => r.id),
   };
 }
 
@@ -2147,6 +2194,8 @@ async function applyCreates(
   failed: number;
   errors: Array<{ variableId: string; error: string }>;
   createdIdByKey: Map<string, string>;
+  newCollections: Array<{ name: string; id: string }>;
+  timedOut: boolean;
 }> {
   const payload = JSON.stringify(plan);
   const totalVars =
@@ -2284,6 +2333,8 @@ async function applyCreates(
         },
       ],
       createdIdByKey: new Map(),
+      newCollections: [],
+      timedOut: PLUGIN_TIMED_OUT.test(execResult?.error ?? ""),
     };
   }
 
@@ -2292,7 +2343,14 @@ async function applyCreates(
   const results: any[] = inner.results ?? [];
   const aliasFailures: any[] = inner.aliasFailures ?? [];
   for (const r of results) {
-    if (!r.success) errors.push({ variableId: r.key, error: r.error });
+    if (!r.success) {
+      errors.push({ variableId: r.key, error: r.error });
+    } else {
+      // A failed scope, code syntax or value on a variable that was created.
+      for (const e of r.valueErrors ?? []) {
+        errors.push({ variableId: r.key, error: e });
+      }
+    }
   }
   for (const f of aliasFailures) {
     errors.push({ variableId: f.key, error: f.error });
@@ -2311,6 +2369,11 @@ async function applyCreates(
   return {
     created: createdOk,
     createdCollections: (inner.createdCollections ?? []).length,
+    newCollections: (inner.createdCollections ?? []).map((c: any) => ({
+      name: c.name,
+      id: c.id,
+    })),
+    timedOut: false,
     failed: createFailed + aliasFailedKeys.size,
     errors,
     // Alias-failed variables DO exist — keep their IDs resolvable for the

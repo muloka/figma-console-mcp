@@ -92,6 +92,12 @@ function makeMockConnector(
      * value application fails (plugin-side aliasFailures entries).
      */
     aliasFailKeys?: string[];
+    /** When it returns a message, executeCodeViaUI resolves a failure for that script. */
+    failExec?: (script: string) => string | undefined;
+    /** Variable IDs whose deleteVariable resolves a failure. */
+    failDeleteIds?: string[];
+    /** Per-key valueErrors added to the create simulation's successful result. */
+    valueErrorsByKey?: Record<string, string[]>;
   } = {},
 ) {
   const calls: Array<{
@@ -103,6 +109,15 @@ function makeMockConnector(
     calls,
     readVariables: async () => ({ success: true, timestamp: 0, fileKey: null, ...state }),
     executeCodeViaUI: async (script: string) => {
+      const failure = opts.failExec?.(script);
+      if (failure !== undefined) {
+        if (script.includes("const plan = ")) {
+          calls.push({ type: "create", detail: extractJson(script, "const plan = "), script });
+        } else {
+          calls.push({ type: "update", detail: extractJson(script, "const updates = ") });
+        }
+        return { success: false, error: failure };
+      }
       if (script.includes("const plan = ")) {
         const plan = extractJson(script, "const plan = ");
         calls.push({ type: "create", detail: plan, script });
@@ -118,7 +133,15 @@ function makeMockConnector(
           } else {
             const id = `VariableID:new:${results.length}`;
             createdIds[v.key] = id;
-            results.push({ key: v.key, name: v.name, id, success: true });
+            results.push({
+              key: v.key,
+              name: v.name,
+              id,
+              success: true,
+              ...(opts.valueErrorsByKey?.[v.key]
+                ? { valueErrors: opts.valueErrorsByKey[v.key] }
+                : {}),
+            });
           }
         }
         const aliasFailures = (opts.aliasFailKeys ?? [])
@@ -157,6 +180,9 @@ function makeMockConnector(
     },
     deleteVariable: async (variableId: string) => {
       calls.push({ type: "delete", detail: variableId });
+      if (opts.failDeleteIds?.includes(variableId)) {
+        return { success: false, error: "delete refused" };
+      }
       return { success: true, deleted: { id: variableId } };
     },
   };
@@ -183,6 +209,14 @@ async function runImport(handler: any, args: Record<string, unknown>) {
   expect(res.isError).toBeUndefined();
   return JSON.parse(res.content[0].text);
 }
+
+async function runImportRaw(handler: any, args: Record<string, unknown>) {
+  const res = await handler(args);
+  return { res, body: JSON.parse(res.content[0].text) };
+}
+
+/** The plugin's real time-out text. */
+const TIMED_OUT = "Error: Execution timed out after 30000ms";
 
 // ============================================================================
 // buildCreatePlan (pure)
@@ -534,6 +568,111 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
     expect(res.applyResult.createdCollections).toBe(1);
     expect(res.applyResult.deleted).toBe(0);
     expect(res.applyResult.failed).toBe(0);
+    expect(res.applyResult.newCollections).toEqual([
+      { name: "Brand", id: "VariableCollectionId:new:0" },
+    ]);
+    expect(res.applyResult.timedOut).toBe(false);
+  });
+
+  describe("an apply where nothing was written is an error (#58)", () => {
+    const args = (extra: Record<string, unknown> = {}) => ({
+      payload: createAndUpdatePayload,
+      dryRun: false,
+      strategy: "merge",
+      ...extra,
+    });
+
+    it("the plugin call fails for every write", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), { failExec: () => TIMED_OUT }),
+      );
+      const { res, body } = await runImportRaw(handler, args());
+      expect(res.isError).toBe(true);
+      expect(body.success).toBe(false);
+      expect(body.mode).toBe("applied");
+      expect(body.applyResult.failed).toBe(5);
+      expect(body.applyResult.timedOut).toBe(true);
+      expect(body.applyNote).toContain("may still land");
+      expect(body.applyNote).toContain("dryRun: true");
+    });
+
+    it("every create and every update fails, and the new collection is named", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), {
+          failCreateKeys: ["Theme::color.brandnew", "Brand::color.base", "Brand::color.alias"],
+          failUpdateIds: ["VariableID:1:10", "VariableID:1:11"],
+        }),
+      );
+      const { res, body } = await runImportRaw(handler, args());
+      expect(res.isError).toBe(true);
+      expect(body.success).toBe(false);
+      expect(body.applyResult.newCollections).toEqual([
+        { name: "Brand", id: "VariableCollectionId:new:0" },
+      ]);
+      expect(body.applyNote).toContain('New collection(s) still in the file: "Brand"');
+      expect(body.applyResult.timedOut).toBe(false);
+    });
+
+    it("replace, where every update and delete fails", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), {
+          failExec: () => TIMED_OUT,
+          failDeleteIds: ["VariableID:1:11"],
+        }),
+      );
+      const { res, body } = await runImportRaw(handler, {
+        payload: JSON.stringify({
+          Theme: { color: { primary: { $type: "color", $value: "#0000FF" } } },
+        }),
+        dryRun: false,
+        strategy: "replace",
+      });
+      expect(res.isError).toBe(true);
+      expect(body.applyResult.deleted).toBe(0);
+      expect(body.applyResult.failed).toBe(2);
+    });
+
+    it("a time-out on the update phase, after the creates landed, still succeeds", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), {
+          failExec: (s) => (s.includes("const updates = ") ? TIMED_OUT : undefined),
+        }),
+      );
+      const { res, body } = await runImportRaw(handler, args());
+      expect(res.isError).toBeUndefined();
+      expect(body.success).toBe(true);
+      expect(body.applyResult.created).toBe(3);
+      expect(body.applyResult.failed).toBe(2);
+      expect(body.applyResult.timedOut).toBe(true);
+      expect(body.applyNote).toContain("may still land");
+    });
+
+    it("the relay's own time-out counts too", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), {
+          failExec: () => "EXECUTE_CODE request timed out after 32000ms",
+        }),
+      );
+      const { res, body } = await runImportRaw(handler, args());
+      expect(res.isError).toBe(true);
+      expect(body.applyResult.timedOut).toBe(true);
+    });
+
+    it("a value that failed on a created variable shows in errors", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), {
+          valueErrorsByKey: { "Theme::color.brandnew": ["scopes: Invalid scope"] },
+        }),
+      );
+      const { res, body } = await runImportRaw(handler, args());
+      expect(res.isError).toBeUndefined();
+      expect(body.applyResult.created).toBe(3);
+      expect(body.applyResult.failed).toBe(0);
+      expect(body.applyResult.errors).toContainEqual({
+        variableId: "Theme::color.brandnew",
+        error: "scopes: Invalid scope",
+      });
+    });
   });
 
   it("writes alias-target updates as VARIABLE_ALIAS values", async () => {
@@ -800,6 +939,22 @@ describe("rename detection (ID-first matching)", () => {
       },
     ]);
     expect(diff.unchanged).toBe(1); // accent
+  });
+
+  it("a rename whose plugin call fails counts nothing as renamed, and the apply is an error", async () => {
+    const handler = captureImportHandler(
+      makeMockConnector(figmaState(), { failExec: () => TIMED_OUT }),
+    );
+    const { res, body } = await runImportRaw(handler, {
+      payload: renamePayload(),
+      dryRun: false,
+      strategy: "merge",
+    });
+    expect(res.isError).toBe(true);
+    expect(body.applyResult.renamed).toBe(0);
+    expect(body.applyResult.applied).toBe(0);
+    expect(body.applyResult.failed).toBe(1);
+    expect(body.applyNote).not.toContain("Applied -");
   });
 
   it("merge: applies a pure rename as ONE name-change update — no create, no delete", async () => {
