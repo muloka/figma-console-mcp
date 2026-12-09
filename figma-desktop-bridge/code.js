@@ -4453,7 +4453,12 @@ figma.ui.onmessage = async (msg) => {
       };
 
       var defaultNameRegex = /^(Frame|Rectangle|Ellipse|Line|Text|Group|Component|Instance|Vector|Polygon|Star|Section)(\s+\d+)?$/;
-      var interactiveNameRegex = /button|link|input|checkbox|radio|switch|toggle|tab|menu-item/i;
+      // Whole words only ("tab" must not match "table"); camelCase is split first
+      // so "IconButton" / "TextInput" still count.
+      var interactiveNameRegex = /\b(button|link|input|checkbox|radio|switch|toggle|tabs?|menu[- ]?item)s?\b/i;
+      function lintNameWords(name) {
+        return String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_]+/g, ' ');
+      }
 
       // Is this layer itself interactive? For BEM-style names ("al-c-input__footer")
       // only the element part counts: "footer" isn't a control just because it
@@ -4461,7 +4466,44 @@ figma.ui.onmessage = async (msg) => {
       function lintIsInteractiveName(name) {
         if (typeof name !== 'string') return false;
         var el = name.indexOf('__') >= 0 ? name.slice(name.lastIndexOf('__') + 2) : name;
-        return interactiveNameRegex.test(el);
+        return interactiveNameRegex.test(lintNameWords(el));
+      }
+
+      // Inside a disabled/inactive state? WCAG 1.4.3 and 1.4.11 exempt inactive UI
+      // components from contrast. A state is a variant component named like
+      // "State=Disabled", or an instance whose VARIANT component properties select one.
+      // Instances are read through componentProperties: variantProperties is deprecated.
+      var lintDisabledValue = /^(disabled|inactive)$/i;
+      function lintIsDisabledState(node) {
+        var p = node;
+        while (p && p.type !== 'PAGE') {
+          try {
+            if (p.type === 'COMPONENT' && p.parent && p.parent.type === 'COMPONENT_SET') {
+              var parts = String(p.name).split(',');
+              for (var dpi = 0; dpi < parts.length; dpi++) {
+                var kv = parts[dpi].split('=');
+                var val = (kv[1] || kv[0] || '').trim();
+                if (lintDisabledValue.test(val) || (/disabled|inactive/i.test(kv[0]) && /^(true|yes|on)$/i.test(val))) return true;
+              }
+            }
+          } catch (e) { /* skip */ }
+          try {
+            if (p.type === 'INSTANCE') {
+              var cprops = p.componentProperties;
+              if (cprops) {
+                for (var vk in cprops) {
+                  var cp = cprops[vk];
+                  if (!cp || cp.type !== 'VARIANT') continue;
+                  var vv = String(cp.value);
+                  if (lintDisabledValue.test(vv) || (/disabled|inactive/i.test(vk) && /^(true|yes|on)$/i.test(vv))) return true;
+                }
+              }
+            }
+          } catch (e) { /* skip */ }
+          if (p === rootNode) break;
+          p = p.parent;
+        }
+        return false;
       }
 
       // The outermost interactive layer is the target; its interactive descendants
@@ -4723,7 +4765,7 @@ figma.ui.onmessage = async (msg) => {
         // ---- WCAG checks ----
 
         // wcag-contrast: TEXT nodes
-        if (activeRuleSet['wcag-contrast'] && nodeType === 'TEXT' && !truncated) {
+        if (activeRuleSet['wcag-contrast'] && nodeType === 'TEXT' && !truncated && !lintIsDisabledState(node)) {
           try {
             var fills = node.fills;
             if (fills && fills.length > 0) {
@@ -4832,7 +4874,7 @@ figma.ui.onmessage = async (msg) => {
         // wcag-non-text-contrast: UI components need 3:1 against adjacent color (WCAG 1.4.11).
         // The criterion is about the visual information that IDENTIFIES the control:
         // a field whose border meets 3:1 passes even if its fill is close to the page.
-        if (activeRuleSet['wcag-non-text-contrast'] && !isPage && !isSection && !truncated) {
+        if (activeRuleSet['wcag-non-text-contrast'] && !isPage && !isSection && !truncated && !lintIsDisabledState(node)) {
           try {
             if ((nodeType === 'FRAME' || nodeType === 'COMPONENT' || nodeType === 'INSTANCE' || nodeType === 'COMPONENT_SET') && lintIsInteractiveName(nodeName)) {
               var uiFill = lintGetNodeFillColor(node);

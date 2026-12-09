@@ -446,7 +446,7 @@ describe('figma_lint_design', () => {
 	// ========================================================================
 
 	describe('interactive element detection', () => {
-		const INTERACTIVE_PATTERN = /button|link|input|checkbox|radio|switch|toggle|tab|menu-item/i;
+		const INTERACTIVE_PATTERN = /\b(button|link|input|checkbox|radio|switch|toggle|tabs?|menu[- ]?item)s?\b/i;
 
 		it('should detect button-like names', () => {
 			expect('Button').toMatch(INTERACTIVE_PATTERN);
@@ -470,6 +470,7 @@ describe('figma_lint_design', () => {
 			expect('Card').not.toMatch(INTERACTIVE_PATTERN);
 			expect('Header').not.toMatch(INTERACTIVE_PATTERN);
 			expect('Avatar').not.toMatch(INTERACTIVE_PATTERN);
+			expect('Table').not.toMatch(INTERACTIVE_PATTERN);
 		});
 	});
 
@@ -588,7 +589,7 @@ describe('figma_lint_design', () => {
 		});
 
 		it('should only apply to interactive elements', () => {
-			const INTERACTIVE_PATTERN = /button|link|input|checkbox|radio|switch|toggle|tab|menu-item/i;
+			const INTERACTIVE_PATTERN = /\b(button|link|input|checkbox|radio|switch|toggle|tabs?|menu[- ]?item)s?\b/i;
 			expect('Card').not.toMatch(INTERACTIVE_PATTERN);
 			expect('Decorative-border').not.toMatch(INTERACTIVE_PATTERN);
 			expect('Button').toMatch(INTERACTIVE_PATTERN);
@@ -659,7 +660,7 @@ describe('figma_lint_design', () => {
 		});
 
 		it('should only check interactive component sets', () => {
-			const INTERACTIVE_PATTERN = /button|link|input|checkbox|radio|switch|toggle|tab|menu-item/i;
+			const INTERACTIVE_PATTERN = /\b(button|link|input|checkbox|radio|switch|toggle|tabs?|menu[- ]?item)s?\b/i;
 			expect('Button').toMatch(INTERACTIVE_PATTERN);
 			expect('Card').not.toMatch(INTERACTIVE_PATTERN);
 			// Card component sets should not require focus variant

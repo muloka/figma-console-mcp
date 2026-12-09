@@ -177,3 +177,75 @@ describe("target size (WCAG 2.5.8)", () => {
 		expect(by["wcag-target-size"]).toHaveLength(2);
 	});
 });
+
+describe("whole-word names, and disabled states (WCAG 1.4.3, 1.4.11)", () => {
+	const label = (fill: string) => node("Label", { type: "TEXT", w: 60, h: 20, fills: solid(fill) });
+
+	it("a table isn't a tab control, but a camelCase control still is", async () => {
+		const tbl = node("al-c-table__table", { w: 400, h: 200, fills: solid("#1D1D1A") });
+		const iconButton = node("IconButton", { type: "INSTANCE", w: 40, h: 40, fills: solid("#151515") });
+		const { by } = await lint(node("Page", { fills: solid("#131311"), w: 600, h: 300, children: [tbl, iconButton] }));
+		const names = (by["wcag-non-text-contrast"] ?? []).map((n: any) => n.name);
+		expect(names).not.toContain("al-c-table__table");
+		expect(names).toContain("IconButton");
+	});
+
+	it("a disabled variant is exempt from contrast", async () => {
+		const v = (name: string) => node(name, { type: "COMPONENT", w: 120, h: 40, fills: solid("#131311"), children: [label("#4A4945")] });
+		const set = node("Input", { type: "COMPONENT_SET", w: 300, h: 100, fills: solid("#131311"), children: [v("State=Default"), v("State=Disabled")] });
+		const { by } = await lint(set);
+		const found = by["wcag-contrast"] ?? [];
+		expect(found).toHaveLength(1);
+		expect(found[0].id).toBe(set.children[0].children[0].id);
+	});
+
+	it("Disabled=true in a variant name counts", async () => {
+		const variant = node("Size=Sm, Disabled=true", { type: "COMPONENT", w: 120, h: 40, fills: solid("#131311"), children: [label("#4A4945")] });
+		const set = node("Input", { type: "COMPONENT_SET", w: 300, h: 100, fills: solid("#131311"), children: [variant] });
+		const { by } = await lint(set);
+		expect(by["wcag-contrast"] ?? []).toEqual([]);
+	});
+
+	describe("an instance's variant property", () => {
+		const input = (value: string) =>
+			node("Input", {
+				type: "INSTANCE",
+				w: 200,
+				h: 40,
+				fills: solid("#1D1D1A"),
+				componentProperties: { State: { type: "VARIANT", value } },
+				children: [label("#4A4945")],
+			});
+		const page = (child: any) => node("Page", { fills: solid("#131311"), w: 400, h: 200, children: [child] });
+
+		it("an instance set to a disabled variant is exempt", async () => {
+			const { by } = await lint(page(input("Disabled")));
+			expect(by["wcag-contrast"] ?? []).toEqual([]);
+			expect(by["wcag-non-text-contrast"] ?? []).toEqual([]);
+		});
+
+		it("the same instance set to Default is reported", async () => {
+			const { by } = await lint(page(input("Default")));
+			expect(by["wcag-contrast"]).toHaveLength(1);
+			expect(by["wcag-non-text-contrast"]).toHaveLength(1);
+		});
+	});
+
+	it("a layer that's only named Disabled isn't exempt", async () => {
+		const reason = node("Disabled reason", { w: 200, h: 30, children: [label("#4A4945")] });
+		const { by } = await lint(node("Page", { fills: solid("#131311"), w: 400, h: 200, children: [reason] }));
+		expect(by["wcag-contrast"]).toHaveLength(1);
+	});
+
+	it("a non-variant property called Disabled doesn't count", async () => {
+		const inst = node("Card", {
+			type: "INSTANCE",
+			w: 200,
+			h: 40,
+			componentProperties: { "Disabled#1:2": { type: "BOOLEAN", value: true } },
+			children: [label("#4A4945")],
+		});
+		const { by } = await lint(node("Page", { fills: solid("#131311"), w: 400, h: 200, children: [inst] }));
+		expect(by["wcag-contrast"]).toHaveLength(1);
+	});
+});
