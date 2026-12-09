@@ -3724,10 +3724,10 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 		"figma_lint_design",
 		{
 			description: "Run comprehensive accessibility (WCAG 2.2) and design quality checks on the current page or a specific node tree. " +
-			"WCAG conformance checks (10 rules): color contrast (AA), non-text contrast (1.4.11), color-only differentiation (1.4.1), " +
+			"WCAG conformance checks (9 rules): color contrast (AA), non-text contrast (1.4.11), color-only differentiation (1.4.1), " +
 			"focus indicators (2.4.7), touch targets (2.5.8), image alt text (1.1.1), heading hierarchy (1.3.1), " +
-			"reflow/responsive (1.4.10), reading order (1.3.2), and disabled context (4.1.2). " +
-			"Best-practice readability hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing. " +
+			"reflow/responsive (1.4.10), and reading order (1.3.2). " +
+			"Best-practice hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing, and disabled-state guidance on component sets. " +
 			"Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern, see figma_scan_code_accessibility), not specific design values — so these are non-normative hints scoped to multi-line text only. " +
 			"Design system checks (5 rules): hardcoded colors, missing text styles, default names, detached components, and token misuse (a color variable whose name says one role, used for another: a bg, surface or container variable as a text fill, or a text or foreground variable as a frame's background). token-misuse reads the role from words anywhere in the variable's name; tokenRoles changes the word lists. " +
 			"Layout checks: missing auto-layout, empty containers. " +
@@ -3737,7 +3737,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			"Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeId: z.string().optional().describe("Node ID to lint (defaults to current page)"),
-				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (10 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
+				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (9 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing, disabled-no-context), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
 				maxDepth: z.number().optional().describe("Maximum tree depth to traverse (default: 10)"),
 				maxFindings: z.number().optional().describe("Maximum findings before stopping (default: 100)"),
 				tokenRoles: z.object({

@@ -336,3 +336,34 @@ describe("reading order (WCAG 1.3.2)", () => {
 		expect((by["wcag-reading-order"] ?? []).map((n: any) => n.name)).toContain("Card");
 	});
 });
+
+describe("disabled without context", () => {
+	const set = (description?: string) =>
+		node("Button", {
+			type: "COMPONENT_SET",
+			w: 300,
+			h: 80,
+			fills: solid("#FFFFFF"),
+			description,
+			children: [
+				node("State=Default", { type: "COMPONENT", w: 100, h: 40 }),
+				node("State=Disabled, Size=Sm", { type: "COMPONENT", w: 100, h: 40 }),
+				node("State=Disabled, Size=Lg", { type: "COMPONENT", w: 100, h: 40 }),
+			],
+		});
+
+	it("treats 'disabled without context' as a best-practice hint, once per component set", async () => {
+		const { by } = await lint(set());
+		expect(by["wcag-disabled-no-context"]).toBeUndefined();
+		const root = set();
+		const { data } = await lint(root, { rules: ["best-practice"] });
+		const cat = data.categories.find((c: any) => c.rule === "wcag-disabled-no-context");
+		expect(cat).toMatchObject({ severity: "info", wcagLevel: "best-practice", count: 1 });
+		expect(cat.nodes.map((n: any) => n.id)).toEqual([root.id]);
+	});
+
+	it("a description that explains the disabled state clears it", async () => {
+		const { by } = await lint(set("When a button is disabled, explain the state in the copy beside it."), { rules: ["wcag-disabled-no-context"] });
+		expect(by["wcag-disabled-no-context"] ?? []).toEqual([]);
+	});
+});

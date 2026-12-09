@@ -4367,13 +4367,16 @@ figma.ui.onmessage = async (msg) => {
         'wcag': [
           'wcag-contrast', 'wcag-target-size',
           'wcag-non-text-contrast', 'wcag-color-only', 'wcag-focus-indicator',
-          'wcag-image-alt', 'wcag-heading-hierarchy', 'wcag-reflow', 'wcag-reading-order',
-          'wcag-disabled-no-context'
+          'wcag-image-alt', 'wcag-heading-hierarchy', 'wcag-reflow', 'wcag-reading-order'
         ],
         // Readability best practices — useful hints, NOT WCAG conformance failures.
         // Opt in with rules: ['best-practice'] (or ['all']); excluded from the default set.
+        // 'wcag-disabled-no-context' is a documentation hint for component sets: a
+        // library variant can't know WHY a control is disabled (only the screen using it
+        // can), and native `disabled` conforms to WCAG. So it's a best practice, not AA.
         'best-practice': [
-          'wcag-text-size', 'wcag-line-height', 'wcag-letter-spacing', 'wcag-paragraph-spacing'
+          'wcag-text-size', 'wcag-line-height', 'wcag-letter-spacing', 'wcag-paragraph-spacing',
+          'wcag-disabled-no-context'
         ],
         'design-system': ['hardcoded-color', 'no-text-style', 'default-name', 'detached-component', 'token-misuse'],
         'layout': ['no-autolayout', 'empty-container']
@@ -4391,7 +4394,7 @@ figma.ui.onmessage = async (msg) => {
         'wcag-heading-hierarchy': 'warning',
         'wcag-reflow': 'warning',
         'wcag-reading-order': 'warning',
-        'wcag-disabled-no-context': 'warning',
+        'wcag-disabled-no-context': 'info',
         'wcag-line-height': 'info',
         'wcag-paragraph-spacing': 'info',
         'token-misuse': 'warning',
@@ -4418,7 +4421,7 @@ figma.ui.onmessage = async (msg) => {
         'wcag-heading-hierarchy': 'a',   // 1.3.1 Info and Relationships — Level A
         'wcag-reflow': 'aa',            // 1.4.10 Reflow — Level AA
         'wcag-reading-order': 'a',       // 1.3.2 Meaningful Sequence — Level A
-        'wcag-disabled-no-context': 'aa', // 4.1.2 Name, Role, Value — disabled elements need ARIA context
+        'wcag-disabled-no-context': 'best-practice', // documentation hint; native disabled conforms
         'token-misuse': 'design-system',
         'hardcoded-color': 'design-system',
         'no-text-style': 'design-system',
@@ -4442,7 +4445,7 @@ figma.ui.onmessage = async (msg) => {
         'wcag-heading-hierarchy': 'Heading levels skip a level (e.g., H1 followed by H3). Use H1 through H6 sequentially without skipping levels (WCAG 1.3.1)',
         'wcag-reflow': 'Frame uses fixed positioning without auto-layout. Content must support 400% zoom on 1280px viewport (equivalent to 320px minimum width) without horizontal scrolling or loss of content (WCAG 1.4.10)',
         'wcag-reading-order': 'Visual position of elements does not match layer order. Keyboard navigation and screen reader order must follow a logical sequence (WCAG 1.3.2)',
-        'wcag-disabled-no-context': 'Disabled variant has no tooltip, helper text, or annotation explaining why the element is disabled. Use aria-disabled (not HTML disabled) to keep the element focusable for screen readers, and add a tooltip so all users understand the disabled reason.',
+        'wcag-disabled-no-context': 'Component set has disabled variants but its description gives no guidance on telling users why a control is disabled (helper text or a tooltip where it is used). Best practice, not a WCAG failure.',
         'token-misuse': 'A color variable\'s name says one role and the layer uses it for another: a background, surface or container variable as a text fill, or a text or foreground variable as a frame\'s background. The role is read from words anywhere in the name (tokenRoles sets the words). This may cause contrast issues and indicates a misbound token.',
         'hardcoded-color': 'Fill color is not bound to a variable or style',
         'no-text-style': 'Text node is not using a text style',
@@ -5299,19 +5302,21 @@ figma.ui.onmessage = async (msg) => {
                     var hasDisabledAnnotation = false;
                     try {
                       var csDesc = (node.description || '').toLowerCase();
-                      if (/disabled.*tooltip|disabled.*helper|disabled.*hint|aria-disabled|why.*disabled|disabled.*reason/i.test(csDesc)) {
+                      if (/disabled[\s\S]*(tooltip|helper|hint|explain|reason)|aria-disabled|why[\s\S]*disabled/i.test(csDesc)) {
                         hasDisabledAnnotation = true;
                       }
                     } catch (e) { /* skip */ }
                     if (!hasContextChild && !hasDisabledAnnotation) {
+                      // Once per component set, not once per disabled variant.
                       if (totalFindings < maxFindings) {
                         findings['wcag-disabled-no-context'].push({
-                          id: dcVariant.id,
-                          name: nodeName + ' / ' + dcVariant.name,
-                          suggestion: 'Disabled elements should remain focusable (use aria-disabled, not HTML disabled). Add a tooltip or helper text explaining why the element is disabled so screen reader users understand the context.'
+                          id: nodeId,
+                          name: nodeName,
+                          suggestion: 'Add guidance to the component description on explaining a disabled state where the component is used (helper text, or a tooltip on an aria-disabled control).'
                         });
                         totalFindings++;
                       } else { truncated = true; }
+                      break;
                     }
                   }
                 } catch (e) { /* skip variant */ }

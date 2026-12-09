@@ -116,7 +116,7 @@ Stop treating Figma as a screenshot machine.
 WCAG coverage across design and code, without maintaining a rule database.
 
 **With Figma Console MCP, you can:**
-- Lint designs with 10 WCAG checks, plus 4 opt-in best-practice readability hints
+- Lint designs with 9 WCAG checks, plus 5 opt-in best-practice hints
 - Audit components for state coverage, focus quality, and color-blind safety
 - Scan HTML code with axe-core for ARIA, labels, landmarks and semantics (visual rules such as color contrast are off, because the scan doesn't render the page)
 - Compare design intent vs code implementation with parity checks

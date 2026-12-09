@@ -83,7 +83,7 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_set_strokes` | Set stroke colors |
 | | `figma_create_child` | Create child node |
 | **🖼️ Image** | `figma_set_image_fill` | Set image fill on nodes |
-| **🔍 Accessibility** | `figma_lint_design` | 10 WCAG checks, plus 4 opt-in best-practice readability hints |
+| **🔍 Accessibility** | `figma_lint_design` | 9 WCAG checks, plus 5 opt-in best-practice hints |
 | | `figma_audit_component_accessibility` | Deep component scorecard: states, focus, color-blind simulation |
 | | `figma_scan_code_accessibility` | Scan HTML with axe-core: ARIA, labels, landmarks, semantics (visual rules off) |
 | **📌 FigJam** | `figjam_create_sticky` | Create a sticky note |
@@ -2551,7 +2551,7 @@ Run comprehensive WCAG 2.2 accessibility and design quality checks on the curren
 **Mode:** Local
 
 **When to Use:**
-- Checking designs for WCAG accessibility compliance (14 checks)
+- Checking designs for WCAG accessibility compliance (9 checks)
 - Finding hardcoded colors that should use design tokens
 - Detecting detached components, missing focus variants, color-only states
 - Auditing heading hierarchy, reading order, reflow readiness
@@ -2562,7 +2562,7 @@ Run comprehensive WCAG 2.2 accessibility and design quality checks on the curren
 // Lint the current page for all issues
 figma_lint_design()
 
-// Only WCAG accessibility checks (14 rules)
+// Only WCAG accessibility checks (9 rules)
 figma_lint_design({
   rules: ["wcag"]
 })
@@ -2587,7 +2587,7 @@ figma_lint_design({
 
 **Parameters:**
 - `nodeId` (optional): Node ID to lint (defaults to current page)
-- `rules` (optional): Rule filter — `["all"]` (default), `["wcag"]` (14 rules), `["design-system"]`, `["layout"]`, or specific rule IDs
+- `rules` (optional): Rule filter — `["wcag", "design-system", "layout"]` (default), `["wcag"]` (9 rules), `["best-practice"]`, `["all"]`, `["design-system"]`, `["layout"]`, or specific rule IDs
 - `maxDepth` (optional): Maximum tree depth to traverse (default: 10)
 - `maxFindings` (optional): Maximum findings before stopping (default: 100)
 - `tokenRoles` (optional): The word lists `token-misuse` reads a variable's role from, as `{ background, foreground, neither }`, each an array of single words (compared in lowercase). Defaults: background `bg`, `background`, `surface`, `container`; foreground `text`, `fg`, `foreground`, `font`; neither `stroke`, `border`, `outline`, `divider`, `ring`, `shadow`. A list you give replaces its default, and its words leave the other defaults. A word can't be in two lists.
@@ -2601,7 +2601,8 @@ figma_lint_design({ rules: ["token-misuse"], tokenRoles: { background: ["bg", "s
 
 | Group | Rules | What It Checks |
 |-------|-------|---------------|
-| `wcag` | 14 rules (see below) | WCAG accessibility compliance |
+| `wcag` | 9 rules (see below) | WCAG accessibility compliance |
+| `best-practice` | `wcag-text-size`, `wcag-line-height`, `wcag-letter-spacing`, `wcag-paragraph-spacing`, `wcag-disabled-no-context` | Opt-in readability and documentation hints (not WCAG failures) |
 | `design-system` | `hardcoded-color`, `no-text-style`, `default-name`, `detached-component`, `token-misuse` | Design system hygiene |
 | `layout` | `no-autolayout`, `empty-container` | Layout quality |
 
@@ -2615,8 +2616,8 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 | `wcag-non-text-contrast` | critical | AA | UI component/graphical object below 3:1 against background |
 | `wcag-color-only` | critical | A | Information conveyed only through color (no icon/border indicator) |
 | `wcag-target-size` | critical | AA | Interactive elements smaller than 24x24px |
-| `wcag-focus-indicator` | critical | AA | Interactive component missing focus variant or visible indicator — blocker for keyboard users |
-| `wcag-disabled-no-context` | warning | AA | Disabled variant has no tooltip/helper text explaining why disabled. Recommends aria-disabled over HTML disabled to keep element focusable for screen readers. |
+| `wcag-focus-indicator` | critical | AA | Interactive component missing a focus variant, or a focus variant with no ring, outline or shadow (on the variant or its layers) that its non-focus state doesn't already have — blocker for keyboard users |
+| `wcag-disabled-no-context` | info | Best practice | A component set with disabled variants whose description gives no guidance on explaining a disabled state where it's used (helper text, or a tooltip on an `aria-disabled` control). Reported once per set; native `disabled` conforms to WCAG. |
 | `wcag-text-size` | warning | best-practice | Text below 12px (readability best practice — WCAG 1.4.4 is about zoom support, not minimum size) |
 | `wcag-letter-spacing` | warning | best-practice | Negative letter spacing harms readability |
 | `wcag-image-alt` | warning | A | Image fills without description annotation |
