@@ -250,7 +250,7 @@ export function registerAnnotationTools(
 	server.registerTool(
 		"figma_get_annotation_categories",
 		{
-			description: "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Each category has an id, label, color and isPreset (true for Figma's four built-in categories). Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({}),
 		},
 		async () => {

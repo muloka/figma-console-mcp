@@ -2398,7 +2398,7 @@ figma_get_annotations({ nodeId: '695:313', include_children: true, depth: 3 })
 - `annotationCount`: Number of annotations on this node
 - `children`: (when include_children=true) Array of child nodes with their annotations
 - `childAnnotationCount`: Total annotations across children
-- `availableCategories`: List of annotation categories in the file
+- `availableCategories`: List of annotation categories in the file, each `{ id, label, color, isPreset }`
 
 ### `figma_set_annotations`
 
@@ -2475,13 +2475,13 @@ List available annotation categories in the current Figma file. Categories group
 **Usage:**
 ```javascript
 figma_get_annotation_categories()
-// Returns: { categories: [{ id: '1026:0' }, { id: '1026:1' }, ...] }
+// Returns: { categories: [{ id: '1026:0', label: 'Development', color: 'green', isPreset: true }, { id: '1026:1', label: 'Interaction', color: 'blue', isPreset: true }, ...] }
 ```
 
 **Parameters:** None
 
 **Returns:**
-- `categories`: Array of `{ id, name }` category objects
+- `categories`: Array of `{ id, label, color, isPreset }` category objects
 
 ### Annotations Workflow
 

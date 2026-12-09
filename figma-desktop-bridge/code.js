@@ -2494,7 +2494,7 @@ figma.ui.onmessage = async (msg) => {
       // Build category lookup map
       var categoryMap = {};
       for (var ci = 0; ci < categories.length; ci++) {
-        categoryMap[categories[ci].id] = categories[ci].name;
+        categoryMap[categories[ci].id] = categories[ci].label;
       }
 
       // Helper to extract annotations from a single node
@@ -2562,7 +2562,7 @@ figma.ui.onmessage = async (msg) => {
         annotationCount: nodeAnnotations.length,
         children: includeChildren ? childAnnotations : undefined,
         childAnnotationCount: includeChildren ? childAnnotations.reduce(function(sum, c) { return sum + c.annotations.length; }, 0) : undefined,
-        availableCategories: categories.map(function(c) { return { id: c.id, name: c.name }; })
+        availableCategories: categories.map(function(c) { return { id: c.id, label: c.label, color: c.color, isPreset: c.isPreset }; })
       };
 
       console.log('🌉 [Desktop Bridge] Annotations retrieved. Node: ' + nodeAnnotations.length + ', Children: ' + (childAnnotations.length || 0));
@@ -2691,7 +2691,7 @@ figma.ui.onmessage = async (msg) => {
       console.log('🌉 [Desktop Bridge] Fetching annotation categories');
 
       var categories = await figma.annotations.getAnnotationCategoriesAsync();
-      var result = categories.map(function(c) { return { id: c.id, name: c.name }; });
+      var result = categories.map(function(c) { return { id: c.id, label: c.label, color: c.color, isPreset: c.isPreset }; });
 
       console.log('🌉 [Desktop Bridge] Found ' + result.length + ' annotation categories');
 

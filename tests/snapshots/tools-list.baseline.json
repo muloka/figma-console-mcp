@@ -4525,7 +4525,7 @@
   },
   {
     "name": "figma_get_annotation_categories",
-    "description": "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Requires the Toko Relay plugin.",
+    "description": "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Each category has an id, label, color and isPreset (true for Figma's four built-in categories). Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
