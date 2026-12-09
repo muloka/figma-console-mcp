@@ -1726,6 +1726,7 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		return new Function(
 			"figma",
 			"msg",
+			"console",
 			`${sliceSection(codeJsSource, "live-node")}\nreturn (async () => { if (false) {} ${block} })();`,
 		);
 	}
@@ -1777,11 +1778,16 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		sandbox: ReturnType<typeof makeComponentSetSandbox>,
 		msg: Record<string, unknown>,
 	) {
-		await extractHandler()(sandbox.figma, {
-			type: "CREATE_COMPONENT_SET",
-			requestId: "req-1",
-			...msg,
-		});
+		const silentConsole = { log: () => {}, warn: () => {}, error: () => {} };
+		await extractHandler()(
+			sandbox.figma,
+			{
+				type: "CREATE_COMPONENT_SET",
+				requestId: "req-1",
+				...msg,
+			},
+			silentConsole,
+		);
 		expect(sandbox.posted).toHaveLength(1);
 		return sandbox.posted[0];
 	}

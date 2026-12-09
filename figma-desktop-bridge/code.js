@@ -678,31 +678,33 @@ figma.ui.onmessage = async (msg) => {
       }
 
       if (hasValue) {
-       try {
-        // Convert value based on variable type
-        var value = msg.value;
+        try {
+          // Convert value based on variable type
+          var value = msg.value;
 
-        // A string starting with "VariableID:" is an alias, unless the caller set
-        // literalStrings and the variable is a STRING (then it is plain text).
-        if (typeof value === 'string' && value.startsWith('VariableID:') &&
-            !(msg.literalStrings === true && variable.resolvedType === 'STRING')) {
-          // Convert to VARIABLE_ALIAS format
-          value = {
-            type: 'VARIABLE_ALIAS',
-            id: value
-          };
-          console.log('🌉 [Desktop Bridge] Converting to variable alias:', value.id);
-        } else if (variable.resolvedType === 'COLOR' && typeof value === 'string') {
-          // Convert hex string to Figma color
-          value = hexToFigmaRGB(value);
+          // A string starting with "VariableID:" is an alias, unless the caller set
+          // literalStrings and the variable is a STRING (then it is plain text).
+          if (typeof value === 'string' && value.startsWith('VariableID:') &&
+              !(msg.literalStrings === true && variable.resolvedType === 'STRING')) {
+            // Convert to VARIABLE_ALIAS format
+            value = {
+              type: 'VARIABLE_ALIAS',
+              id: value
+            };
+            console.log('🌉 [Desktop Bridge] Converting to variable alias:', value.id);
+          } else if (variable.resolvedType === 'COLOR' && typeof value === 'string') {
+            // Convert hex string to Figma color
+            value = hexToFigmaRGB(value);
+          }
+
+          // Set the value for the specified mode
+          variable.setValueForMode(msg.modeId, value);
+        } catch (writeError) {
+          if (oldScopes !== null) {
+            try { variable.scopes = oldScopes; } catch (restoreError) {}
+          }
+          throw writeError;
         }
-
-        // Set the value for the specified mode
-        variable.setValueForMode(msg.modeId, value);
-       } catch (writeError) {
-        if (oldScopes !== null) variable.scopes = oldScopes;
-        throw writeError;
-       }
       }
 
       console.log('🌉 [Desktop Bridge] Variable updated successfully');
@@ -1667,8 +1669,11 @@ figma.ui.onmessage = async (msg) => {
                 if (s.textDecoration !== undefined) o.textDecoration = s.textDecoration;
                 if (s.textCase !== undefined) o.textCase = s.textCase;
                 if (s.fills !== undefined) o.fills = s.fills;
-                if (s.textStyleId) o['textStyleId'] = s.textStyleId; // a plain object, not a node
-                if (s.fillStyleId) o['fillStyleId'] = s.fillStyleId; // a plain object, not a node
+                // Bracket form on purpose: o is a plain object, and the dot form
+                // trips the style-ID checks in tests/dynamic-page-guard.test.ts,
+                // toko-atlas and the field-notes linter
+                if (s.textStyleId) o['textStyleId'] = s.textStyleId;
+                if (s.fillStyleId) o['fillStyleId'] = s.fillStyleId;
                 return o;
               });
             }
@@ -1852,19 +1857,22 @@ figma.ui.onmessage = async (msg) => {
           height: node.height
         };
 
-        // Get property definitions for non-variant components
-        // The getter recomputes on every access; read it once
-        var propDefs = node.componentPropertyDefinitions;
-        if (!isPartOfSet && propDefs) {
-          data.properties = [];
-          for (var propName in propDefs) {
-            if (propDefs.hasOwnProperty(propName)) {
-              var propDef = propDefs[propName];
-              data.properties.push({
-                name: propName,
-                type: propDef.type,
-                defaultValue: propDef.defaultValue
-              });
+        // Get property definitions for non-variant components. The getter
+        // recomputes on every access and throws on a variant: read it once, and
+        // only when the node is not part of a set
+        if (!isPartOfSet) {
+          var propDefs = node.componentPropertyDefinitions;
+          if (propDefs) {
+            data.properties = [];
+            for (var propName in propDefs) {
+              if (propDefs.hasOwnProperty(propName)) {
+                var propDef = propDefs[propName];
+                data.properties.push({
+                  name: propName,
+                  type: propDef.type,
+                  defaultValue: propDef.defaultValue
+                });
+              }
             }
           }
         }

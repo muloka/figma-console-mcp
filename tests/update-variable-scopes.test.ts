@@ -54,12 +54,12 @@ function fakeVariable(over: Record<string, unknown> = {}) {
 	return { id: "VariableID:1:1", resolvedType: "COLOR", scopes: [] as string[], setValueForMode: jest.fn(), ...over } as any;
 }
 
-async function handler(variable: any, msg: Record<string, unknown>) {
+async function handler(variable: any, msg: Record<string, unknown>, extraGlobals: Record<string, unknown> = {}) {
 	const sent = await runHandler("UPDATE_VARIABLE", {
 		msg: { variableId: "VariableID:1:1", ...msg },
 		figma: { variables: { getVariableByIdAsync: async () => variable } },
 		sections: [],
-		globals: { hexToFigmaRGB: (v: unknown) => ({ hex: v }), serializeVariable: (v: any) => ({ scopes: v.scopes }) },
+		globals: { hexToFigmaRGB: (v: unknown) => ({ hex: v }), serializeVariable: (v: any) => ({ scopes: v.scopes }), ...extraGlobals },
 	});
 	expect(sent).toHaveLength(1);
 	return sent[0];
@@ -112,6 +112,40 @@ describe("UPDATE_VARIABLE scopes, the handler", () => {
 		const reply = await handler(variable, { modeId: "1:0", value: "#ff0000", scopes: ["ALL_FILLS"] });
 		expect(during).toEqual(["ALL_FILLS"]);
 		expect(variable.scopes).toEqual(["ALL_SCOPES"]);
+		expect(reply.success).toBe(false);
+		expect(reply.error).toBe("Invalid value");
+	});
+
+	it("a value conversion that throws puts the old scopes back", async () => {
+		const variable = fakeVariable({ scopes: ["ALL_SCOPES"] });
+		const reply = await handler(variable, { modeId: "1:0", value: "#ff0000", scopes: ["ALL_FILLS"] }, {
+			hexToFigmaRGB: () => {
+				throw new Error("Bad hex");
+			},
+		});
+		expect(variable.scopes).toEqual(["ALL_SCOPES"]);
+		expect(variable.setValueForMode).not.toHaveBeenCalled();
+		expect(reply.success).toBe(false);
+		expect(reply.error).toBe("Bad hex");
+	});
+
+	it("a restore that throws does not replace the value write's error", async () => {
+		let stored: string[] = ["ALL_SCOPES"];
+		let assignments = 0;
+		const variable = fakeVariable();
+		Object.defineProperty(variable, "scopes", {
+			get: () => stored,
+			set: (v: string[]) => {
+				assignments++;
+				if (assignments === 2) throw new Error("Restore failed");
+				stored = v;
+			},
+		});
+		variable.setValueForMode = jest.fn(() => {
+			throw new Error("Invalid value");
+		});
+		const reply = await handler(variable, { modeId: "1:0", value: "#ff0000", scopes: ["ALL_FILLS"] });
+		expect(assignments).toBe(2);
 		expect(reply.success).toBe(false);
 		expect(reply.error).toBe("Invalid value");
 	});

@@ -24,6 +24,14 @@ function build(options: { throwingKey?: boolean } = {}) {
 		nestedSet: { reads: 0 },
 		broken: { reads: 0 },
 	};
+	const variantReads = { reads: 0 };
+	const countVariantReads = (node: any) =>
+		Object.defineProperty(node, "componentPropertyDefinitions", {
+			get() {
+				variantReads.reads++;
+				throw new Error("componentPropertyDefinitions read on a variant");
+			},
+		});
 	const link = (children: any[], parent: any) => children.forEach((c) => (c.parent = parent));
 
 	const standalone = withDefs(
@@ -42,6 +50,7 @@ function build(options: { throwingKey?: boolean } = {}) {
 		counters.set,
 	);
 	link([v1, v2], set);
+	[v1, v2].forEach(countVariantReads);
 	const inFrameComp = withDefs(
 		{ id: "3:2", type: "COMPONENT", key: "k-inframe", name: "Badge", description: "", width: 16, height: 16, children: [] },
 		{},
@@ -57,6 +66,7 @@ function build(options: { throwingKey?: boolean } = {}) {
 		counters.nestedSet,
 	);
 	link([nv], nestedSet);
+	countVariantReads(nv);
 	const section = { id: "4:1", type: "SECTION", name: "Section", children: [nestedSet] } as any;
 	link([nestedSet], section);
 
@@ -98,7 +108,7 @@ function build(options: { throwingKey?: boolean } = {}) {
 		root: { name: "File", children: pages, findAllWithCriteria },
 		loadAllPagesAsync,
 	};
-	return { figma, counters, loadAllPagesAsync, findAllWithCriteria };
+	return { figma, counters, variantReads, loadAllPagesAsync, findAllWithCriteria };
 }
 
 async function run(options: { throwingKey?: boolean } = {}) {
@@ -199,6 +209,11 @@ describe("GET_LOCAL_COMPONENTS", () => {
 		expect(counters.set.reads).toBe(1);
 		expect(counters.inFrame.reads).toBe(1);
 		expect(counters.nestedSet.reads).toBe(1);
+	});
+
+	it("definitions are never read on a variant", async () => {
+		const { variantReads } = await run();
+		expect(variantReads.reads).toBe(0);
 	});
 
 	it("a node that throws is skipped", async () => {
