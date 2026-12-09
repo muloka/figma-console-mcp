@@ -110,3 +110,17 @@ describe("selectionchange listener", () => {
 		expect(block).not.toContain("selectionchange");
 	});
 });
+
+describe("currentpagechange listener", () => {
+	it("the currentpagechange listener is registered at load", () => {
+		const needle = "figma.on('currentpagechange'";
+		const first = codeJs.indexOf(needle);
+		expect(first).toBeGreaterThan(-1);
+		expect(codeJs.indexOf(needle, first + 1)).toBe(-1);
+		const loadAll = codeJs.indexOf("figma.loadAllPagesAsync().then(");
+		expect(loadAll).toBeGreaterThan(-1);
+		expect(first).toBeLessThan(loadAll);
+		const block = codeJs.slice(loadAll, codeJs.indexOf(".catch(", loadAll));
+		expect(block).not.toContain("currentpagechange");
+	});
+});

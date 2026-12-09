@@ -108,7 +108,7 @@ describe("metadataEntriesFor", () => {
 	it("the listener uses it", () => {
 		const at = codeJs.indexOf("figma.on('documentchange'");
 		expect(at).toBeGreaterThan(-1);
-		const end = codeJs.indexOf("figma.on('currentpagechange'", at);
+		const end = codeJs.indexOf("}).catch(", at);
 		expect(end).toBeGreaterThan(at);
 		const listener = codeJs.slice(at, end);
 		expect(listener).toContain("metadataEntriesFor(");

@@ -7394,7 +7394,7 @@ function getSelectionSnapshot() {
 // selection-snapshot:end
 
 // Selection change listener: tracks what the user has selected in Figma.
-// Registered at load, not after loadAllPagesAsync() like the listeners below:
+// Registered at load, not after loadAllPagesAsync() like the documentchange listener below:
 // selectionchange does not need every page loaded, and a change made while
 // pages load would otherwise be lost (the GET_FILE_INFO snapshot may already
 // have been sent).
@@ -7402,6 +7402,21 @@ figma.on('selectionchange', function() {
   figma.ui.postMessage({
     type: 'SELECTION_CHANGE',
     data: getSelectionSnapshot()
+  });
+});
+
+// Page change listener: tracks which page the user is viewing. Registered at
+// load too: only documentchange needs loadAllPagesAsync() under dynamic-page.
+// Registered after it, a page change while pages load was lost, and a failed
+// load left no page listener.
+figma.on('currentpagechange', function() {
+  figma.ui.postMessage({
+    type: 'PAGE_CHANGE',
+    data: {
+      pageId: figma.currentPage.id,
+      pageName: figma.currentPage.name,
+      timestamp: Date.now()
+    }
   });
 });
 
@@ -7524,19 +7539,7 @@ figma.loadAllPagesAsync().then(function() {
       });
     }
   });
-  // Page change listener — tracks which page the user is viewing
-  figma.on('currentpagechange', function() {
-    figma.ui.postMessage({
-      type: 'PAGE_CHANGE',
-      data: {
-        pageId: figma.currentPage.id,
-        pageName: figma.currentPage.name,
-        timestamp: Date.now()
-      }
-    });
-  });
-
-  console.log('🌉 [Desktop Bridge] Document change and page listeners registered');
+  console.log('🌉 [Desktop Bridge] Document change listener registered');
 }).catch(function(err) {
   console.warn('🌉 [Desktop Bridge] Could not register event listeners:', err);
 });
