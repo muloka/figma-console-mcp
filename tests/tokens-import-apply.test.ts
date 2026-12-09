@@ -594,6 +594,7 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       expect(body.applyResult.timedOut).toBe(true);
       expect(body.applyNote).toContain("may still land");
       expect(body.applyNote).toContain("dryRun: true");
+      expect(body.applyNote).not.toContain("  ");
     });
 
     it("every create and every update fails, and the new collection is named", async () => {

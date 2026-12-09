@@ -653,15 +653,15 @@ async function handleImport(
                       : null,
                     `${applyResult.failed} failed.`,
                     failedApply && applyResult.newCollections.length > 0
-                      ? ` New collection(s) still in the file: ${applyResult.newCollections
+                      ? `New collection(s) still in the file: ${applyResult.newCollections
                           .map((c) => JSON.stringify(c.name))
                           .join(", ")}. Their ids are in applyResult.newCollections.`
                       : null,
                     applyResult.timedOut
-                      ? " The plugin timed out, so some of these writes may still land."
+                      ? "The plugin timed out, so some of these writes may still land."
                       : null,
                     failedApply || applyResult.timedOut
-                      ? " Run the import again with dryRun: true to see what's left."
+                      ? "Run the import again with dryRun: true to see what's left."
                       : null,
                   ]
                     .filter(Boolean)
