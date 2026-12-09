@@ -86,7 +86,12 @@ describe("getLiveNodeAsync", () => {
 	});
 });
 
-const HANDLERS: Array<[string, string, Record<string, unknown>]> = [
+/** `ids`: the message fields that carry the node's ID (default `nodeId`). */
+type RowOptions = { ids?: string[]; sections?: string[]; globals?: Record<string, unknown> };
+
+const SLOT_SECTIONS = ["live-node", "resolve-slot-node"];
+
+const HANDLERS: Array<[string, string, Record<string, unknown>, RowOptions?]> = [
 	["CLONE_NODE", "RECTANGLE", {}],
 	["DELETE_NODE", "RECTANGLE", {}],
 	["MOVE_NODE", "RECTANGLE", { x: 1, y: 2 }],
@@ -97,28 +102,43 @@ const HANDLERS: Array<[string, string, Record<string, unknown>]> = [
 	["SET_ANNOTATIONS", "RECTANGLE", { annotations: [{ label: "a" }] }],
 	["SET_NODE_DESCRIPTION", "COMPONENT", { description: "d" }],
 	["SET_TEXT_CONTENT", "TEXT", { text: "t" }],
-	["CREATE_CHILD_NODE", "FRAME", { nodeType: "RECTANGLE", properties: {} }],
+	["CREATE_CHILD_NODE", "FRAME", { nodeType: "RECTANGLE", properties: {} }, { ids: ["parentId"] }],
+	["ADD_COMPONENT_PROPERTY", "COMPONENT", { propertyName: "p", propertyType: "BOOLEAN", defaultValue: true }],
+	["EDIT_COMPONENT_PROPERTY", "COMPONENT", { propertyName: "p", newValue: { name: "q" } }],
+	["DELETE_COMPONENT_PROPERTY", "COMPONENT", { propertyName: "p" }],
+	["CREATE_SLOT", "COMPONENT", {}],
+	["SET_INSTANCE_PROPERTIES", "INSTANCE", { properties: { p: true } }],
+	[
+		"CREATE_CONNECTOR",
+		"SHAPE_WITH_TEXT",
+		{},
+		{ ids: ["startNodeId", "endNodeId"], globals: { __editorType: "figjam" } },
+	],
+	["RESET_SLOT", "SLOT", {}, { ids: ["slotId"], sections: SLOT_SECTIONS }],
+	["APPEND_TO_SLOT", "SLOT", { nodeType: "RECTANGLE" }, { ids: ["slotId"], sections: SLOT_SECTIONS }],
 ];
 
 describe("node handlers refuse a node that isn't in the document", () => {
-	const rows = HANDLERS.flatMap(([type, nodeType, fields]) =>
-		Object.entries(nodeCases(nodeType)).map(([name]) => [type, name, nodeType, fields] as const),
+	const rows = HANDLERS.flatMap(([type, nodeType, fields, options]) =>
+		Object.entries(nodeCases(nodeType)).map(([name]) => [type, name, nodeType, fields, options ?? {}] as const),
 	);
-	it.each(rows)("%s with %s", async (type, name, nodeType, fields) => {
+	it.each(rows)("%s with %s", async (type, name, nodeType, fields, options) => {
 		const { node, expected } = nodeCases(nodeType)[name];
-		const idField = type === "CREATE_CHILD_NODE" ? "parentId" : "nodeId";
+		const ids = Object.fromEntries((options.ids ?? ["nodeId"]).map((field) => [field, "1:2"]));
 		const figma = {
 			getNodeByIdAsync: async () => node,
 			createRectangle: jest.fn(() => nodeCases("RECTANGLE").live.node),
 			createFrame: jest.fn(() => nodeCases("FRAME").live.node),
+			createConnector: jest.fn(() => ({ id: "c:1", type: "CONNECTOR", name: "Connector", text: {} })),
 			currentPage: { appendChild: jest.fn() },
 			mixed: Symbol("mixed"),
 			loadFontAsync: async () => {},
 		};
 		const sent = await runHandler(type, {
-			msg: { [idField]: "1:2", ...fields },
+			msg: { ...ids, ...fields },
 			figma,
-			globals: { loadFontsForNode: async () => {} },
+			sections: options.sections,
+			globals: { loadFontsForNode: async () => {}, ...options.globals },
 		});
 		expect(sent).toHaveLength(1);
 		if (expected === "deleted") {
@@ -161,5 +181,178 @@ describe("node handlers refuse a node that isn't in the document", () => {
 		});
 		expect(sent[0]).toMatchObject({ success: true, updatedCount: 2 });
 		expect(sent[0].warnings.join(";")).toContain('node "1:2" was deleted');
+	});
+
+	it("a deleted connector end is refused before anything is created", async () => {
+		const nodes: Record<string, unknown> = {
+			"1:1": nodeCases("STICKY", "1:1").live.node,
+			"1:2": nodeCases("STICKY").deletedComponent.node,
+		};
+		const createConnector = jest.fn();
+		const sent = await runHandler("CREATE_CONNECTOR", {
+			msg: { startNodeId: "1:1", endNodeId: "1:2" },
+			figma: { getNodeByIdAsync: async (id: string) => nodes[id] ?? null, createConnector },
+			globals: { __editorType: "figjam" },
+		});
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(false);
+		expect(sent[0].error).toMatch(/was deleted/);
+		expect(createConnector).not.toHaveBeenCalled();
+	});
+});
+
+/** A lookup where each ID resolves to its entry, and any other ID to null. */
+const lookupOf =
+	(nodes: Record<string, unknown>) =>
+	async (id: string): Promise<unknown> =>
+		nodes[id] ?? null;
+
+const deletedComponent = () => nodeCases("COMPONENT").deletedComponent.node;
+
+function componentSetFigma(nodes: Record<string, unknown>) {
+	return {
+		getNodeByIdAsync: lookupOf(nodes),
+		combineAsVariants: jest.fn((variants: any[], parent: any) => ({
+			id: "SET:1",
+			name: "Set",
+			key: "set-key",
+			x: 0,
+			y: 0,
+			width: 10,
+			height: 10,
+			parent,
+			children: variants,
+			componentPropertyDefinitions: {},
+		})),
+		currentPage: { id: "0:1", type: "PAGE", selection: [] as unknown[] },
+		viewport: { scrollAndZoomIntoView: () => {} },
+	};
+}
+
+describe("every ID a handler resolves", () => {
+	it("APPEND_TO_SLOT refuses a deleted sourceNodeId", async () => {
+		const slot = nodeCases("SLOT", "1:1").live.node;
+		const sent = await runHandler("APPEND_TO_SLOT", {
+			msg: { slotId: "1:1", sourceNodeId: "1:2" },
+			figma: { getNodeByIdAsync: lookupOf({ "1:1": slot, "1:2": deletedComponent() }) },
+			sections: SLOT_SECTIONS,
+		});
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(false);
+		expect(sent[0].error).toMatch(/was deleted/);
+		expect(slot.appendChild).not.toHaveBeenCalled();
+	});
+
+	it("RESET_SLOT refuses a deleted instanceId", async () => {
+		const sent = await runHandler("RESET_SLOT", {
+			msg: { instanceId: "1:2", slotName: "Content" },
+			figma: { getNodeByIdAsync: lookupOf({ "1:2": deletedComponent() }) },
+			sections: SLOT_SECTIONS,
+		});
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(false);
+		expect(sent[0].error).toMatch(/was deleted/);
+	});
+
+	it("CREATE_COMPONENT_SET refuses a deleted entry of componentIds, and restores the renames before it", async () => {
+		const first = nodeCases("COMPONENT", "1:1").live.node;
+		const figma = componentSetFigma({ "1:1": first, "1:2": deletedComponent() });
+		const sent = await runHandler("CREATE_COMPONENT_SET", {
+			msg: { componentIds: ["1:1", "1:2"], variantProperties: [{ State: "a" }, { State: "b" }] },
+			figma,
+		});
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(false);
+		expect(sent[0].error).toMatch(/was deleted/);
+		expect(first.name).toBe("Node");
+		expect(figma.combineAsVariants).not.toHaveBeenCalled();
+	});
+
+	it("CREATE_COMPONENT_SET puts the set on the current page when parentId was deleted", async () => {
+		const figma = componentSetFigma({ "1:1": nodeCases("COMPONENT", "1:1").live.node, "1:2": deletedComponent() });
+		const sent = await runHandler("CREATE_COMPONENT_SET", {
+			msg: { componentIds: ["1:1"], variantProperties: [{ State: "a" }], parentId: "1:2" },
+			figma,
+		});
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(true);
+		expect(sent[0].data.warnings.join(";")).toMatch(/was deleted; created on the current page instead/);
+		expect(figma.combineAsVariants.mock.calls[0][1]).toBe(figma.currentPage);
+		expect(sent[0].data.componentSet.parentId).toBe("0:1");
+	});
+});
+
+describe("INSTANTIATE_COMPONENT", () => {
+	const instanceFake = () => ({
+		id: "I:1",
+		name: "Instance",
+		x: 0,
+		y: 0,
+		width: 10,
+		height: 10,
+		resize: jest.fn(),
+		setProperties: jest.fn(),
+	});
+	/** The node, made instanceable with a `createInstance` mock. */
+	const instanceable = (node: any) => Object.assign(node, { createInstance: jest.fn(instanceFake) });
+
+	/** A COMPONENT_SET with no parent, and its two variants. */
+	function deletedSet() {
+		const set: any = { ...nodeCases("COMPONENT_SET", "9:1").live.node, name: "Button", parent: null };
+		set.children = ["Size=S", "Size=L"].map((name, i) =>
+			instanceable({ ...nodeCases("COMPONENT", `9:${i + 2}`).live.node, name, parent: set }),
+		);
+		return set;
+	}
+
+	const run = (nodes: Record<string, unknown>, msg: Record<string, unknown>) =>
+		runHandler("INSTANTIATE_COMPONENT", {
+			msg,
+			figma: { getNodeByIdAsync: lookupOf(nodes) },
+			globals: { loadFontsForNode: async () => {} },
+		});
+
+	function expectRefused(sent: any[]) {
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(false);
+		expect(sent[0].error).toMatch(/was deleted/);
+		expect(sent[0].error).toMatch(/figma_search_components/);
+	}
+
+	it("refuses a deleted component", async () => {
+		const component = instanceable(deletedComponent());
+		expectRefused(await run({ "1:2": component }, { nodeId: "1:2" }));
+		expect(component.createInstance).not.toHaveBeenCalled();
+	});
+
+	it("refuses a deleted set, with and without a variant", async () => {
+		const set = deletedSet();
+		expectRefused(await run({ "9:1": set }, { nodeId: "9:1" }));
+		expectRefused(await run({ "9:1": set }, { nodeId: "9:1", variant: { Size: "L" } }));
+		for (const variant of set.children) expect(variant.createInstance).not.toHaveBeenCalled();
+	});
+
+	it("refuses a variant of a deleted set", async () => {
+		const variant = deletedSet().children[1];
+		expectRefused(await run({ "9:3": variant }, { nodeId: "9:3" }));
+		expect(variant.createInstance).not.toHaveBeenCalled();
+	});
+
+	it("instances a library component by nodeId", async () => {
+		const library = instanceable(nodeCases("COMPONENT").libraryComponent.node);
+		const sent = await run({ "1:2": library }, { nodeId: "1:2" });
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(true);
+		expect(library.createInstance).toHaveBeenCalledTimes(1);
+	});
+
+	it("a deleted parentId falls back to the page", async () => {
+		const component = instanceable(nodeCases("COMPONENT", "1:1").live.node);
+		const parent = deletedComponent();
+		const sent = await run({ "1:1": component, "1:2": parent }, { nodeId: "1:1", parentId: "1:2" });
+		expect(sent).toHaveLength(1);
+		expect(sent[0].success).toBe(true);
+		expect(sent[0].warnings.join(";")).toMatch(/was deleted; instance placed on current page/);
+		expect(parent.appendChild).not.toHaveBeenCalled();
 	});
 });

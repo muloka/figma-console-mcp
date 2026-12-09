@@ -471,9 +471,12 @@ function deletedNodeError(id) {
 }
 // live-node:end
 
+// resolve-slot-node:begin
 async function resolveSlotNode(params) {
   if (params.slotId) {
-    var slotById = await figma.getNodeByIdAsync(params.slotId);
+    var slotLookup = await getLiveNodeAsync(params.slotId);
+    if (slotLookup.deleted) throw deletedNodeError(params.slotId);
+    var slotById = slotLookup.node;
     if (!slotById) {
       throw new Error('Slot node not found: ' + params.slotId);
     }
@@ -484,7 +487,9 @@ async function resolveSlotNode(params) {
   }
 
   if (params.instanceId && params.slotName) {
-    var instance = await figma.getNodeByIdAsync(params.instanceId);
+    var instanceLookup = await getLiveNodeAsync(params.instanceId);
+    if (instanceLookup.deleted) throw deletedNodeError(params.instanceId);
+    var instance = instanceLookup.node;
     if (!instance) {
       throw new Error('Instance node not found: ' + params.instanceId);
     }
@@ -510,6 +515,7 @@ async function resolveSlotNode(params) {
 
   throw new Error('Provide slotId OR (instanceId + slotName)');
 }
+// resolve-slot-node:end
 
 // Listen for requests from UI (e.g., component data requests, write operations)
 figma.ui.onmessage = async (msg) => {
@@ -2000,9 +2006,14 @@ figma.ui.onmessage = async (msg) => {
         }
       }
 
-      // Fall back to local component by nodeId
+      // Fall back to local component by nodeId. A deleted component, set or
+      // variant still resolves, so refuse it here rather than instance it.
       if (!component && msg.nodeId) {
-        var node = await figma.getNodeByIdAsync(msg.nodeId);
+        var componentLookup = await getLiveNodeAsync(msg.nodeId);
+        if (componentLookup.deleted) {
+          throw new Error('Component ' + msg.nodeId + " was deleted, or it's inside a component set that was deleted. Call figma_search_components for current IDs.");
+        }
+        var node = componentLookup.node;
         if (node) {
           if (node.type === 'COMPONENT') {
             component = node;
@@ -2140,8 +2151,11 @@ figma.ui.onmessage = async (msg) => {
 
       // Append to parent if specified
       if (msg.parentId) {
-        var parent = await figma.getNodeByIdAsync(msg.parentId);
-        if (parent && 'appendChild' in parent) {
+        var parentLookup = await getLiveNodeAsync(msg.parentId);
+        var parent = parentLookup.node;
+        if (parentLookup.deleted) {
+          overrideWarnings.push('parentId "' + msg.parentId + '" was deleted; instance placed on current page');
+        } else if (parent && 'appendChild' in parent) {
           parent.appendChild(instance);
         } else {
           overrideWarnings.push('parentId "' + msg.parentId + '" not found or cannot accept children; instance placed on current page');
@@ -2242,7 +2256,9 @@ figma.ui.onmessage = async (msg) => {
           throw new Error('properties is required with baseComponentId. Example: { "State": ["default", "hover"], "Size": ["sm", "lg"] }');
         }
 
-        var base = await figma.getNodeByIdAsync(msg.baseComponentId);
+        var baseLookup = await getLiveNodeAsync(msg.baseComponentId);
+        if (baseLookup.deleted) throw deletedNodeError(msg.baseComponentId);
+        var base = baseLookup.node;
         if (!base) throw new Error('Base component not found: ' + msg.baseComponentId + '. NodeIds are session-specific — re-search components to get fresh IDs.');
         if (base.type !== 'COMPONENT') {
           throw new Error('baseComponentId must be a COMPONENT node, got ' + base.type + '. To convert a frame, use figma_execute with figma.createComponentFromNode(frame) first.');
@@ -2322,7 +2338,9 @@ figma.ui.onmessage = async (msg) => {
         }
 
         for (var ni = 0; ni < msg.componentIds.length; ni++) {
-          var node = await figma.getNodeByIdAsync(msg.componentIds[ni]);
+          var memberLookup = await getLiveNodeAsync(msg.componentIds[ni]);
+          if (memberLookup.deleted) throw deletedNodeError(msg.componentIds[ni]);
+          var node = memberLookup.node;
           if (!node) throw new Error('Component not found: ' + msg.componentIds[ni] + '. NodeIds are session-specific — re-search components to get fresh IDs.');
           if (node.type !== 'COMPONENT') {
             throw new Error('Node ' + msg.componentIds[ni] + ' is a ' + node.type + ', not a COMPONENT. All componentIds must reference COMPONENT nodes.');
@@ -2374,8 +2392,11 @@ figma.ui.onmessage = async (msg) => {
       // created inside it. Fall back to the current page.
       var setParent = figma.currentPage;
       if (msg.parentId) {
-        var requestedParent = await figma.getNodeByIdAsync(msg.parentId);
-        if (requestedParent && typeof requestedParent.appendChild === 'function' && requestedParent.type !== 'COMPONENT' && requestedParent.type !== 'COMPONENT_SET' && requestedParent.type !== 'INSTANCE') {
+        var setParentLookup = await getLiveNodeAsync(msg.parentId);
+        var requestedParent = setParentLookup.node;
+        if (setParentLookup.deleted) {
+          setWarnings.push('parentId "' + msg.parentId + '" was deleted; created on the current page instead');
+        } else if (requestedParent && typeof requestedParent.appendChild === 'function' && requestedParent.type !== 'COMPONENT' && requestedParent.type !== 'COMPONENT_SET' && requestedParent.type !== 'INSTANCE') {
           setParent = requestedParent;
         } else {
           setWarnings.push('parentId "' + msg.parentId + '" not found or cannot contain a component set; created on the current page instead');
@@ -2762,7 +2783,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Adding component property:', msg.propertyName, 'type:', msg.propertyType);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -2824,7 +2847,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Editing component property:', msg.propertyName);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -2863,7 +2888,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Deleting component property:', msg.propertyName);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -2903,7 +2930,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Creating slot on component:', msg.nodeId);
 
-      var componentNode = await figma.getNodeByIdAsync(msg.nodeId);
+      var componentNodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (componentNodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var componentNode = componentNodeLookup.node;
       if (!componentNode) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3033,7 +3062,9 @@ figma.ui.onmessage = async (msg) => {
       // so a bad sourceNodeId emptied the slot and then errored).
       var appendedNode;
       if (msg.sourceNodeId) {
-        var sourceNode = await figma.getNodeByIdAsync(msg.sourceNodeId);
+        var sourceLookup = await getLiveNodeAsync(msg.sourceNodeId);
+        if (sourceLookup.deleted) throw deletedNodeError(msg.sourceNodeId);
+        var sourceNode = sourceLookup.node;
         if (!sourceNode) {
           throw new Error('Source node not found: ' + msg.sourceNodeId);
         }
@@ -4000,7 +4031,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Setting instance properties on:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -6066,10 +6099,14 @@ figma.ui.onmessage = async (msg) => {
       // Validate endpoints FIRST — a stale nodeId is the most common caller
       // error, and creating the connector before checking guaranteed an
       // endpoint-less orphan on every such call.
-      var startNode = await figma.getNodeByIdAsync(msg.startNodeId);
-      var endNode = await figma.getNodeByIdAsync(msg.endNodeId);
+      var startLookup = await getLiveNodeAsync(msg.startNodeId);
+      var endLookup = await getLiveNodeAsync(msg.endNodeId);
+      var startNode = startLookup.node;
+      var endNode = endLookup.node;
 
+      if (startLookup.deleted) throw deletedNodeError(msg.startNodeId);
       if (!startNode) throw new Error('Start node not found: ' + msg.startNodeId);
+      if (endLookup.deleted) throw deletedNodeError(msg.endNodeId);
       if (!endNode) throw new Error('End node not found: ' + msg.endNodeId);
 
       var connector = figma.createConnector();

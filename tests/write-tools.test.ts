@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { registerWriteTools, sandboxSafeJson } from "../src/core/write-tools";
+import { sliceSection } from "./helpers/plugin-sections";
 import {
 	componentSetTimeoutMs,
 	componentSetVariantCount,
@@ -1720,11 +1721,12 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 			start,
 			codeJsSource.lastIndexOf("}", endMarker) + 1,
 		);
+		// The handler looks its nodes up through the live-node section.
 		// `if (false) {}` satisfies the leading `else if`.
 		return new Function(
 			"figma",
 			"msg",
-			`return (async () => { if (false) {} ${block} })();`,
+			`${sliceSection(codeJsSource, "live-node")}\nreturn (async () => { if (false) {} ${block} })();`,
 		);
 	}
 
@@ -1737,7 +1739,7 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 			x: 0,
 			y: 0,
 			height: 40,
-			parent: { type: "PAGE" },
+			parent: { type: "PAGE", parent: { type: "DOCUMENT", parent: null } },
 		};
 	}
 
@@ -1844,6 +1846,21 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		expect(result.error).toContain("identical properties");
 		expect(c1.name).toBe("Btn A");
 		expect(c2.name).toBe("Btn B");
+	});
+
+	it("a deleted base component is refused", async () => {
+		// A deleted local component still resolves, with no parent.
+		const base: any = makeComponent("b1", "Base");
+		base.parent = null;
+		const sandbox = makeComponentSetSandbox([base]);
+		const result = await runHandler(sandbox, {
+			baseComponentId: "b1",
+			properties: { State: ["default", "hover"] },
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error).toMatch(/was deleted/);
+		expect(base.name).toBe("Base");
 	});
 
 	it("restores Mode B renames when combineAsVariants itself throws", async () => {

@@ -24,7 +24,7 @@ describe("CREATE_CONNECTOR validates endpoints before creating", () => {
 			"msg.type === 'CREATE_CONNECTOR'",
 			"CREATE_CONNECTOR_RESULT",
 		);
-		const lookup = h.indexOf("getNodeByIdAsync(msg.startNodeId)");
+		const lookup = h.indexOf("getLiveNodeAsync(msg.startNodeId)");
 		const create = h.indexOf("figma.createConnector()");
 		expect(lookup).toBeGreaterThan(-1);
 		expect(create).toBeGreaterThan(-1);
