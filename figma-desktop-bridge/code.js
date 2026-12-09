@@ -6135,6 +6135,7 @@ figma.ui.onmessage = async (msg) => {
 
   // CREATE_CONNECTOR - Connect two nodes with a connector
   else if (msg.type === 'CREATE_CONNECTOR') {
+    var connector = null;
     try {
       if (__editorType !== 'figjam') {
         throw new Error('CREATE_CONNECTOR is only available in FigJam files');
@@ -6154,7 +6155,7 @@ figma.ui.onmessage = async (msg) => {
       if (endLookup.deleted) throw deletedNodeError(msg.endNodeId);
       if (!endNode) throw new Error('End node not found: ' + msg.endNodeId);
 
-      var connector = figma.createConnector();
+      connector = figma.createConnector();
 
       connector.connectorStart = {
         endpointNodeId: msg.startNodeId,
@@ -6167,13 +6168,9 @@ figma.ui.onmessage = async (msg) => {
 
       // Set label text if provided
       if (msg.label) {
-        try {
-          await figma.loadFontAsync(connector.text.fontName);
-        } catch (e) {
-          // Connector default font may not be loadable — fall back to Inter
-          await figma.loadFontAsync({ family: 'Inter', style: 'Medium' });
-          connector.text.fontName = { family: 'Inter', style: 'Medium' };
-        }
+        // A new connector's fontName reads as an empty font, so loading it
+        // always failed. Inter Medium is the font a connector's text uses.
+        await figma.loadFontAsync({ family: 'Inter', style: 'Medium' });
         connector.text.characters = msg.label;
       }
 
@@ -6186,11 +6183,15 @@ figma.ui.onmessage = async (msg) => {
 
     } catch (error) {
       console.error('🌉 [Desktop Bridge] Create connector error:', error);
+      var connectorRemoved = false;
+      if (connector) {
+        try { connector.remove(); connectorRemoved = true; } catch (e) {}
+      }
       figma.ui.postMessage({
         type: 'CREATE_CONNECTOR_RESULT',
         requestId: msg.requestId,
         success: false,
-        error: error.message || String(error)
+        error: (error.message || String(error)) + (connectorRemoved ? ' (partially-created node was removed)' : '')
       });
     }
   }
@@ -6613,7 +6614,7 @@ figma.ui.onmessage = async (msg) => {
       }
       console.log('🌉 [Desktop Bridge] Listing slides');
 
-      var grid = figma.getSlideGrid();
+      var grid = figma.getCanvasGrid();
       var slides = [];
       for (var rowIdx = 0; rowIdx < grid.length; rowIdx++) {
         var row = grid[rowIdx];
@@ -6625,7 +6626,7 @@ figma.ui.onmessage = async (msg) => {
             name: slide.name,
             row: rowIdx,
             col: colIdx,
-            isSkippedSlide: slide.isSkippedSlide,
+            isSkippedSlide: slide.type === 'SLIDE' ? slide.isSkippedSlide : false,
             childCount: slide.children ? slide.children.length : 0
           });
         }
@@ -6813,7 +6814,7 @@ figma.ui.onmessage = async (msg) => {
       }
       console.log('🌉 [Desktop Bridge] Getting slide grid');
 
-      var slideGrid = figma.getSlideGrid();
+      var slideGrid = figma.getCanvasGrid();
       var gridData = [];
       for (var ri = 0; ri < slideGrid.length; ri++) {
         var gridRow = slideGrid[ri];
@@ -6821,7 +6822,7 @@ figma.ui.onmessage = async (msg) => {
         // SlideGrid rows are array-like (iterable with numeric indices)
         for (var ci = 0; ci < gridRow.length; ci++) {
           var gs = gridRow[ci];
-          rowSlides.push({ id: gs.id, name: gs.name, col: ci, isSkippedSlide: gs.isSkippedSlide });
+          rowSlides.push({ id: gs.id, name: gs.name, col: ci, isSkippedSlide: gs.type === 'SLIDE' ? gs.isSkippedSlide : false });
         }
         gridData.push({ rowIndex: ri, slides: rowSlides });
       }
@@ -6854,8 +6855,8 @@ figma.ui.onmessage = async (msg) => {
 
       var newGrid = msg.grid; // 2D array of slide IDs
 
-      // Build a lookup: slideId → SlideNode from the current grid
-      var currentGrid = figma.getSlideGrid();
+      // Build a lookup: node ID → node (any type) from the current canvas grid
+      var currentGrid = figma.getCanvasGrid();
       var slideMap = {};
       for (var gri = 0; gri < currentGrid.length; gri++) {
         var grow = currentGrid[gri];
@@ -6864,7 +6865,7 @@ figma.ui.onmessage = async (msg) => {
         }
       }
 
-      // Build new grid as arrays of SlideNode references
+      // Build new grid as arrays of node references
       var reorderedRows = [];
       for (var rri = 0; rri < newGrid.length; rri++) {
         var rowIds = newGrid[rri];
@@ -6877,7 +6878,7 @@ figma.ui.onmessage = async (msg) => {
         reorderedRows.push(rowSlides);
       }
 
-      figma.setSlideGrid(reorderedRows);
+      figma.setCanvasGrid(reorderedRows);
 
       figma.ui.postMessage({
         type: 'REORDER_SLIDES_RESULT',

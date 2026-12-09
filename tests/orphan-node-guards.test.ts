@@ -30,6 +30,13 @@ describe("CREATE_CONNECTOR validates endpoints before creating", () => {
 		expect(create).toBeGreaterThan(-1);
 		expect(lookup).toBeLessThan(create);
 	});
+
+	it("CREATE_CONNECTOR's catch removes a created connector", () => {
+		const h = handlerSlice("msg.type === 'CREATE_CONNECTOR'", "msg.type === 'CREATE_SECTION'");
+		const catchAt = h.indexOf("} catch (error)");
+		expect(catchAt).toBeGreaterThan(-1);
+		expect(h.slice(catchAt)).toContain("connector.remove()");
+	});
 });
 
 describe("figma_create_child", () => {
