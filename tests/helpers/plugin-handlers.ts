@@ -1,0 +1,139 @@
+/**
+ * Run the plugin's message handlers from code.js against a fake `figma`.
+ *
+ * A handler is the `if (msg.type === 'NAME') {` branch of `figma.ui.onmessage`.
+ * `sliceHandler` cuts one out, and `runHandler` runs it the way phase 2's
+ * tests did, by hand through `new Function`.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { sliceSection } from "./plugin-sections";
+
+const codeJs = readFileSync(join(__dirname, "..", "..", "figma-desktop-bridge", "code.js"), "utf8");
+
+const HEAD = (type: string) => new RegExp(`^\\s*(?:else )?if \\(msg\\.type === '${type}'\\)`, "gm");
+const END_MARKER = /^\s*\/\/ message-handlers:end\s*$/m;
+
+/**
+ * The source from the branch head of `type` up to the next `else if (msg.type ===`
+ * or the `// message-handlers:end` line, whichever comes first. Throws when the
+ * head is missing, appears twice, or has neither end after it.
+ */
+export function sliceHandler(type: string, source = codeJs): string {
+	const heads = [...source.matchAll(HEAD(type))];
+	if (heads.length === 0) throw new Error(`no handler for ${type}`);
+	if (heads.length > 1) throw new Error(`${type} has more than one handler`);
+	const start = heads[0].index as number;
+	const rest = source.slice(start + heads[0][0].length);
+	const ends = [rest.search(/^\s*else if \(msg\.type === '/m), rest.search(END_MARKER)].filter((i) => i >= 0);
+	if (ends.length === 0) throw new Error(`${type} has no next branch and no message-handlers:end marker`);
+	return source.slice(start, start + heads[0][0].length + Math.min(...ends));
+}
+
+/** Every branch name between the message-handlers markers, in order. */
+export function branchNames(source = codeJs): string[] {
+	const body = sliceSection(source, "message-handlers", "code.js");
+	return [...body.matchAll(/^\s*(?:else )?if \(msg\.type === '([A-Z0-9_]+)'\)/gm)].map((m) => m[1]);
+}
+
+export interface RunOptions {
+	msg: Record<string, unknown>;
+	figma: Record<string, unknown>;
+	sections?: string[];
+	globals?: Record<string, unknown>;
+	clone?: boolean;
+}
+
+/** Runs the handler; resolves with every message it passed to `figma.ui.postMessage`. */
+export async function runHandler(type: string, options: RunOptions): Promise<any[]> {
+	const sent: any[] = [];
+	const ui = (options.figma.ui ?? {}) as Record<string, unknown>;
+	const figma = {
+		...options.figma,
+		ui: {
+			...ui,
+			postMessage: (message: unknown) => {
+				sent.push(options.clone ? structuredClone(message) : message);
+			},
+		},
+	};
+	const prelude = (options.sections ?? ["live-node"]).map((name) => sliceSection(codeJs, name, "code.js")).join("\n");
+	const globals = options.globals ?? {};
+	const quiet = { log: () => {}, error: () => {}, warn: () => {} };
+	const run = new Function(
+		"msg",
+		"figma",
+		"console",
+		...Object.keys(globals),
+		prelude + "\nreturn (async () => { if (false) {} " + sliceHandler(type) + " })();",
+	);
+	await run({ type, requestId: "r1", ...options.msg }, figma, quiet, ...Object.values(globals));
+	return sent;
+}
+
+export type NodeCase = { node: any; expected: "deleted" | "present" };
+
+function removedProxy(id: string): any {
+	return new Proxy(
+		{},
+		{
+			get(_t, prop) {
+				if (prop === "removed") return true;
+				if (prop === "id") return id;
+				if (prop === "then") return undefined;
+				throw new Error("The node does not exist");
+			},
+		},
+	);
+}
+
+function fakeNode(type: string, id: string, parent: unknown, extra: Record<string, unknown> = {}): any {
+	return {
+		id,
+		type,
+		name: "Node",
+		removed: false,
+		remote: false,
+		parent,
+		x: 0,
+		y: 0,
+		width: 10,
+		height: 10,
+		fills: [],
+		children: [],
+		opacity: 1,
+		cornerRadius: 0,
+		annotations: [],
+		description: "",
+		characters: "",
+		resize: jest.fn(),
+		resizeWithoutConstraints: jest.fn(),
+		remove: jest.fn(),
+		clone: jest.fn(() => ({ id: "clone:1", name: "Node copy", type, x: 0, y: 0, parent })),
+		appendChild: jest.fn(),
+		setPluginData: jest.fn(),
+		...extra,
+	};
+}
+
+/** Seven fake nodes, each with whether the shared check should call it deleted. */
+export function nodeCases(type: string, id = "1:2"): Record<string, NodeCase> {
+	const document = { type: "DOCUMENT", removed: false, parent: null };
+	const page = { type: "PAGE", removed: false, parent: document };
+	const deletedComponent = fakeNode("COMPONENT", "9:9", null);
+	const parentThrows = fakeNode(type, id, null);
+	Object.defineProperty(parentThrows, "parent", {
+		get() {
+			throw new Error("cannot read the parent of this layer");
+		},
+	});
+	return {
+		deletedComponent: { node: deletedComponent, expected: "deleted" },
+		insideDeleted: { node: fakeNode(type, id, deletedComponent), expected: "deleted" },
+		libraryComponent: { node: fakeNode(type, id, null, { remote: true }), expected: "present" },
+		removedNode: { node: removedProxy(id), expected: "deleted" },
+		removedAncestor: { node: fakeNode(type, id, removedProxy("9:8")), expected: "deleted" },
+		parentThrows: { node: parentThrows, expected: "present" },
+		live: { node: fakeNode(type, id, page), expected: "present" },
+	};
+}

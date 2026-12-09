@@ -435,6 +435,42 @@ function serializeSlotsFromNode(rootNode) {
   return slots;
 }
 
+// live-node:begin
+// Whether a node has left the document. Figma keeps resolving the ID of a
+// deleted local component, with removed false, remote false and no parent, and
+// throws on most reads of a removed node, so each step reads removed first.
+// The exceptions: a library component has no parent either, so remote means
+// "present"; a document ends the walk; and a walk that throws (slot sublayers,
+// table cells) behaves as before rather than refusing a node that is there.
+function isDeletedNode(node) {
+  try {
+    var n = node;
+    while (n) {
+      if (n.removed) return true;
+      if (n.remote === true) return false;
+      if (n.type === 'DOCUMENT') return false;
+      n = n.parent;
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// A null node is never reported as deleted: a FigJam table cell's text and a
+// deleted slide both resolve to null, so each handler keeps its own message.
+async function getLiveNodeAsync(id) {
+  var node = await figma.getNodeByIdAsync(id);
+  if (!node) return { node: null, deleted: false };
+  if (isDeletedNode(node)) return { node: null, deleted: true };
+  return { node: node, deleted: false };
+}
+
+function deletedNodeError(id) {
+  return new Error('Node ' + id + " isn't on a page: it was deleted, or it's inside a component that was deleted.");
+}
+// live-node:end
+
 async function resolveSlotNode(params) {
   if (params.slotId) {
     var slotById = await figma.getNodeByIdAsync(params.slotId);
@@ -477,6 +513,7 @@ async function resolveSlotNode(params) {
 
 // Listen for requests from UI (e.g., component data requests, write operations)
 figma.ui.onmessage = async (msg) => {
+  // message-handlers:begin
 
   // ============================================================================
   // EXECUTE_CODE - Arbitrary code execution (Power Tool)
@@ -2434,7 +2471,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Setting description on node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -2593,7 +2632,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Setting annotations on node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3141,7 +3182,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Resizing node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3184,7 +3227,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Moving node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3245,8 +3290,11 @@ figma.ui.onmessage = async (msg) => {
       var skipWarnings = [];
 
       for (var i = 0; i < nodeIds.length; i++) {
-        var node = await figma.getNodeByIdAsync(nodeIds[i]);
-        if (!node) {
+        var fillLookup = await getLiveNodeAsync(nodeIds[i]);
+        var node = fillLookup.node;
+        if (fillLookup.deleted) {
+          skipWarnings.push('node "' + nodeIds[i] + '" was deleted');
+        } else if (!node) {
           skipWarnings.push('node "' + nodeIds[i] + '" not found');
         } else if (!('fills' in node)) {
           skipWarnings.push('node "' + nodeIds[i] + '" (' + node.type + ') does not support fills');
@@ -3292,7 +3340,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Setting opacity on node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3331,7 +3381,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Setting corner radius on node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3370,7 +3422,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Cloning node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3409,7 +3463,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Deleting node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3446,7 +3502,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Renaming node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3482,7 +3540,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Setting text content on node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var nodeLookup = await getLiveNodeAsync(msg.nodeId);
+      if (nodeLookup.deleted) throw deletedNodeError(msg.nodeId);
+      var node = nodeLookup.node;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3544,7 +3604,9 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Creating child node of type:', msg.nodeType);
 
-      var parent = await figma.getNodeByIdAsync(msg.parentId);
+      var parentLookup = await getLiveNodeAsync(msg.parentId);
+      if (parentLookup.deleted) throw deletedNodeError(msg.parentId);
+      var parent = parentLookup.node;
       if (!parent) {
         throw new Error('Parent node not found: ' + msg.parentId);
       }
@@ -7160,6 +7222,7 @@ figma.ui.onmessage = async (msg) => {
       });
     }
   }
+  // message-handlers:end
 };
 
 // selection-snapshot:begin
