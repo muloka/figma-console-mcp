@@ -1087,8 +1087,11 @@ for (const v of vars) {
   try {
     variable = figma.variables.createVariable(v.name, collection, v.resolvedType);
     if (v.description) variable.description = v.description;
-    if (v.valuesByMode) {
-      for (const [modeId, value] of Object.entries(v.valuesByMode)) {
+    const valueErrors = [];
+    let valuesSet = 0;
+    const modeEntries = Object.entries(v.valuesByMode || {});
+    for (const [modeId, value] of modeEntries) {
+      try {
         let processed = value;
         if (isComposed(value)) {
           processed = composedForFigma(value, v.resolvedType);
@@ -1098,9 +1101,18 @@ for (const v of vars) {
           processed = hexToRgba(value);
         }
         variable.setValueForMode(modeId, processed);
+        valuesSet++;
+      } catch (err) {
+        valueErrors.push('mode "' + modeId + '": ' + String(err));
       }
     }
-    results.push({ success: true, name: v.name, id: variable.id });
+    if (modeEntries.length > 0 && valuesSet === 0) {
+      results.push({ success: false, name: v.name, error: 'No value was set: ' + valueErrors.join('; '), created: true, id: variable.id, valueSet: false, valueErrors });
+    } else {
+      const entry = { success: true, name: v.name, id: variable.id };
+      if (valueErrors.length > 0) entry.valueErrors = valueErrors;
+      results.push(entry);
+    }
   } catch (err) {
     // If createVariable succeeded before the throw, the variable EXISTS,
     // holding defaults for unset modes — report it so callers can clean

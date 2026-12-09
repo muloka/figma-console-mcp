@@ -258,14 +258,14 @@ describe("Write Tools", () => {
 			return server._getTool(toolName).handler(args);
 		}
 
-		function fakeVariable(id: string, opts: { failValues?: boolean } = {}) {
+		function fakeVariable(id: string, opts: { failValues?: boolean; failModes?: string[] } = {}) {
 			return {
 				id,
 				name: `var-${id}`,
 				resolvedType: "FLOAT",
 				description: "",
-				setValueForMode: () => {
-					if (opts.failValues) throw new Error("Invalid mode");
+				setValueForMode: (modeId?: string) => {
+					if (opts.failValues || (modeId !== undefined && opts.failModes?.includes(modeId))) throw new Error("Invalid mode");
 				},
 			};
 		}
@@ -307,7 +307,7 @@ describe("Write Tools", () => {
 			expect(out.success).toBe(false);
 			expect(out.created).toBe(0);
 			expect(out.results).toEqual([
-				expect.objectContaining({ success: false, name: "a", created: true, id: "VariableID:2:1", valueSet: false }),
+				expect.objectContaining({ success: false, name: "a", created: true, id: "VariableID:2:1", valueSet: false, valueErrors: ['mode "1:0": Error: Invalid mode'], error: 'No value was set: mode "1:0": Error: Invalid mode' }),
 				expect.objectContaining({ success: false, name: "b", created: true, id: "VariableID:2:2", valueSet: false }),
 			]);
 			expect(out.message).toContain("2 of them exist without their values");
@@ -426,6 +426,55 @@ describe("Write Tools", () => {
 		});
 
 		describe("a token with no value set (#59)", () => {
+			it("batch create: one mode set and one rejected, so the variable is created with valueErrors", async () => {
+				let n = 0;
+				const result = await runAgainst(
+					"figma_batch_create_variables",
+					{
+						collectionId: "VariableCollectionId:1:1",
+						variables: [
+							{ name: "a", resolvedType: "FLOAT", valuesByMode: { "1:0": 1, "1:1": 2 } },
+							{ name: "b", resolvedType: "FLOAT", valuesByMode: { "1:0": 1, "1:1": 2 } },
+						],
+					},
+					{
+						variables: {
+							getVariableCollectionByIdAsync: async (id: string) => ({ id }),
+							createVariable: () => fakeVariable(`VariableID:2:${++n}`, { failModes: ["1:1"] }),
+						},
+					},
+				);
+				expect(result.isError).toBeUndefined();
+				const out = parseResult(result);
+				expect(out.success).toBe(true);
+				expect(out.created).toBe(2);
+				expect(out.failed).toBe(0);
+				expect(out.results[0]).toMatchObject({
+					success: true,
+					name: "a",
+					id: "VariableID:2:1",
+					valueErrors: ['mode "1:1": Error: Invalid mode'],
+				});
+			});
+
+			it("batch create: a variable with no valuesByMode is created", async () => {
+				const result = await runAgainst(
+					"figma_batch_create_variables",
+					{ collectionId: "VariableCollectionId:1:1", variables: [{ name: "a", resolvedType: "FLOAT" }] },
+					{
+						variables: {
+							getVariableCollectionByIdAsync: async (id: string) => ({ id }),
+							createVariable: () => fakeVariable("VariableID:2:1"),
+						},
+					},
+				);
+				expect(result.isError).toBeUndefined();
+				const out = parseResult(result);
+				expect(out.success).toBe(true);
+				expect(out.created).toBe(1);
+				expect(out.results[0].valueErrors).toBeUndefined();
+			});
+
 			const run = (tokens: any[], opts: { failValues?: boolean } = {}) => {
 				let n = 0;
 				return runAgainst(
