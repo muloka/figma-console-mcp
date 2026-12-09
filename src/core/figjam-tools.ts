@@ -2,6 +2,7 @@ import { PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
+import { NODE_LOOKUP_TIMEOUT_MS } from "./figma-timeout-error.js";
 
 const logger = createChildLogger({ component: "figjam-tools" });
 
@@ -536,7 +537,7 @@ Nodes must exist on the board (stickies, shapes, etc.). Use their node IDs from 
 					return { arranged: nodes.length, layout: params.layout };
 				`;
 
-				const result = await connector.executeCodeViaUI(code, 10000);
+				const result = await connector.executeCodeViaUI(code, NODE_LOOKUP_TIMEOUT_MS);
 				return {
 					content: [{ type: "text" as const, text: JSON.stringify(result) }],
 				};

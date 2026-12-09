@@ -35,10 +35,10 @@ describe("sendCommand frames carry the caller's timeout budget", () => {
 		expect(frame.timeoutMs).toBe(120000);
 	});
 
-	it("includes the 15000 default when the caller omits it", () => {
+	it("includes the 17000 default when the caller omits it", () => {
 		const { server, send } = serverWithFakeClient();
 		server.sendCommand("GET_SLOTS", {});
 		const frame = JSON.parse(send.mock.calls[0][0]);
-		expect(frame.timeoutMs).toBe(15000);
+		expect(frame.timeoutMs).toBe(17000);
 	});
 });

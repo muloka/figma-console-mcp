@@ -953,7 +953,7 @@ export class FigmaWebSocketServer extends EventEmitter {
    * By default targets the active file. Pass targetFileKey to target a specific file;
    * if that file is not connected the command is refused, never re-routed.
    */
-  sendCommand(method: string, params: Record<string, any> = {}, timeoutMs = 15000, targetFileKey?: string): Promise<any> {
+  sendCommand(method: string, params: Record<string, any> = {}, timeoutMs = 17000, targetFileKey?: string): Promise<any> {
     return new Promise((resolve, reject) => {
       if (!targetFileKey && this._heldPin) {
         reject(new Error(heldPinMessage(this._heldPin)));

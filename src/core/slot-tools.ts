@@ -2,6 +2,7 @@ import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
+import { NODE_LOOKUP_TIMEOUT_MS } from "./figma-timeout-error.js";
 
 const logger = createChildLogger({ component: "slot-tools" });
 
@@ -352,7 +353,7 @@ const propKey = component.addComponentProperty(${JSON.stringify(propertyName)}, 
 frame.componentPropertyReferences = Object.assign({}, frame.componentPropertyReferences, { slotContentId: propKey });
 return { propertyKey: propKey, frameId: frame.id, frameName: frame.name };
 `;
-				const result = await connector.executeCodeViaUI(code, 10000);
+				const result = await connector.executeCodeViaUI(code, NODE_LOOKUP_TIMEOUT_MS);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to add slot property");

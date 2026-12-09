@@ -158,7 +158,7 @@ export class WebSocketConnector implements IFigmaConnector {
 
   async readVariables(fileKey: string | undefined): Promise<VariablesSnapshot> {
     // REFRESH_VARIABLES reads the Plugin API live (serializeVariable keeps
-    // codeSyntax), gets the 300 s budget, and refreshes the plugin UI's own
+    // codeSyntax), gets a 300 s budget in the plugin and 302 s here, and refreshes the plugin UI's own
     // copy as a side effect. ui.html resolves a failed refresh as
     // { success: false, error } rather than rejecting; the payload arrives
     // nested under `data`.
@@ -178,7 +178,7 @@ export class WebSocketConnector implements IFigmaConnector {
     // An untargeted read is keyed on the file it goes to, the active file; with
     // none, it is sent unshared and sendCommand refuses it as before. Each
     // caller checks the shared reply itself below.
-    const send = () => this.wsServer.sendCommand('REFRESH_VARIABLES', {}, 300000, fileKey);
+    const send = () => this.wsServer.sendCommand('REFRESH_VARIABLES', {}, 302000, fileKey);
     const shareKey = fileKey ?? this.wsServer.getActiveFileKey();
     const reply: any = await (shareKey
       ? this.wsServer.shareRead(`REFRESH_VARIABLES:${shareKey}`, send)
@@ -241,7 +241,7 @@ export class WebSocketConnector implements IFigmaConnector {
   // ============================================================================
 
   async getComponentFromPluginUI(nodeId: string): Promise<any> {
-    return this.wsServer.sendCommand('GET_COMPONENT', { nodeId }, 10000);
+    return this.wsServer.sendCommand('GET_COMPONENT', { nodeId }, 17000);
   }
 
   async getLocalComponents(): Promise<any> {
@@ -249,7 +249,7 @@ export class WebSocketConnector implements IFigmaConnector {
     // plugin walks every page for each one. Keyed on the file the scan goes to
     // (the active file, or the bound one), computed in the same tick as the
     // send. With no active file it is sent unshared and sendCommand refuses it.
-    const send = () => this.wsServer.sendCommand('GET_LOCAL_COMPONENTS', {}, 300000);
+    const send = () => this.wsServer.sendCommand('GET_LOCAL_COMPONENTS', {}, 302000);
     const shareKey = this.wsServer.getActiveFileKey();
     return shareKey ? this.wsServer.shareRead(`GET_LOCAL_COMPONENTS:${shareKey}`, send) : send();
   }
@@ -263,7 +263,7 @@ export class WebSocketConnector implements IFigmaConnector {
   // ============================================================================
 
   async getAnnotations(nodeId: string, includeChildren?: boolean, depth?: number): Promise<any> {
-    return this.wsServer.sendCommand('GET_ANNOTATIONS', { nodeId, includeChildren, depth }, 10000);
+    return this.wsServer.sendCommand('GET_ANNOTATIONS', { nodeId, includeChildren, depth }, 17000);
   }
 
   async setAnnotations(nodeId: string, annotations: any[], mode?: 'replace' | 'append'): Promise<any> {
@@ -271,15 +271,15 @@ export class WebSocketConnector implements IFigmaConnector {
   }
 
   async getAnnotationCategories(): Promise<any> {
-    return this.wsServer.sendCommand('GET_ANNOTATION_CATEGORIES', {}, 5000);
+    return this.wsServer.sendCommand('GET_ANNOTATION_CATEGORIES', {}, 7000);
   }
 
   async deepGetComponent(nodeId: string, depth?: number): Promise<any> {
-    return this.wsServer.sendCommand('DEEP_GET_COMPONENT', { nodeId, depth: depth || 10 }, 30000);
+    return this.wsServer.sendCommand('DEEP_GET_COMPONENT', { nodeId, depth: depth || 10 }, 32000);
   }
 
   async analyzeComponentSet(nodeId: string): Promise<any> {
-    return this.wsServer.sendCommand('ANALYZE_COMPONENT_SET', { nodeId }, 30000);
+    return this.wsServer.sendCommand('ANALYZE_COMPONENT_SET', { nodeId }, 32000);
   }
 
   async addComponentProperty(
@@ -313,7 +313,7 @@ export class WebSocketConnector implements IFigmaConnector {
       if (options.variant) params.variant = options.variant;
       if (options.parentId) params.parentId = options.parentId;
     }
-    return this.wsServer.sendCommand('INSTANTIATE_COMPONENT', params);
+    return this.wsServer.sendCommand('INSTANTIATE_COMPONENT', params, 62000);
   }
 
   async createComponentSet(params: {
@@ -421,7 +421,7 @@ export class WebSocketConnector implements IFigmaConnector {
     const params: any = { nodeId };
     if (options?.format) params.format = options.format;
     if (options?.scale) params.scale = options.scale;
-    return this.wsServer.sendCommand('CAPTURE_SCREENSHOT', params, 30000);
+    return this.wsServer.sendCommand('CAPTURE_SCREENSHOT', params, 32000);
   }
 
   async setInstanceProperties(nodeId: string, properties: any): Promise<any> {
@@ -433,7 +433,7 @@ export class WebSocketConnector implements IFigmaConnector {
   // ============================================================================
 
   async setImageFill(nodeIds: string[], imageData: string, scaleMode = 'FILL'): Promise<any> {
-    return this.wsServer.sendCommand('SET_IMAGE_FILL', { nodeIds, imageData, scaleMode }, 60000);
+    return this.wsServer.sendCommand('SET_IMAGE_FILL', { nodeIds, imageData, scaleMode }, 62000);
   }
 
   // ============================================================================
@@ -446,7 +446,7 @@ export class WebSocketConnector implements IFigmaConnector {
     if (rules) params.rules = rules;
     if (maxDepth !== undefined) params.maxDepth = maxDepth;
     if (maxFindings !== undefined) params.maxFindings = maxFindings;
-    return this.wsServer.sendCommand('LINT_DESIGN', params, 120000);
+    return this.wsServer.sendCommand('LINT_DESIGN', params, 122000);
   }
 
   // ============================================================================
@@ -457,7 +457,7 @@ export class WebSocketConnector implements IFigmaConnector {
     const params: any = {};
     if (nodeId) params.nodeId = nodeId;
     if (targetSize !== undefined) params.targetSize = targetSize;
-    return this.wsServer.sendCommand('AUDIT_COMPONENT_ACCESSIBILITY', params, 120000);
+    return this.wsServer.sendCommand('AUDIT_COMPONENT_ACCESSIBILITY', params, 122000);
   }
 
   // ============================================================================
@@ -469,7 +469,7 @@ export class WebSocketConnector implements IFigmaConnector {
   }
 
   async createStickies(params: { stickies: Array<{ text: string; color?: string; x?: number; y?: number }> }): Promise<any> {
-    return this.wsServer.sendCommand('CREATE_STICKIES', params, 30000);
+    return this.wsServer.sendCommand('CREATE_STICKIES', params, 32000);
   }
 
   async createConnector(params: { startNodeId: string; endNodeId: string; label?: string; startMagnet?: string; endMagnet?: string }): Promise<any> {
@@ -485,7 +485,7 @@ export class WebSocketConnector implements IFigmaConnector {
   }
 
   async createTable(params: { rows: number; columns: number; data?: string[][]; x?: number; y?: number }): Promise<any> {
-    return this.wsServer.sendCommand('CREATE_TABLE', params, 30000);
+    return this.wsServer.sendCommand('CREATE_TABLE', params, 32000);
   }
 
   async createCodeBlock(params: { code: string; language?: string; x?: number; y?: number }): Promise<any> {
@@ -493,11 +493,11 @@ export class WebSocketConnector implements IFigmaConnector {
   }
 
   async getBoardContents(params: { nodeTypes?: string[]; maxNodes?: number }): Promise<any> {
-    return this.wsServer.sendCommand('GET_BOARD_CONTENTS', params, 30000);
+    return this.wsServer.sendCommand('GET_BOARD_CONTENTS', params, 32000);
   }
 
   async getConnections(): Promise<any> {
-    return this.wsServer.sendCommand('GET_CONNECTIONS', {}, 15000);
+    return this.wsServer.sendCommand('GET_CONNECTIONS', {}, 17000);
   }
 
   // ============================================================================
@@ -505,71 +505,71 @@ export class WebSocketConnector implements IFigmaConnector {
   // ============================================================================
 
   async listSlides(): Promise<any> {
-    return this.wsServer.sendCommand('LIST_SLIDES', {}, 10000);
+    return this.wsServer.sendCommand('LIST_SLIDES', {}, 12000);
   }
 
   async getSlideContent(params: { slideId: string }): Promise<any> {
-    return this.wsServer.sendCommand('GET_SLIDE_CONTENT', params, 10000);
+    return this.wsServer.sendCommand('GET_SLIDE_CONTENT', params, 17000);
   }
 
   async createSlide(params: { row?: number; col?: number }): Promise<any> {
-    return this.wsServer.sendCommand('CREATE_SLIDE', params, 10000);
+    return this.wsServer.sendCommand('CREATE_SLIDE', params, 12000);
   }
 
   async deleteSlide(params: { slideId: string }): Promise<any> {
-    return this.wsServer.sendCommand('DELETE_SLIDE', params, 5000);
+    return this.wsServer.sendCommand('DELETE_SLIDE', params, 17000);
   }
 
   async duplicateSlide(params: { slideId: string }): Promise<any> {
-    return this.wsServer.sendCommand('DUPLICATE_SLIDE', params, 5000);
+    return this.wsServer.sendCommand('DUPLICATE_SLIDE', params, 17000);
   }
 
   async getSlideGrid(): Promise<any> {
-    return this.wsServer.sendCommand('GET_SLIDE_GRID', {}, 10000);
+    return this.wsServer.sendCommand('GET_SLIDE_GRID', {}, 12000);
   }
 
   async reorderSlides(params: { grid: string[][] }): Promise<any> {
-    return this.wsServer.sendCommand('REORDER_SLIDES', params, 15000);
+    return this.wsServer.sendCommand('REORDER_SLIDES', params, 17000);
   }
 
   async setSlideTransition(params: { slideId: string; style: string; duration: number; curve: string }): Promise<any> {
-    return this.wsServer.sendCommand('SET_SLIDE_TRANSITION', params, 5000);
+    return this.wsServer.sendCommand('SET_SLIDE_TRANSITION', params, 17000);
   }
 
   async getSlideTransition(params: { slideId: string }): Promise<any> {
-    return this.wsServer.sendCommand('GET_SLIDE_TRANSITION', params, 5000);
+    return this.wsServer.sendCommand('GET_SLIDE_TRANSITION', params, 17000);
   }
 
   async setSlidesViewMode(params: { mode: string }): Promise<any> {
-    return this.wsServer.sendCommand('SET_SLIDES_VIEW_MODE', params, 5000);
+    return this.wsServer.sendCommand('SET_SLIDES_VIEW_MODE', params, 7000);
   }
 
   async getFocusedSlide(): Promise<any> {
-    return this.wsServer.sendCommand('GET_FOCUSED_SLIDE', {}, 5000);
+    return this.wsServer.sendCommand('GET_FOCUSED_SLIDE', {}, 7000);
   }
 
   async focusSlide(params: { slideId: string }): Promise<any> {
-    return this.wsServer.sendCommand('FOCUS_SLIDE', params, 5000);
+    return this.wsServer.sendCommand('FOCUS_SLIDE', params, 17000);
   }
 
   async skipSlide(params: { slideId: string; skip: boolean }): Promise<any> {
-    return this.wsServer.sendCommand('SKIP_SLIDE', params, 5000);
+    return this.wsServer.sendCommand('SKIP_SLIDE', params, 17000);
   }
 
   async addTextToSlide(params: { slideId: string; text: string; x?: number; y?: number; fontSize?: number; fontFamily?: string; fontStyle?: string; color?: string; textAlign?: string; width?: number; lineHeight?: number; letterSpacing?: number; textCase?: string }): Promise<any> {
-    return this.wsServer.sendCommand('ADD_TEXT_TO_SLIDE', params, 10000);
+    return this.wsServer.sendCommand('ADD_TEXT_TO_SLIDE', params, 17000);
   }
 
   async addShapeToSlide(params: { slideId: string; shapeType: string; x: number; y: number; width: number; height: number; fillColor?: string }): Promise<any> {
-    return this.wsServer.sendCommand('ADD_SHAPE_TO_SLIDE', params, 5000);
+    return this.wsServer.sendCommand('ADD_SHAPE_TO_SLIDE', params, 17000);
   }
 
   async setSlideBackground(params: { slideId: string; color: string }): Promise<any> {
-    return this.wsServer.sendCommand('SET_SLIDE_BACKGROUND', params, 5000);
+    return this.wsServer.sendCommand('SET_SLIDE_BACKGROUND', params, 17000);
   }
 
   async getTextStyles(): Promise<any> {
-    return this.wsServer.sendCommand('GET_TEXT_STYLES', {}, 5000);
+    return this.wsServer.sendCommand('GET_TEXT_STYLES', {}, 7000);
   }
 
   // ============================================================================

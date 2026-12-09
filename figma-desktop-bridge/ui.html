@@ -817,10 +817,11 @@
         if (options.variant) params.variant = options.variant;
         if (options.parentId) params.parentId = options.parentId;
       }
-      return window.sendPluginCommand('INSTANTIATE_COMPONENT', params)
+      return window.sendPluginCommand('INSTANTIATE_COMPONENT', params, 60000)
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
 
+    var COMPONENT_REQUEST_TIMEOUT_MS = 15000;
     window.requestComponentData = (nodeId) => {
       return new Promise((resolve, reject) => {
         const requestId = 'component_' + (++requestIdCounter) + '_' + Date.now();
@@ -829,9 +830,9 @@
         setTimeout(() => {
           if (window.__figmaComponentRequests.has(requestId)) {
             window.__figmaComponentRequests.delete(requestId);
-            reject(new Error('Component request timed out'));
+            reject(new Error('Component request timed out after ' + COMPONENT_REQUEST_TIMEOUT_MS + 'ms'));
           }
-        }, 10000);
+        }, COMPONENT_REQUEST_TIMEOUT_MS);
       });
     };
 
@@ -1179,16 +1180,16 @@
           return window.sendPluginCommand('LIST_SLIDES', params || {}, 10000);
         },
         'GET_SLIDE_CONTENT': function(params) {
-          return window.sendPluginCommand('GET_SLIDE_CONTENT', params, 10000);
+          return window.sendPluginCommand('GET_SLIDE_CONTENT', params, 15000);
         },
         'CREATE_SLIDE': function(params) {
           return window.sendPluginCommand('CREATE_SLIDE', params || {}, 10000);
         },
         'DELETE_SLIDE': function(params) {
-          return window.sendPluginCommand('DELETE_SLIDE', params, 5000);
+          return window.sendPluginCommand('DELETE_SLIDE', params, 15000);
         },
         'DUPLICATE_SLIDE': function(params) {
-          return window.sendPluginCommand('DUPLICATE_SLIDE', params, 5000);
+          return window.sendPluginCommand('DUPLICATE_SLIDE', params, 15000);
         },
         'GET_SLIDE_GRID': function(params) {
           return window.sendPluginCommand('GET_SLIDE_GRID', params || {}, 10000);
@@ -1197,10 +1198,10 @@
           return window.sendPluginCommand('REORDER_SLIDES', params, 15000);
         },
         'SET_SLIDE_TRANSITION': function(params) {
-          return window.sendPluginCommand('SET_SLIDE_TRANSITION', params, 5000);
+          return window.sendPluginCommand('SET_SLIDE_TRANSITION', params, 15000);
         },
         'GET_SLIDE_TRANSITION': function(params) {
-          return window.sendPluginCommand('GET_SLIDE_TRANSITION', params, 5000);
+          return window.sendPluginCommand('GET_SLIDE_TRANSITION', params, 15000);
         },
         'SET_SLIDES_VIEW_MODE': function(params) {
           return window.sendPluginCommand('SET_SLIDES_VIEW_MODE', params, 5000);
@@ -1209,22 +1210,22 @@
           return window.sendPluginCommand('GET_FOCUSED_SLIDE', params || {}, 5000);
         },
         'FOCUS_SLIDE': function(params) {
-          return window.sendPluginCommand('FOCUS_SLIDE', params, 5000);
+          return window.sendPluginCommand('FOCUS_SLIDE', params, 15000);
         },
         'SKIP_SLIDE': function(params) {
-          return window.sendPluginCommand('SKIP_SLIDE', params, 5000);
+          return window.sendPluginCommand('SKIP_SLIDE', params, 15000);
         },
         'GET_TEXT_STYLES': function(params) {
           return window.sendPluginCommand('GET_TEXT_STYLES', params, 5000);
         },
         'SET_SLIDE_BACKGROUND': function(params) {
-          return window.sendPluginCommand('SET_SLIDE_BACKGROUND', params, 5000);
+          return window.sendPluginCommand('SET_SLIDE_BACKGROUND', params, 15000);
         },
         'ADD_TEXT_TO_SLIDE': function(params) {
-          return window.sendPluginCommand('ADD_TEXT_TO_SLIDE', params, 10000);
+          return window.sendPluginCommand('ADD_TEXT_TO_SLIDE', params, 15000);
         },
         'ADD_SHAPE_TO_SLIDE': function(params) {
-          return window.sendPluginCommand('ADD_SHAPE_TO_SLIDE', params, 5000);
+          return window.sendPluginCommand('ADD_SHAPE_TO_SLIDE', params, 15000);
         },
         'CLEAR_CONSOLE': function() {
           // Console buffer is maintained server-side; this is a no-op ack
@@ -1243,10 +1244,10 @@
         },
         // Annotation tools — forward to plugin code.js
         'GET_ANNOTATIONS': function(params) {
-          return window.sendPluginCommand('GET_ANNOTATIONS', params, 10000);
+          return window.sendPluginCommand('GET_ANNOTATIONS', params, 15000);
         },
         'SET_ANNOTATIONS': function(params) {
-          return window.sendPluginCommand('SET_ANNOTATIONS', params, 10000);
+          return window.sendPluginCommand('SET_ANNOTATIONS', params, 15000);
         },
         'GET_ANNOTATION_CATEGORIES': function(params) {
           return window.sendPluginCommand('GET_ANNOTATION_CATEGORIES', params || {}, 5000);

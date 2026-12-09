@@ -52,7 +52,7 @@ import { PLUGIN_MENU_PATH, PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, OLD_PLUGIN_NAME, p
 import { pluginImportDir, setupStablePluginDir } from "./core/plugin-import-dir.js";
 import { registerWriteTools, fileKeyArg } from "./core/write-tools.js";
 import { isNodeNotInFileError, nodeNotInFileMessage } from "./core/screenshot-errors.js";
-import { isFigmaTimeoutError } from "./core/figma-timeout-error.js";
+import { isFigmaTimeoutError, NODE_LOOKUP_TIMEOUT_MS } from "./core/figma-timeout-error.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
 import { MAX_TOOL_RESPONSE_BYTES, withToolIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
@@ -1736,7 +1736,7 @@ class LocalFigmaConsoleMCP {
 							const nodeIds = selection.nodes.map((n: any) => String(n.id));
 							const details = await connector.executeCodeViaUI(
 								buildSelectionDetailsScript(nodeIds),
-								10000,
+								NODE_LOOKUP_TIMEOUT_MS,
 							);
 							Object.assign(result, selectionDetailsFields(details));
 						} catch (err) {

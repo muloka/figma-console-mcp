@@ -7,6 +7,13 @@
  * server says what the error usually means wherever a plugin reply carries it.
  */
 
+/**
+ * The shortest budget, in the plugin, for any command that looks up a node. It
+ * sits above Figma's 10.3-10.8 s missing-node wait (FIGMA_MISSING_NODE_WAIT_MS),
+ * so Figma's own answer arrives before the time-out does.
+ */
+export const NODE_LOOKUP_TIMEOUT_MS = 15000;
+
 const FIGMA_TIMEOUT = "Unable to establish connection to Figma after";
 const NOTE_START = " This usually isn't the connection:";
 

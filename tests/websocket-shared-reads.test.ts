@@ -62,7 +62,7 @@ describe("shared variable reads", () => {
 			connector.readVariables("A"),
 		];
 		expect(sendCommand).toHaveBeenCalledTimes(1);
-		expect(sendCommand).toHaveBeenCalledWith("REFRESH_VARIABLES", {}, 300000, "A");
+		expect(sendCommand).toHaveBeenCalledWith("REFRESH_VARIABLES", {}, 302000, "A");
 
 		const data = snapshot("A");
 		sends[0].reply.resolve({ success: true, data });
@@ -249,7 +249,7 @@ describe("shared component scans and per-file forgetting", () => {
 			connector.getLocalComponents(),
 		];
 		expect(sendCommand).toHaveBeenCalledTimes(1);
-		expect(sendCommand).toHaveBeenCalledWith("GET_LOCAL_COMPONENTS", {}, 300000);
+		expect(sendCommand).toHaveBeenCalledWith("GET_LOCAL_COMPONENTS", {}, 302000);
 
 		const reply = { success: true, data: { components: [] } };
 		sends[0].reply.resolve(reply);

@@ -221,6 +221,14 @@ describe("explainShortTimeout", () => {
 		);
 	});
 
+	it("GET_COMPONENT's time-out gets no missing-node hint", () => {
+		const msg = "Component request timed out after 15000ms";
+		expect(explainShortTimeout(msg, { nodeId: "1:2" }, {})).toBe(msg);
+		expect(explainShortTimeout("Component request timed out", { nodeId: "1:2" }, {})).toContain(
+			"Figma takes about 10 s to say so",
+		);
+	});
+
 	it("tells a script that looks up nodes how to get Figma's answer", () => {
 		const msg = "Error: Execution timed out after 5000ms";
 		expect(explainShortTimeout(msg, { script: true }, deck)).toBe(msg + scriptNote(` ("Deck", K)`));

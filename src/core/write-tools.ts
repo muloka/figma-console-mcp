@@ -2,6 +2,7 @@ import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
+import { NODE_LOOKUP_TIMEOUT_MS } from "./figma-timeout-error.js";
 import { reviewExecuteReply } from "./execute-reply.js";
 import { isComposedColor } from "./variable-resolution.js";
 import { HEX_TO_RGBA_HELPER, sandboxSafeJson } from "./plugin-script-helpers.js";
@@ -184,9 +185,6 @@ function composedForFigma(value, resolvedType) {
     opacity: value.opacity
   };
 }`;
-
-/** figma_set_fills / figma_set_strokes: #35's minimum for a command that looks up a node. */
-const PAINT_SCRIPT_TIMEOUT_MS = 15000;
 
 const REBIND_NOTE = "Binding again to the variable a paint already uses keeps the variable's colour.";
 
@@ -2275,7 +2273,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.executeCodeViaUI(
 					buildSetPaintsScript({ nodeId, target: "fills", paints: fills }),
-					PAINT_SCRIPT_TIMEOUT_MS,
+					NODE_LOOKUP_TIMEOUT_MS,
 				);
 
 				if (!result?.success) {
@@ -2408,7 +2406,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.executeCodeViaUI(
 					buildSetPaintsScript({ nodeId, target: "strokes", paints: strokes, strokeWeight }),
-					PAINT_SCRIPT_TIMEOUT_MS,
+					NODE_LOOKUP_TIMEOUT_MS,
 				);
 
 				if (!result?.success) {
