@@ -1323,7 +1323,12 @@
        */
       function updateCompatState() {
         var live = activeConnections.filter(function(c) { return c.ws.readyState === 1; });
+        var wasConnected = wsConnected;
         wsConnected = live.length > 0;
+        // The one place wsConnected turns true, so every automatic reconnect logs once.
+        if (!wasConnected && wsConnected && typeof logWithHistory === 'function') {
+          logWithHistory('Connected', 'info');
+        }
         if (live.length > 0) {
           ws = live[0].ws;
           wsPort = live[0].port;
@@ -2381,7 +2386,6 @@
             if (_reconnectPoller === poller) _reconnectPoller = null;
             setCtaState('on');
             deriveAndRenderStatus();
-            logWithHistory('Connected', 'info');
           } else if (attempts > 20) { // ~10s max
             clearInterval(poller);
             if (_reconnectPoller === poller) _reconnectPoller = null;

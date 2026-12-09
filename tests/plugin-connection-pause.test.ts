@@ -98,6 +98,7 @@ interface Client {
 	handshake: jest.Mock;
 	renderVersionLine: jest.Mock;
 	log: jest.Mock;
+	activity: jest.Mock;
 }
 
 function start(fetchImpl: (url: string) => Promise<unknown> = fakeFetch): Client {
@@ -106,6 +107,7 @@ function start(fetchImpl: (url: string) => Promise<unknown> = fakeFetch): Client
 	const renderVersionLine = jest.fn();
 	let dial: Client["dial"] | null = null;
 	const log = jest.fn();
+	const activity = jest.fn();
 	const quiet = { log, warn: () => {}, error: () => {} };
 	new Function(
 		"window",
@@ -129,14 +131,14 @@ function start(fetchImpl: (url: string) => Promise<unknown> = fakeFetch): Client
 		() => {},
 		renderVersionLine,
 		handshake,
-		() => {},
+		activity,
 		() => {},
 		(d: Client["dial"]) => {
 			dial = d;
 		},
 	);
 	if (!dial) throw new Error("the connection IIFE didn't run to its end");
-	return { window, dial, handshake, renderVersionLine, log };
+	return { window, dial, handshake, renderVersionLine, log, activity };
 }
 
 const live = (c: Client) => (c.window.__wsGetActiveConnections() as Array<{ ws: FakeSocket }>).length;
@@ -375,5 +377,72 @@ describe("the version line on connect", () => {
 
 		expect(c.window.__wsServerVersion()).toBe("0.6.6");
 		expect(c.renderVersionLine).toHaveBeenCalled();
+	});
+});
+
+const connectedLines = (c: Client) => c.activity.mock.calls.filter((a) => a[0] === "Connected").length;
+
+describe("the Connected line", () => {
+	it("the first connection logs it once", async () => {
+		FakeSocket.up.add(9223);
+		const c = start();
+		await jest.advanceTimersByTimeAsync(50);
+		expect(connectedLines(c)).toBe(1);
+	});
+
+	it("a second server doesn't log it again", async () => {
+		FakeSocket.up.add(9223);
+		FakeSocket.up.add(9224);
+		const c = start();
+		await jest.advanceTimersByTimeAsync(50);
+		expect(live(c)).toBe(2);
+		expect(connectedLines(c)).toBe(1);
+	});
+
+	it("a drop with another server still live logs nothing", async () => {
+		FakeSocket.up.add(9223);
+		FakeSocket.up.add(9224);
+		const c = start();
+		await jest.advanceTimersByTimeAsync(50);
+		expect(live(c)).toBe(2);
+		FakeSocket.up.delete(9224);
+		FakeSocket.all.find((s) => s.port === 9224 && s.readyState === 1)!.fail();
+		await jest.advanceTimersByTimeAsync(1500);
+		expect(live(c)).toBe(1);
+		expect(connectedLines(c)).toBe(1);
+	});
+
+	it("the same-port retry logs it again", async () => {
+		FakeSocket.up.add(9223);
+		const c = start();
+		await jest.advanceTimersByTimeAsync(50);
+		expect(connectedLines(c)).toBe(1);
+		FakeSocket.all.find((s) => s.port === 9223 && s.readyState === 1)!.fail();
+		await jest.advanceTimersByTimeAsync(1500);
+		expect(live(c)).toBe(1);
+		expect(connectedLines(c)).toBe(2);
+	});
+
+	it("discovery logs it", async () => {
+		const c = start();
+		await jest.advanceTimersByTimeAsync(20000);
+		expect(connectedLines(c)).toBe(0);
+		FakeSocket.up.add(9230);
+		for (let t = 0; live(c) === 0 && t < 5000; t += 100) await jest.advanceTimersByTimeAsync(100);
+		expect(live(c)).toBe(1);
+		expect(connectedLines(c)).toBe(1);
+	});
+
+	it("Pause logs nothing, and Resume logs it once", async () => {
+		FakeSocket.up.add(9223);
+		const c = start();
+		await jest.advanceTimersByTimeAsync(50);
+		expect(connectedLines(c)).toBe(1);
+		c.window.__wsDisconnectAll();
+		await jest.advanceTimersByTimeAsync(20000);
+		expect(connectedLines(c)).toBe(1);
+		c.window.__wsManualScan();
+		await jest.advanceTimersByTimeAsync(50);
+		expect(connectedLines(c)).toBe(2);
 	});
 });

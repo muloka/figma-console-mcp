@@ -324,14 +324,13 @@ describe("the connection button", () => {
 		expect(api.state().ctaState).toBe("paused");
 	});
 
-	it("Resume logs Connected once the connection is live", () => {
+	it("Resume's poller leaves the Connected line to the connection code", () => {
 		const { api, conns, logged } = load();
 		api.toggle("resume");
 		conns.push({ ws: { readyState: 1 } });
 		jest.advanceTimersByTime(1000);
-		expect(logged.filter((e) => e.message === "Connected")).toEqual([
-			{ message: "Connected", level: "info" },
-		]);
+		expect(logged.filter((e) => e.message === "Connected")).toEqual([]);
+		expect(api.state().ctaState).toBe("on");
 	});
 
 	it("both connection buttons pass the click event", () => {
