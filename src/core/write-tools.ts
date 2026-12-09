@@ -8,6 +8,7 @@ import { reviewExecuteReply } from "./execute-reply.js";
 import { isComposedColor } from "./variable-resolution.js";
 import { HEX_TO_RGBA_HELPER, sandboxSafeJson } from "./plugin-script-helpers.js";
 import { buildSetPaintsScript } from "./paint-scripts.js";
+import { DEFAULT_TOKEN_ROLES, TOKEN_ROLE_WORD, resolveTokenRoles } from "./token-roles.js";
 
 export { sandboxSafeJson };
 
@@ -3728,7 +3729,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			"reflow/responsive (1.4.10), reading order (1.3.2), and disabled context (4.1.2). " +
 			"Best-practice readability hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing. " +
 			"Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern, see figma_scan_code_accessibility), not specific design values — so these are non-normative hints scoped to multi-line text only. " +
-			"Design system checks: hardcoded colors, missing text styles, default names, detached components. " +
+			"Design system checks (5 rules): hardcoded colors, missing text styles, default names, detached components, and token misuse (a color variable whose name says one role, used for another: a bg, surface or container variable as a text fill, or a text or foreground variable as a frame's background). token-misuse reads the role from words anywhere in the variable's name; tokenRoles changes the word lists. " +
 			"Layout checks: missing auto-layout, empty containers. " +
 			"Default audit runs WCAG + design-system + layout (best-practice hints excluded). " +
 			"Returns categorized findings with severity levels (critical/warning/info) and WCAG conformance level (a/aa/aaa/best-practice) so teams can filter by target level. " +
@@ -3739,10 +3740,24 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (10 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
 				maxDepth: z.number().optional().describe("Maximum tree depth to traverse (default: 10)"),
 				maxFindings: z.number().optional().describe("Maximum findings before stopping (default: 100)"),
+				tokenRoles: z.object({
+					background: z.array(z.string().regex(TOKEN_ROLE_WORD)).optional().describe("Words that mark a variable as a background. Default: " + DEFAULT_TOKEN_ROLES.background.join(", ")),
+					foreground: z.array(z.string().regex(TOKEN_ROLE_WORD)).optional().describe("Words that mark a variable as a text or foreground color. Default: " + DEFAULT_TOKEN_ROLES.foreground.join(", ")),
+					neither: z.array(z.string().regex(TOKEN_ROLE_WORD)).optional().describe("Words that mark a variable as neither (strokes, shadows and the like). Default: " + DEFAULT_TOKEN_ROLES.neither.join(", ")),
+				}).optional().describe("Word lists token-misuse reads a variable's role from. A list you give replaces its default, and its words leave the other defaults. A variable whose name has a 'neither' word is skipped. Words are single words (no hyphens, underscores, slashes or spaces; camelCase counts as two), compared in lowercase. A word can't be in two lists."),
 				fileKey: fileKeyArg,
 			}),
 		},
-		async ({ nodeId, rules, maxDepth, maxFindings, fileKey }) => {
+		async ({ nodeId, rules, maxDepth, maxFindings, tokenRoles, fileKey }) => {
+			let roles;
+			try {
+				roles = resolveTokenRoles(tokenRoles);
+			} catch (error) {
+				return {
+					content: [{ type: "text" as const, text: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }) }],
+					isError: true,
+				};
+			}
 			try {
 				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.lintDesign(
@@ -3750,6 +3765,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 					rules || ['wcag', 'design-system', 'layout'],
 					maxDepth || 10,
 					maxFindings || 100,
+					roles,
 				);
 
 				if (!result.success) {

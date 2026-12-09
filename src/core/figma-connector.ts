@@ -5,6 +5,8 @@
  * Allows getDesktopConnector() to return the active WebSocket transport.
  */
 
+import type { TokenRoles } from "./token-roles.js";
+
 /** A file's variables as read live from the Plugin API (see readVariables). */
 export interface VariablesSnapshot {
   success: true;
@@ -103,7 +105,7 @@ export interface IFigmaConnector {
   setImageFill(nodeIds: string[], imageData: string, scaleMode?: string): Promise<any>;
 
   // Design lint
-  lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number): Promise<any>;
+  lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number, tokenRoles?: TokenRoles): Promise<any>;
 
   // Component accessibility audit
   auditComponentAccessibility(nodeId?: string, targetSize?: number): Promise<any>;

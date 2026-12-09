@@ -2590,6 +2590,12 @@ figma_lint_design({
 - `rules` (optional): Rule filter — `["all"]` (default), `["wcag"]` (14 rules), `["design-system"]`, `["layout"]`, or specific rule IDs
 - `maxDepth` (optional): Maximum tree depth to traverse (default: 10)
 - `maxFindings` (optional): Maximum findings before stopping (default: 100)
+- `tokenRoles` (optional): The word lists `token-misuse` reads a variable's role from, as `{ background, foreground, neither }`, each an array of single words (compared in lowercase). Defaults: background `bg`, `background`, `surface`, `container`; foreground `text`, `fg`, `foreground`, `font`; neither `stroke`, `border`, `outline`, `divider`, `ring`, `shadow`. A list you give replaces its default, and its words leave the other defaults. A word can't be in two lists.
+
+```javascript
+// Treat "canvas" as a background word too
+figma_lint_design({ rules: ["token-misuse"], tokenRoles: { background: ["bg", "surface", "canvas"] } })
+```
 
 **Rule Groups:**
 

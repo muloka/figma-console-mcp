@@ -25,6 +25,7 @@ const UI_SECTIONS = [
 	"handle-result",
 	"window-model",
 	"method-table",
+	"lint-design",
 ];
 
 describe("sliceSection", () => {

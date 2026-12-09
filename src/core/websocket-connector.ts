@@ -12,6 +12,7 @@ import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { IFigmaConnector, VariablesSnapshot } from './figma-connector.js';
 import type { FigmaWebSocketServer } from './websocket-server.js';
 import { createChildLogger } from './logger.js';
+import type { TokenRoles } from './token-roles.js';
 
 const logger = createChildLogger({ component: 'websocket-connector' });
 
@@ -442,12 +443,13 @@ export class WebSocketConnector implements IFigmaConnector {
   // Design lint
   // ============================================================================
 
-  async lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number): Promise<any> {
+  async lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number, tokenRoles?: TokenRoles): Promise<any> {
     const params: any = {};
     if (nodeId) params.nodeId = nodeId;
     if (rules) params.rules = rules;
     if (maxDepth !== undefined) params.maxDepth = maxDepth;
     if (maxFindings !== undefined) params.maxFindings = maxFindings;
+    if (tokenRoles) params.tokenRoles = tokenRoles;
     return this.wsServer.sendCommand('LINT_DESIGN', params, 122000);
   }
 
