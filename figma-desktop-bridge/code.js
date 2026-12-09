@@ -6611,7 +6611,10 @@ figma.ui.onmessage = async (msg) => {
         throw new Error('GET_SLIDE_CONTENT is only available in Slides files');
       }
       var slideNode = await figma.getNodeByIdAsync(msg.slideId);
-      if (!slideNode || slideNode.type !== 'SLIDE') {
+      if (!slideNode) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (slideNode.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Getting slide content:', slideNode.name);
@@ -6688,8 +6691,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('DELETE_SLIDE is only available in Slides files');
       }
-      var delSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!delSlide || delSlide.type !== 'SLIDE') {
+      var delSlideLookup = await getLiveNodeAsync(msg.slideId);
+      if (delSlideLookup.deleted) throw deletedNodeError(msg.slideId);
+      var delSlide = delSlideLookup.node;
+      if (!delSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (delSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Deleting slide:', delSlide.name);
@@ -6721,8 +6729,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('DUPLICATE_SLIDE is only available in Slides files');
       }
-      var srcSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!srcSlide || srcSlide.type !== 'SLIDE') {
+      var srcSlideLookup = await getLiveNodeAsync(msg.slideId);
+      if (srcSlideLookup.deleted) throw deletedNodeError(msg.slideId);
+      var srcSlide = srcSlideLookup.node;
+      if (!srcSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (srcSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Duplicating slide:', srcSlide.name);
@@ -6845,8 +6858,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('SET_SLIDE_TRANSITION is only available in Slides files');
       }
-      var transSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!transSlide || transSlide.type !== 'SLIDE') {
+      var transSlideLookup = await getLiveNodeAsync(msg.slideId);
+      if (transSlideLookup.deleted) throw deletedNodeError(msg.slideId);
+      var transSlide = transSlideLookup.node;
+      if (!transSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (transSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Setting slide transition:', transSlide.name);
@@ -6887,7 +6905,10 @@ figma.ui.onmessage = async (msg) => {
         throw new Error('GET_SLIDE_TRANSITION is only available in Slides files');
       }
       var readTransSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!readTransSlide || readTransSlide.type !== 'SLIDE') {
+      if (!readTransSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (readTransSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Getting slide transition:', readTransSlide.name);
@@ -6973,8 +6994,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('FOCUS_SLIDE is only available in Slides files');
       }
-      var focusTarget = await figma.getNodeByIdAsync(msg.slideId);
-      if (!focusTarget || focusTarget.type !== 'SLIDE') {
+      var focusTargetLookup = await getLiveNodeAsync(msg.slideId);
+      if (focusTargetLookup.deleted) throw deletedNodeError(msg.slideId);
+      var focusTarget = focusTargetLookup.node;
+      if (!focusTarget) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (focusTarget.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Focusing slide:', focusTarget.name);
@@ -7006,8 +7032,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('SKIP_SLIDE is only available in Slides files');
       }
-      var skipSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!skipSlide || skipSlide.type !== 'SLIDE') {
+      var skipSlideLookup = await getLiveNodeAsync(msg.slideId);
+      if (skipSlideLookup.deleted) throw deletedNodeError(msg.slideId);
+      var skipSlide = skipSlideLookup.node;
+      if (!skipSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (skipSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Toggling slide skip:', skipSlide.name, '→', msg.skip);
@@ -7078,8 +7109,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('SET_SLIDE_BACKGROUND is only available in Slides files');
       }
-      var bgSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!bgSlide || bgSlide.type !== 'SLIDE') {
+      var bgSlideLookup = await getLiveNodeAsync(msg.slideId);
+      if (bgSlideLookup.deleted) throw deletedNodeError(msg.slideId);
+      var bgSlide = bgSlideLookup.node;
+      if (!bgSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (bgSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Setting slide background:', bgSlide.name);
@@ -7140,8 +7176,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('ADD_TEXT_TO_SLIDE is only available in Slides files');
       }
-      var textSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!textSlide || textSlide.type !== 'SLIDE') {
+      var textSlideLookup = await getLiveNodeAsync(msg.slideId);
+      if (textSlideLookup.deleted) throw deletedNodeError(msg.slideId);
+      var textSlide = textSlideLookup.node;
+      if (!textSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (textSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Adding text to slide:', textSlide.name);
@@ -7211,8 +7252,13 @@ figma.ui.onmessage = async (msg) => {
       if (__editorType !== 'slides') {
         throw new Error('ADD_SHAPE_TO_SLIDE is only available in Slides files');
       }
-      var shapeSlide = await figma.getNodeByIdAsync(msg.slideId);
-      if (!shapeSlide || shapeSlide.type !== 'SLIDE') {
+      var shapeSlideLookup = await getLiveNodeAsync(msg.slideId);
+      if (shapeSlideLookup.deleted) throw deletedNodeError(msg.slideId);
+      var shapeSlide = shapeSlideLookup.node;
+      if (!shapeSlide) {
+        throw new Error('Slide not found: ' + msg.slideId);
+      }
+      if (shapeSlide.type !== 'SLIDE') {
         throw new Error('Node ' + msg.slideId + ' is not a SLIDE');
       }
       console.log('🌉 [Desktop Bridge] Adding shape to slide:', shapeSlide.name);
