@@ -4955,23 +4955,20 @@ figma.ui.onmessage = async (msg) => {
         }
 
         // wcag-focus-indicator: Interactive components missing focus variant (WCAG 2.4.7)
+        // The ring is often a child layer ("Focus Ring"), so indicators are looked for on
+        // the variant AND its layers, every focus variant is checked, and an indicator only
+        // counts if it isn't also on the matching non-focus variant (a ring that's always
+        // there doesn't show focus).
         if (activeRuleSet['wcag-focus-indicator'] && nodeType === 'COMPONENT_SET' && !truncated) {
           try {
-            if (interactiveNameRegex.test(nodeName)) {
-              var hasFocusVariant = false;
-              var focusVariantNode = null;
-              var csVariants = node.children;
-              if (csVariants) {
-                for (var fvi = 0; fvi < csVariants.length; fvi++) {
-                  var fvName = csVariants[fvi].name.toLowerCase();
-                  if (/focus|focused/.test(fvName)) {
-                    hasFocusVariant = true;
-                    focusVariantNode = csVariants[fvi];
-                    break;
-                  }
-                }
+            // Containers ("Checkbox Group", "Tabs") don't take focus; their items do.
+            if (interactiveNameRegex.test(lintNameWords(nodeName)) && !lintGroupWordRegex.test(lintNameWords(nodeName))) {
+              var csVariants = node.children || [];
+              var focusVariants = [];
+              for (var fvi = 0; fvi < csVariants.length; fvi++) {
+                if (/focus/i.test(csVariants[fvi].name)) focusVariants.push(csVariants[fvi]);
               }
-              if (!hasFocusVariant) {
+              if (focusVariants.length === 0) {
                 if (totalFindings < maxFindings) {
                   findings['wcag-focus-indicator'].push({
                     id: nodeId,
@@ -4981,35 +4978,75 @@ figma.ui.onmessage = async (msg) => {
                   });
                   totalFindings++;
                 } else { truncated = true; }
-              } else if (focusVariantNode) {
-                // Check if focus variant has a visible stroke/border (focus ring)
-                var focusStroke = lintGetNodeStrokeColor(focusVariantNode);
-                var hasFocusEffect = false;
-                try {
-                  var effects = focusVariantNode.effects;
-                  if (effects) {
-                    for (var ei = 0; ei < effects.length; ei++) {
-                      if (effects[ei].visible !== false && (effects[ei].type === 'DROP_SHADOW' || effects[ei].type === 'INNER_SHADOW')) {
-                        hasFocusEffect = true;
-                        break;
+              } else {
+                // Visible strokes and shadows on a variant and its layers, keyed by layer path.
+                var lintIndicatorSignature = function (variant) {
+                  var sig = {};
+                  var stack = [{ n: variant, path: '' }];
+                  var count = 0;
+                  while (stack.length && count < 400) {
+                    var it = stack.pop(); count++;
+                    var nd = it.n;
+                    if (nd.visible === false) continue;
+                    try {
+                      var strokes = nd.strokes;
+                      var sw = typeof nd.strokeWeight === 'number' ? nd.strokeWeight : 1;
+                      if (strokes && strokes.length && sw > 0) {
+                        for (var si = 0; si < strokes.length; si++) {
+                          if (strokes[si].visible !== false && lintPaintAlpha(strokes[si]) >= 0.1) {
+                            var sc = strokes[si].color || {};
+                            sig[it.path + '|stroke|' + sw + '|' + [sc.r, sc.g, sc.b].map(function (x) { return Math.round((x || 0) * 255); }).join(',')] = true;
+                          }
+                        }
                       }
+                    } catch (e) { /* mixed */ }
+                    try {
+                      var efs = nd.effects;
+                      if (efs) for (var efi = 0; efi < efs.length; efi++) {
+                        if (efs[efi].visible !== false && (efs[efi].type === 'DROP_SHADOW' || efs[efi].type === 'INNER_SHADOW')) sig[it.path + '|effect|' + efs[efi].type + '|' + (efs[efi].spread || 0)] = true;
+                      }
+                    } catch (e) { /* skip */ }
+                    if (nd.children) {
+                      for (var ci = 0; ci < nd.children.length; ci++) stack.push({ n: nd.children[ci], path: it.path + '/' + nd.children[ci].name });
                     }
                   }
-                } catch (e) { /* skip */ }
-                if (!focusStroke && !hasFocusEffect) {
-                  if (totalFindings < maxFindings) {
-                    findings['wcag-focus-indicator'].push({
-                      id: focusVariantNode.id,
-                      name: nodeName + ' / ' + focusVariantNode.name,
-                      issue: 'no-visible-indicator',
-                      suggestion: 'Focus variant exists but has no visible border, outline, or shadow for the focus indicator'
-                    });
-                    totalFindings++;
-                  } else { truncated = true; }
+                  return sig;
+                };
+                var byName = {};
+                for (var bi = 0; bi < csVariants.length; bi++) byName[csVariants[bi].name.toLowerCase()] = csVariants[bi];
+                for (var fi = 0; fi < focusVariants.length; fi++) {
+                  var fv = focusVariants[fi];
+                  var fSig = lintIndicatorSignature(fv);
+                  var counterpart = null;
+                  var restWords = ['default', 'rest', 'enabled', 'idle', 'normal', 'none', 'off'];
+                  for (var rw = 0; rw < restWords.length && !counterpart; rw++) {
+                    var candidateName = fv.name.toLowerCase().replace(/focus(ed)?(-visible)?/i, restWords[rw]);
+                    if (byName[candidateName] && byName[candidateName] !== fv) counterpart = byName[candidateName];
+                  }
+                  var hasIndicator = false;
+                  if (counterpart) {
+                    var cSig = lintIndicatorSignature(counterpart);
+                    for (var key in fSig) { if (!cSig[key]) { hasIndicator = true; break; } }
+                  } else {
+                    for (var k2 in fSig) { hasIndicator = true; break; }
+                  }
+                  if (!hasIndicator) {
+                    if (totalFindings < maxFindings) {
+                      findings['wcag-focus-indicator'].push({
+                        id: fv.id,
+                        name: nodeName + ' / ' + fv.name,
+                        issue: 'no-visible-indicator',
+                        suggestion: counterpart
+                          ? 'This focus variant looks the same as "' + counterpart.name + '": add a visible focus ring, outline or shadow that the non-focus state doesn\'t have.'
+                          : 'Focus variant has no visible border, outline or shadow on it or its layers.'
+                      });
+                      totalFindings++;
+                    } else { truncated = true; }
+                  }
                 }
               }
             }
-          } catch (e) { /* slot sublayer */ }
+          } catch (e) { /* skip */ }
         }
 
         // wcag-letter-spacing: Negative letter spacing (WCAG 1.4.12)
@@ -5167,14 +5204,22 @@ figma.ui.onmessage = async (msg) => {
               // Only check non-auto-layout frames (auto-layout enforces order)
               if (!roLayoutMode || roLayoutMode === 'NONE') {
                 // Collect children y positions (for vertical reading order)
+                // Only layers that carry content are read: text, instances, or frames
+                // holding text. Shapes, rings and outlines are decoration. (A hidden text
+                // inside an instance still counts: skipInvisibleInstanceChildren stays unset.)
                 var childPositions = [];
                 for (var roi = 0; roi < node.children.length; roi++) {
                   try {
+                    var roc = node.children[roi];
+                    if (roc.visible === false) continue;
+                    var roHasContent = roc.type === 'TEXT' || roc.type === 'INSTANCE' ||
+                      ('findOne' in roc && !!roc.findOne(function (d) { return d.type === 'TEXT'; }));
+                    if (!roHasContent) continue;
                     childPositions.push({
-                      index: roi,
-                      y: node.children[roi].y,
-                      x: node.children[roi].x,
-                      name: node.children[roi].name
+                      index: childPositions.length,
+                      y: roc.y,
+                      x: roc.x,
+                      name: roc.name
                     });
                   } catch (e) { /* skip */ }
                 }

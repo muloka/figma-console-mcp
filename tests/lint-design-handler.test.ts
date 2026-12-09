@@ -249,3 +249,90 @@ describe("whole-word names, and disabled states (WCAG 1.4.3, 1.4.11)", () => {
 		expect(by["wcag-contrast"]).toHaveLength(1);
 	});
 });
+
+describe("focus indicator (WCAG 2.4.7)", () => {
+	const ring = () => node("Focus Ring", { w: 26, h: 26, strokes: solid("#8EA6FF") });
+	const variant = (state: string, hasRing: boolean) =>
+		node(`State=${state}`, { type: "COMPONENT", w: 26, h: 26, children: [node("box", { w: 26, h: 26, children: hasRing ? [ring()] : [] })] });
+	const lintSet = (vs: any[], name = "Checkbox") => lint(node(name, { type: "COMPONENT_SET", w: 200, h: 80, fills: solid("#FFFFFF"), children: vs }));
+
+	// Phase 0's Button: a 128x52 "Focus ring" frame behind the label, on State=Focus only.
+	const buttonVariant = (state: string, withRing: boolean) =>
+		node(`State=${state}`, {
+			type: "COMPONENT",
+			w: 120,
+			h: 44,
+			fills: solid("#3366E5"),
+			children: [
+				node("Button", { type: "TEXT", x: 8, y: 2, w: 60, h: 20, fills: solid("#FFFFFF") }),
+				...(withRing ? [node("Focus ring", { x: -4, y: -4, w: 128, h: 52, strokes: solid("#FFCC00"), strokeWeight: 2 })] : []),
+			],
+		});
+
+	it("a focus ring drawn on a child layer counts", async () => {
+		const { by } = await lintSet([variant("Default", false), variant("Focus", true)]);
+		expect(by["wcag-focus-indicator"] ?? []).toEqual([]);
+	});
+
+	it("phase 0's Button: a Focus ring frame on State=Focus counts", async () => {
+		const { by } = await lintSet([buttonVariant("Default", false), buttonVariant("Focus", true)], "Button");
+		expect(by["wcag-focus-indicator"] ?? []).toEqual([]);
+	});
+
+	it("a focus variant that looks the same as its default is flagged", async () => {
+		const { by } = await lintSet([variant("Default", true), variant("Focus", true)]);
+		expect((by["wcag-focus-indicator"] ?? []).map((f: any) => f.issue)).toEqual(["no-visible-indicator"]);
+	});
+
+	it("every focus variant is checked", async () => {
+		const v = (state: string, checked: string, hasRing: boolean) =>
+			node(`State=${state}, Checked=${checked}`, { type: "COMPONENT", w: 26, h: 26, children: hasRing ? [ring()] : [] });
+		const { by } = await lintSet([v("Default", "On", false), v("Default", "Off", false), v("Focus", "On", true), v("Focus", "Off", false)]);
+		expect((by["wcag-focus-indicator"] ?? []).map((f: any) => f.name)).toEqual(["Checkbox / State=Focus, Checked=Off"]);
+	});
+
+	it("container sets aren't asked for a focus variant", async () => {
+		for (const name of ["Checkbox Group", "Tabs", "Radio Group"]) {
+			const { by } = await lintSet([node("Orientation=Horizontal", { type: "COMPONENT", w: 100, h: 40 })], name);
+			expect(by["wcag-focus-indicator"] ?? []).toEqual([]);
+		}
+	});
+
+	it("a camelCase set is still checked", async () => {
+		const { by } = await lintSet([node("State=Default", { type: "COMPONENT" })], "IconButton");
+		expect((by["wcag-focus-indicator"] ?? []).map((f: any) => f.issue)).toEqual(["missing-variant"]);
+	});
+});
+
+describe("reading order (WCAG 1.3.2)", () => {
+	const text = (name: string, x: number, y: number) => node(name, { type: "TEXT", x, y, w: 50, h: 20, fills: solid("#000000") });
+
+	it("a focus outline is decoration, not content", async () => {
+		const knob = node("Knob", { type: "ELLIPSE", x: 2, y: 2, w: 16, h: 16, fills: solid("#FFFFFF") });
+		const outline = node("Focus Outline", { x: -4, y: -4, w: 52, h: 28, strokes: solid("#8EA6FF") });
+		const toggle = node("Checked=Off, State=Focus", { type: "COMPONENT", w: 44, h: 20, children: [knob, outline] });
+		const { by } = await lint(node("Toggle", { type: "COMPONENT_SET", w: 200, h: 80, fills: solid("#FFFFFF"), children: [toggle] }));
+		expect(by["wcag-reading-order"] ?? []).toEqual([]);
+	});
+
+	it("phase 0's State=Focus isn't flagged", async () => {
+		const focus = node("State=Focus", {
+			type: "COMPONENT",
+			w: 120,
+			h: 44,
+			fills: solid("#3366E5"),
+			children: [
+				text("Button", 8, 2),
+				node("Focus ring", { x: -4, y: -4, w: 128, h: 52, strokes: solid("#FFCC00"), strokeWeight: 2 }),
+			],
+		});
+		const { by } = await lint(node("Button", { type: "COMPONENT_SET", w: 200, h: 80, fills: solid("#FFFFFF"), children: [focus] }));
+		expect(by["wcag-reading-order"] ?? []).toEqual([]);
+	});
+
+	it("content out of order is still caught", async () => {
+		const card = node("Card", { w: 200, h: 200, fills: solid("#FFFFFF"), children: [text("Footer", 0, 150), text("Body", 0, 80), text("Title", 0, 0)] });
+		const { by } = await lint(node("Page", { fills: solid("#FFFFFF"), w: 400, h: 400, children: [card] }));
+		expect((by["wcag-reading-order"] ?? []).map((n: any) => n.name)).toContain("Card");
+	});
+});
