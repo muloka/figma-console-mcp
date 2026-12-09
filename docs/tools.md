@@ -416,7 +416,7 @@ figma_import_tokens({
 - ✅ Alias updates (code-side `{color.primary}` references): written as real `{ type: "VARIABLE_ALIAS", id }` values. Resolver priority: just-created variable → live Figma snapshot → pending in this batch → recorded `$extensions` variable ID. Unresolvable references are skipped with a warning.
 - ✅ `toDelete` (Figma-only variables): applied **only** under `strategy: "replace"`, and announced loudly in the response. The default `merge` strategy reports them without deleting.
 
-Partial-success semantics throughout — per-variable errors don't fail the batch; results are returned in `applyResult.errors[]`. When nothing was written and something failed, the reply has `success: false` and the tool result is flagged `isError: true`. `applyResult.newCollections` lists the collections the import created, with their ids. `applyResult.timedOut` is `true` when the plugin timed out; its writes may still land, so run a dry run to see what's left. A value that failed on a variable the import created is listed in `applyResult.errors` too.
+Partial-success semantics throughout — per-variable errors don't fail the batch; results are returned in `applyResult.errors[]`. When nothing was written and something failed, the reply has `success: false` and the tool result is flagged `isError: true`. `applyResult.newCollections` lists the collections the import created, with their ids. `applyResult.timedOut` is `true` when the plugin timed out; its writes may still land, so run a dry run to see what's left. A value that failed on a variable the import created is listed in `applyResult.errors` too, after the failures that are counted. If the plugin doesn't answer before the server's time-out, the tool result is an error whose hint says writes may still land; run a dry run to see what's left.
 
 ---
 
@@ -1105,7 +1105,7 @@ figma_batch_create_variables({
 }
 ```
 
-When some variables fail, the reply still has `success: true`, and `results` gives each failure's `error`. When every one fails, it has `success: false` and the tool result is flagged `isError: true`. A variable created with none of its values set is listed with `created: true`, its `id`, `valueSet: false` and `valueErrors`. One with some of its values set counts as created, and `valueErrors` names each mode that wasn't set.
+When some variables fail, the reply still has `success: true`, and `results` gives each failure's `error`. When every one fails, it has `success: false` and the tool result is flagged `isError: true`. A variable that was created but has none of its values set is listed with `created: true`, its `id` and `valueSet: false`; when its values were rejected, `valueErrors` names each one. One with some of its values set counts as created, and `valueErrors` names each mode that wasn't set. When some variables have modes that weren't set, the message says how many.
 
 **Performance:** Executes in a single Plugin API roundtrip. 10-50x faster than individual calls for bulk operations.
 
@@ -1209,7 +1209,7 @@ figma_setup_design_tokens({
   - `description` (optional): Token description
   - `values` (required): Object mapping **mode names** (not IDs) to values. A value can be a literal **or a DTCG brace reference** (`"{color.blue.600}"`, set-qualified forms like `"{primitives.color.blue.600}"` too) — resolved via `createVariableAlias` against both variables created in the same call and variables that already exist in the file.
 
-**Alias resolution:** creation runs in two passes — all variables are created first, then values are applied — so **forward references within one call resolve** (a semantic token can reference a primitive defined later in the same `tokens` array). Unresolvable references warn per-item without failing the batch. Semantic collections no longer require raw `figma_execute` scripting.
+**Alias resolution:** creation runs in two passes — all variables are created first, then values are applied — so **forward references within one call resolve** (a semantic token can reference a primitive defined later in the same `tokens` array). An unresolvable reference warns per item and skips that value; a token none of whose values could be set counts as failed (see below). Semantic collections no longer require raw `figma_execute` scripting.
 
 **Returns:**
 ```json

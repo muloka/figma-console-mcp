@@ -449,6 +449,9 @@ describe("Write Tools", () => {
 				expect(out.success).toBe(true);
 				expect(out.created).toBe(2);
 				expect(out.failed).toBe(0);
+				expect(out.message).toBe(
+					"Batch created 2 variables (0 failed). 2 of them have modes that weren't set: see valueErrors in results.",
+				);
 				expect(out.results[0]).toMatchObject({
 					success: true,
 					name: "a",
@@ -473,6 +476,7 @@ describe("Write Tools", () => {
 				expect(out.success).toBe(true);
 				expect(out.created).toBe(1);
 				expect(out.results[0].valueErrors).toBeUndefined();
+				expect(out.message).toBe("Batch created 1 variables (0 failed)");
 			});
 
 			const run = (tokens: any[], opts: { failValues?: boolean } = {}) => {

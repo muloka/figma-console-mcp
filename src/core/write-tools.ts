@@ -190,6 +190,17 @@ function leftoverVariablesNote(result: unknown): string {
 	return n ? ` ${n} of them exist without their values: see results for their ids.` : "";
 }
 
+/** For a reply that isn't all-failed: how many created variables have modes that weren't set. */
+function unsetModesNote(result: unknown): string {
+	const results = (result as { results?: unknown } | null)?.results;
+	if (!Array.isArray(results)) return "";
+	const n = results.filter((r) => {
+		const item = r as { success?: unknown; valueErrors?: unknown } | null;
+		return item?.success === true && Array.isArray(item.valueErrors) && item.valueErrors.length > 0;
+	}).length;
+	return n ? `. ${n} of them have modes that weren't set: see valueErrors in results.` : "";
+}
+
 /**
  * In-script twin of toFigmaComposed, embedded after HEX_TO_RGBA_HELPER in the
  * batch and setup scripts: a hex colour part becomes hexToRgba's { r, g, b, a },
@@ -1167,7 +1178,7 @@ return {
 									success: !allFailed,
 									message:
 										`Batch created ${result.result?.created ?? 0} variables (${result.result?.failed ?? 0} failed)` +
-										(allFailed ? `.${leftoverVariablesNote(result.result)}` : ""),
+										(allFailed ? `.${leftoverVariablesNote(result.result)}` : unsetModesNote(result.result)),
 									...result.result,
 									...(warnings.length ? { warnings } : {}),
 									timestamp: Date.now(),

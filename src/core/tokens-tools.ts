@@ -178,7 +178,9 @@ export function registerImportTokensTool(
               type: "text" as const,
               text: JSON.stringify({
                 error: err instanceof Error ? err.message : String(err),
-                hint: "If this is a NotImplementedError for a non-DTCG format, convert the source to DTCG first (e.g. via figma_export_tokens then edit the JSON).",
+                hint: writes.started
+                  ? "The import stopped after it started writing, so some writes may have landed or may still land. Run it again with dryRun: true to see what's left."
+                  : "If this is a NotImplementedError for a non-DTCG format, convert the source to DTCG first (e.g. via figma_export_tokens then edit the JSON).",
               }),
             },
           ],
@@ -494,6 +496,7 @@ async function handleImport(
       timedOut: false,
     };
 
+    const createValueErrors: Array<{ variableId: string; error: string }> = [];
     const collectionModeMap = buildCollectionModeMap(figmaPayload);
     const toCreateKeys = new Set(diff.toCreate.map((e) => e.path));
     // Mutable map the alias resolver closes over — populated by the create
@@ -528,6 +531,7 @@ async function handleImport(
         acc.createdCollections += createResult.createdCollections;
         acc.failed += createResult.failed;
         acc.errors.push(...createResult.errors);
+        createValueErrors.push(...createResult.valueErrors);
         acc.newCollections.push(...createResult.newCollections);
         acc.timedOut ||= createResult.timedOut;
         for (const [key, id] of createResult.createdIdByKey) {
@@ -587,6 +591,8 @@ async function handleImport(
       }
     }
 
+    // Counted failures come first; created variables' value errors last.
+    acc.errors.push(...createValueErrors);
     if (writes.started) applyResult = acc;
   }
 
@@ -2193,6 +2199,8 @@ async function applyCreates(
   createdCollections: number;
   failed: number;
   errors: Array<{ variableId: string; error: string }>;
+  /** A failed scope, code syntax or value on a variable that was created; not counted as failures. */
+  valueErrors: Array<{ variableId: string; error: string }>;
   createdIdByKey: Map<string, string>;
   newCollections: Array<{ name: string; id: string }>;
   timedOut: boolean;
@@ -2332,6 +2340,7 @@ async function applyCreates(
             "Plugin executeCodeViaUI returned an error or timed out.",
         },
       ],
+      valueErrors: [],
       createdIdByKey: new Map(),
       newCollections: [],
       timedOut: PLUGIN_TIMED_OUT.test(execResult?.error ?? ""),
@@ -2340,6 +2349,7 @@ async function applyCreates(
 
   const inner = execResult.result ?? execResult;
   const errors: Array<{ variableId: string; error: string }> = [];
+  const valueErrors: Array<{ variableId: string; error: string }> = [];
   const results: any[] = inner.results ?? [];
   const aliasFailures: any[] = inner.aliasFailures ?? [];
   for (const r of results) {
@@ -2348,7 +2358,7 @@ async function applyCreates(
     } else {
       // A failed scope, code syntax or value on a variable that was created.
       for (const e of r.valueErrors ?? []) {
-        errors.push({ variableId: r.key, error: e });
+        valueErrors.push({ variableId: r.key, error: e });
       }
     }
   }
@@ -2376,6 +2386,7 @@ async function applyCreates(
     timedOut: false,
     failed: createFailed + aliasFailedKeys.size,
     errors,
+    valueErrors,
     // Alias-failed variables DO exist — keep their IDs resolvable for the
     // later update phase.
     createdIdByKey: new Map(Object.entries(inner.createdIds ?? {})),

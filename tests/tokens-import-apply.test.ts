@@ -94,6 +94,8 @@ function makeMockConnector(
     aliasFailKeys?: string[];
     /** When it returns a message, executeCodeViaUI resolves a failure for that script. */
     failExec?: (script: string) => string | undefined;
+    /** When it returns a message, executeCodeViaUI REJECTS with that message (the server's own time-out). */
+    rejectExec?: (script: string) => string | undefined;
     /** Variable IDs whose deleteVariable resolves a failure. */
     failDeleteIds?: string[];
     /** Per-key valueErrors added to the create simulation's successful result. */
@@ -109,6 +111,15 @@ function makeMockConnector(
     calls,
     readVariables: async () => ({ success: true, timestamp: 0, fileKey: null, ...state }),
     executeCodeViaUI: async (script: string) => {
+      const rejection = opts.rejectExec?.(script);
+      if (rejection !== undefined) {
+        if (script.includes("const plan = ")) {
+          calls.push({ type: "create", detail: extractJson(script, "const plan = "), script });
+        } else {
+          calls.push({ type: "update", detail: extractJson(script, "const updates = ") });
+        }
+        throw new Error(rejection);
+      }
       const failure = opts.failExec?.(script);
       if (failure !== undefined) {
         if (script.includes("const plan = ")) {
@@ -657,6 +668,40 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       const { res, body } = await runImportRaw(handler, args());
       expect(res.isError).toBe(true);
       expect(body.applyResult.timedOut).toBe(true);
+    });
+
+    it("the server's own time-out stops the import, and the reply says writes may still land", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), {
+          rejectExec: () => "WebSocket command EXECUTE_CODE timed out after 32000ms",
+        }),
+      );
+      const { res, body } = await runImportRaw(handler, args());
+      expect(res.isError).toBe(true);
+      expect(body.error).toContain("timed out");
+      expect(body.hint).toContain("may still land");
+      expect(body.hint).toContain("dryRun: true");
+    });
+
+    it("an error before any write keeps the NotImplementedError hint", async () => {
+      const handler = captureImportHandler(makeMockConnector(figmaState()));
+      const { res, body } = await runImportRaw(handler, args({ format: "tokens-studio" }));
+      expect(res.isError).toBe(true);
+      expect(body.hint).toContain("NotImplementedError");
+    });
+
+    it("counted failures come before created variables' value errors", async () => {
+      const handler = captureImportHandler(
+        makeMockConnector(figmaState(), {
+          valueErrorsByKey: {
+            "Theme::color.brandnew": Array.from({ length: 11 }, (_, i) => `scopes: bad ${i + 1}`),
+          },
+          failUpdateIds: ["VariableID:1:10"],
+        }),
+      );
+      const { body } = await runImportRaw(handler, args());
+      expect(body.applyResult.failed).toBe(1);
+      expect(body.applyResult.errors[0].variableId).toBe("VariableID:1:10");
     });
 
     it("a value that failed on a created variable shows in errors", async () => {
