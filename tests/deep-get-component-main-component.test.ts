@@ -39,6 +39,7 @@ function instance(id: string, main: FakeNode | null, children: FakeNode[] = []):
 async function deepGet(root: FakeNode, depth?: number) {
 	const postMessage = jest.fn();
 	const figma = {
+		mixed: Symbol("mixed"),
 		getNodeByIdAsync: async (id: string) => (id === root.id ? root : null),
 		variables: {
 			getLocalVariablesAsync: async () => [],
