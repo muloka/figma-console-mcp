@@ -4278,6 +4278,13 @@ figma.ui.onmessage = async (msg) => {
         return '#' + rr.toUpperCase() + gg.toUpperCase() + bb.toUpperCase();
       }
 
+      // Effective alpha of a paint: paint opacity x color alpha.
+      function lintPaintAlpha(p) {
+        var o = (p && p.opacity !== undefined) ? p.opacity : 1;
+        var a = (p && p.color && p.color.a !== undefined) ? p.color.a : 1;
+        return o * a;
+      }
+
       // Walk up ancestors to find nearest solid fill background color
       function lintGetEffectiveBg(node) {
         var current = node.parent;
@@ -4287,7 +4294,8 @@ figma.ui.onmessage = async (msg) => {
               // Iterate reverse (last = topmost visible fill in Figma's stack)
               for (var fi = current.fills.length - 1; fi >= 0; fi--) {
                 var fill = current.fills[fi];
-                if (fill.type === 'SOLID' && fill.visible !== false) {
+                // A transparent fill (0% opacity) paints nothing; keep looking up.
+                if (fill.type === 'SOLID' && fill.visible !== false && lintPaintAlpha(fill) >= 0.1) {
                   var opacity = (fill.opacity !== undefined) ? fill.opacity : 1;
                   return { r: fill.color.r, g: fill.color.g, b: fill.color.b, opacity: opacity };
                 }
@@ -4455,7 +4463,7 @@ figma.ui.onmessage = async (msg) => {
           var fills = node.fills;
           if (fills && fills.length > 0) {
             for (var i = fills.length - 1; i >= 0; i--) {
-              if (fills[i].type === 'SOLID' && fills[i].visible !== false) {
+              if (fills[i].type === 'SOLID' && fills[i].visible !== false && lintPaintAlpha(fills[i]) >= 0.1) {
                 return { r: fills[i].color.r, g: fills[i].color.g, b: fills[i].color.b };
               }
             }
@@ -4470,7 +4478,7 @@ figma.ui.onmessage = async (msg) => {
           var strokes = node.strokes;
           if (strokes && strokes.length > 0) {
             for (var i = strokes.length - 1; i >= 0; i--) {
-              if (strokes[i].type === 'SOLID' && strokes[i].visible !== false) {
+              if (strokes[i].type === 'SOLID' && strokes[i].visible !== false && lintPaintAlpha(strokes[i]) >= 0.1) {
                 return { r: strokes[i].color.r, g: strokes[i].color.g, b: strokes[i].color.b };
               }
             }
@@ -4789,48 +4797,38 @@ figma.ui.onmessage = async (msg) => {
           } catch (e) { /* slot sublayer or mixed */ }
         }
 
-        // wcag-non-text-contrast: UI components need 3:1 against adjacent color (WCAG 1.4.11)
+        // wcag-non-text-contrast: UI components need 3:1 against adjacent color (WCAG 1.4.11).
+        // The criterion is about the visual information that IDENTIFIES the control:
+        // a field whose border meets 3:1 passes even if its fill is close to the page.
         if (activeRuleSet['wcag-non-text-contrast'] && !isPage && !isSection && !truncated) {
           try {
             if ((nodeType === 'FRAME' || nodeType === 'COMPONENT' || nodeType === 'INSTANCE' || nodeType === 'COMPONENT_SET') && interactiveNameRegex.test(nodeName)) {
               var uiFill = lintGetNodeFillColor(node);
               var uiStroke = lintGetNodeStrokeColor(node);
               var uiBg = lintGetEffectiveBg(node);
-              // Check fill against background
-              if (uiFill) {
-                var uiRatio = lintContrastRatio(uiFill.r, uiFill.g, uiFill.b, uiBg.r, uiBg.g, uiBg.b);
-                if (uiRatio < 3.0) {
-                  if (totalFindings < maxFindings) {
-                    findings['wcag-non-text-contrast'].push({
-                      id: nodeId,
-                      name: nodeName,
-                      ratio: uiRatio.toFixed(1) + ':1',
-                      required: '3.0:1',
-                      component: lintRgbToHex(uiFill.r, uiFill.g, uiFill.b),
-                      bg: lintRgbToHex(uiBg.r, uiBg.g, uiBg.b),
-                      element: 'fill'
-                    });
-                    totalFindings++;
-                  } else { truncated = true; }
-                }
-              }
-              // Check stroke/border against background
-              if (uiStroke && !truncated) {
-                var strokeRatio = lintContrastRatio(uiStroke.r, uiStroke.g, uiStroke.b, uiBg.r, uiBg.g, uiBg.b);
-                if (strokeRatio < 3.0) {
-                  if (totalFindings < maxFindings) {
-                    findings['wcag-non-text-contrast'].push({
-                      id: nodeId,
-                      name: nodeName,
-                      ratio: strokeRatio.toFixed(1) + ':1',
-                      required: '3.0:1',
-                      component: lintRgbToHex(uiStroke.r, uiStroke.g, uiStroke.b),
-                      bg: lintRgbToHex(uiBg.r, uiBg.g, uiBg.b),
-                      element: 'stroke'
-                    });
-                    totalFindings++;
-                  } else { truncated = true; }
-                }
+              var fillRatio = uiFill ? lintContrastRatio(uiFill.r, uiFill.g, uiFill.b, uiBg.r, uiBg.g, uiBg.b) : 0;
+              var strokeRatio = uiStroke ? lintContrastRatio(uiStroke.r, uiStroke.g, uiStroke.b, uiBg.r, uiBg.g, uiBg.b) : 0;
+              if ((uiFill || uiStroke) && fillRatio < 3.0 && strokeRatio < 3.0) {
+                // Either side reaching 3:1 passes, so report the side CLOSEST to passing:
+                // raising that one is the smallest fix. Both ratios are reported too.
+                var useStroke = strokeRatio >= fillRatio && uiStroke;
+                var closest = useStroke ? uiStroke : uiFill;
+                if (totalFindings < maxFindings) {
+                  findings['wcag-non-text-contrast'].push({
+                    id: nodeId,
+                    name: nodeName,
+                    ratio: (useStroke ? strokeRatio : fillRatio).toFixed(1) + ':1',
+                    required: '3.0:1',
+                    component: lintRgbToHex(closest.r, closest.g, closest.b),
+                    bg: lintRgbToHex(uiBg.r, uiBg.g, uiBg.b),
+                    element: useStroke ? 'stroke' : 'fill',
+                    elementIs: 'closest to passing (raising it to 3:1 fixes this)',
+                    fillRatio: uiFill ? fillRatio.toFixed(1) + ':1' : null,
+                    strokeRatio: uiStroke ? strokeRatio.toFixed(1) + ':1' : null,
+                    note: 'Neither the fill (' + fillRatio.toFixed(1) + ':1) nor the border (' + strokeRatio.toFixed(1) + ':1) reaches 3:1 against the background, so nothing identifies the control.'
+                  });
+                  totalFindings++;
+                } else { truncated = true; }
               }
             }
           } catch (e) { /* slot sublayer */ }
