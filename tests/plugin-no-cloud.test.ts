@@ -4,6 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_WS_PORT, PORT_RANGE_SIZE } from "../src/core/port-discovery";
 
 const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
 const read = (name: string): string => readFileSync(join(PLUGIN_DIR, name), "utf8");
@@ -17,8 +18,18 @@ describe("#29 plugin has no cloud pairing", () => {
 		];
 		expect(domains.length).toBeGreaterThan(0);
 		for (const d of domains) {
-			expect(d).toMatch(/^(http|ws):\/\/localhost(:\d+)?$/);
+			expect(d).toMatch(/^(http|ws):\/\/localhost:\d+$/);
 		}
+	});
+
+	it("the manifest lists exactly the server's port range", () => {
+		const ports = Array.from({ length: PORT_RANGE_SIZE }, (_, i) => DEFAULT_WS_PORT + i);
+		const expected = [
+			...ports.map((p) => `http://localhost:${p}`),
+			...ports.map((p) => `ws://localhost:${p}`),
+		];
+		expect(manifest.networkAccess.allowedDomains).toEqual(expected);
+		expect(manifest.networkAccess.devAllowedDomains).toEqual(expected);
 	});
 
 	it("the manifest's reasoning names only the local server", () => {

@@ -263,6 +263,51 @@ describe("the connection button", () => {
 		expect(api.state().ctaState).toBe("on");
 	});
 
+	it("a second click of a double-click doesn't resume", () => {
+		const { api, window } = load();
+		api.toggle("pause");
+		api.toggle("resume", { detail: 2 });
+		expect(window.__wsManualScan).not.toHaveBeenCalled();
+		expect(api.state().ctaState).toBe("paused");
+	});
+
+	it("a key press resumes", () => {
+		const { api, window } = load();
+		api.toggle("pause");
+		api.toggle("resume", { detail: 0 });
+		expect(window.__wsManualScan).toHaveBeenCalledTimes(1);
+	});
+
+	it("a call with no event resumes", () => {
+		const { api, window } = load();
+		api.toggle("pause");
+		api.toggle("resume");
+		expect(window.__wsManualScan).toHaveBeenCalledTimes(1);
+	});
+
+	it("a single click resumes", () => {
+		const { api, window } = load();
+		api.toggle("pause");
+		api.toggle("resume", { detail: 1 });
+		expect(window.__wsManualScan).toHaveBeenCalledTimes(1);
+	});
+
+	it("Resume logs Connected once the connection is live", () => {
+		const { api, conns, logged } = load();
+		api.toggle("resume");
+		conns.push({ ws: { readyState: 1 } });
+		jest.advanceTimersByTime(1000);
+		expect(logged.filter((e) => e.message === "Connected")).toEqual([
+			{ message: "Connected", level: "info" },
+		]);
+	});
+
+	it("both connection buttons pass the click event", () => {
+		const call = 'onclick="toggleLocalConnection(this.dataset.action, event)"';
+		expect(uiHtml.split(call).length - 1).toBe(2);
+		expect(uiHtml).not.toContain('onclick="toggleLocalConnection(this.dataset.action)"');
+	});
+
 	it("reconcileCta counts only open connections", () => {
 		const { api, conns } = load();
 		conns.push({ ws: { readyState: 2 } }); // closing
@@ -414,5 +459,33 @@ describe("focus after the update strip's × and Copy", () => {
 
 	it("without :focus-visible support, Copy keeps its focus", () => {
 		expect(runCopy("throws")).toBe("log-copy-btn");
+	});
+});
+
+describe("hover and open look different", () => {
+	const style = uiHtml.slice(uiHtml.indexOf("<style>"), uiHtml.indexOf("</style>"));
+	const block = (selector: string): string => {
+		const start = style.indexOf(selector + " {");
+		expect(start).toBeGreaterThan(-1);
+		return style.slice(start, style.indexOf("}", start));
+	};
+	const prop = (text: string, name: string): string | undefined =>
+		new RegExp("(?:^|[\\s;{])" + name + ":\\s*([^;]+);").exec(text)?.[1].trim();
+
+	for (const theme of ["dark", "light"]) {
+		it(`${theme} theme: hover differs from pressed`, () => {
+			const b = block(`body[data-theme="${theme}"]`);
+			const hover = prop(b, "--hover-bg");
+			expect(hover).toBeDefined();
+			expect(hover).not.toBe(prop(b, "--pressed-bg"));
+		});
+	}
+
+	it(".btn:hover uses the hover colour; an open button keeps the pressed one, declared later", () => {
+		expect(prop(block(".btn:hover"), "background")).toBe("var(--hover-bg)");
+		expect(prop(block('.btn[aria-expanded="true"]'), "background")).toBe("var(--pressed-bg)");
+		expect(style.indexOf('.btn[aria-expanded="true"] {')).toBeGreaterThan(
+			style.indexOf(".btn:hover {"),
+		);
 	});
 });

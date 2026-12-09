@@ -35,6 +35,7 @@
       --status-wait: #f7bd5c;
       --status-pause: rgba(255, 255, 255, 0.75);
       --status-err: #ff8f78;
+      --hover-bg: rgba(255, 255, 255, 0.05);
       --pressed-bg: rgba(255, 255, 255, 0.1);
       --resume-bg: rgba(20, 174, 92, 0.2);
       --resume-icon: #3ccf7f;
@@ -57,6 +58,7 @@
       --status-wait: #9a5b00;
       --status-pause: rgba(0, 0, 0, 0.6);
       --status-err: #c4320a;
+      --hover-bg: rgba(0, 0, 0, 0.03);
       --pressed-bg: rgba(0, 0, 0, 0.06);
       --resume-bg: rgba(20, 174, 92, 0.14);
       --resume-icon: #0b8a47;
@@ -186,7 +188,7 @@
       height: 14px;
     }
     .btn:hover {
-      background: var(--pressed-bg);
+      background: var(--hover-bg);
       color: var(--text-1);
     }
     .btn[aria-expanded="true"] {
@@ -427,7 +429,7 @@
       <div class="controls">
         <div class="controls-left">
           <!-- Pause / Resume / Try again: drawn by deriveAndRenderStatus() -->
-          <button class="btn" id="action-btn" data-action="" onclick="toggleLocalConnection(this.dataset.action)" hidden></button>
+          <button class="btn" id="action-btn" data-action="" onclick="toggleLocalConnection(this.dataset.action, event)" hidden></button>
           <button class="btn" id="activity-btn" onclick="toggleLog()" aria-label="Activity" title="Activity" aria-expanded="false" aria-controls="log-panel">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>
           </button>
@@ -455,7 +457,7 @@
         <span class="status-icon" id="mini-icon" data-badge="wait" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0" opacity="0.3"/><path d="M12 3a9 9 0 0 1 9 9"/></svg></span>
       </span>
       <span class="mini-word" id="mini-word" role="status" aria-live="polite">Looking for your AI app</span>
-      <button class="btn" id="mini-action-btn" data-action="" onclick="toggleLocalConnection(this.dataset.action)" hidden></button>
+      <button class="btn" id="mini-action-btn" data-action="" onclick="toggleLocalConnection(this.dataset.action, event)" hidden></button>
       <button class="btn" id="mini-expand-btn" onclick="onExpandClick()" aria-label="Expand" title="Expand">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 20H4v-6"/></svg>
         <span class="expand-dot" id="expand-dot" hidden></span>
@@ -2339,7 +2341,11 @@
 
     // `action` is the one windowStatus() gave the button: 'pause' runs the
     // pause path, 'resume' and 'retry' the resume path.
-    function toggleLocalConnection(action) {
+    // `event` is the click, when there is one. The second click of a
+    // double-click (detail > 1) must not undo a Resume's Pause; a key press
+    // (detail 0) or a call with no event still resumes.
+    function toggleLocalConnection(action, event) {
+      if (action === 'resume' && event && event.detail > 1) return;
       if (action === 'pause') {
         // Pause shows as soon as a server connects, before the press's poller
         // has noticed; pausing then ends that press.
@@ -2368,6 +2374,7 @@
             if (_reconnectPoller === poller) _reconnectPoller = null;
             setCtaState('on');
             deriveAndRenderStatus();
+            logWithHistory('Connected', 'info');
           } else if (attempts > 20) { // ~10s max
             clearInterval(poller);
             if (_reconnectPoller === poller) _reconnectPoller = null;
