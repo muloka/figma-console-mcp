@@ -1376,6 +1376,12 @@
       // connects: the scan, its retries, the health discovery loop and all
       // three dialers check it, so a deliberate pause is not undone.
       var userPaused = false;
+      // Bumped by every Pause. Each dialer and discovery pass keeps the epoch
+      // it started in, and its handlers check isStale() before they change
+      // anything, so a scan, retry or probe from before a Pause changes
+      // nothing after a fast Resume.
+      var connectionEpoch = 0;
+      function isStale(epoch) { return userPaused || epoch !== connectionEpoch; }
       // The scan's pending retry, so Pause can cancel it.
       var scanRetryTimer = null;
 
@@ -1383,6 +1389,7 @@
         if (userPaused) return; // a deliberate pause holds until Resume
         if (isScanning) return;
         isScanning = true;
+        var epoch = connectionEpoch;
 
         var portsToTry = [];
         for (var p = WS_PORT_RANGE_START; p <= WS_PORT_RANGE_END; p++) {
@@ -1408,13 +1415,14 @@
             testWs.onopen = function() {
               clearTimeout(timeout);
               clearConnecting(port, testWs);
-              // Opened after Pause: close it, and let its onclose count it.
-              if (userPaused) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
+              // Opened after a Pause, even one a Resume has since ended: close
+              // it. The Pause abandoned this scan, so its onclose counts nothing.
+              if (isStale(epoch)) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
               foundAny = true;
               activeConnections.push({ port: port, ws: testWs });
               updateCompatState();
               console.log('[MCP Bridge] WebSocket connected to port ' + port + ' (' + activeConnections.length + ' server(s) total)');
-              attachWsHandlers(testWs, port);
+              attachWsHandlers(testWs, port, epoch);
               initializeConnection(testWs, port);
               pending--;
               if (pending <= 0) {
@@ -1430,11 +1438,14 @@
             testWs.onclose = function() {
               clearTimeout(timeout);
               clearConnecting(port, testWs);
+              // From before a Pause: the Pause reset the scan state, and a
+              // Resume may have started a new scan that owns it now.
+              if (isStale(epoch)) return;
               pending--;
               if (pending <= 0) {
                 isScanning = false;
                 // Retry with backoff if no servers found, up to MAX_INITIAL_SCANS
-                if (!userPaused && !foundAny && activeConnections.length === 0) {
+                if (!foundAny && activeConnections.length === 0) {
                   // Fast burst on load: a couple of quick retries with backoff.
                   // Once the burst exhausts we STOP re-arming here — the HTTP
                   // /health discovery loop takes over and keeps probing quietly
@@ -1467,6 +1478,7 @@
        */
       function wsReconnectPort(port) {
         if (userPaused || isPortConnected(port)) return;
+        var epoch = connectionEpoch;
         try {
           var testWs = new WebSocket('ws://localhost:' + port);
           trackConnecting(port, testWs);
@@ -1477,11 +1489,11 @@
           testWs.onopen = function() {
             clearTimeout(timeout);
             clearConnecting(port, testWs);
-            if (userPaused) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
+            if (isStale(epoch)) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
             activeConnections.push({ port: port, ws: testWs });
             updateCompatState();
             console.log('[MCP Bridge] Reconnected to port ' + port + ' (' + activeConnections.length + ' server(s) total)');
-            attachWsHandlers(testWs, port);
+            attachWsHandlers(testWs, port, epoch);
             initializeConnection(testWs, port);
           };
 
@@ -1506,6 +1518,7 @@
        */
       function wsConnectToPort(port, serverVersion) {
         if (userPaused || isPortConnected(port)) return;
+        var epoch = connectionEpoch;
         try {
           var testWs = new WebSocket('ws://localhost:' + port);
           trackConnecting(port, testWs);
@@ -1516,13 +1529,13 @@
           testWs.onopen = function() {
             clearTimeout(timeout);
             clearConnecting(port, testWs);
-            if (userPaused) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
+            if (isStale(epoch)) { try { testWs.close(1000, 'Manual disconnect'); } catch (e) {} return; }
             var conn = { port: port, ws: testWs };
             if (serverVersion) conn.serverVersion = serverVersion;
             activeConnections.push(conn);
             updateCompatState();
             console.log('[MCP Bridge] WebSocket connected to port ' + port + (serverVersion ? ' (server v' + serverVersion + ')' : '') + ' (' + activeConnections.length + ' server(s) total)');
-            attachWsHandlers(testWs, port);
+            attachWsHandlers(testWs, port, epoch);
             initializeConnection(testWs, port);
           };
 
@@ -1542,8 +1555,9 @@
 
       /**
        * Attach message/close/error handlers to an established WebSocket connection.
+       * `epoch` is the connectionEpoch of the dialer that opened it.
        */
-      function attachWsHandlers(activeWs, port) {
+      function attachWsHandlers(activeWs, port, epoch) {
         activeWs.onmessage = function(event) {
           try {
             var message = JSON.parse(event.data);
@@ -1628,6 +1642,11 @@
         };
 
         activeWs.onclose = function(event) {
+          // Closed by a Pause, or dropped before one and delivered after it:
+          // the Pause already emptied activeConnections, and Resume dials
+          // afresh. Check the epoch the socket opened in, never the current
+          // one, which a close delivered after a Resume would pass.
+          if (isStale(epoch)) return;
           removeConnection(activeWs);
           console.log('[MCP Bridge] WebSocket disconnected from port ' + port + ' (' + activeConnections.length + ' server(s) remaining)');
 
@@ -1636,17 +1655,18 @@
             event.reason === 'Replaced by new connection' ||
             event.reason === 'Replaced by same file reconnection'
           ));
-          // If user paused via the Pause button, also stop auto-reconnect.
-          var wasManualPause = (event.code === 1000 && event.reason === 'Manual disconnect');
-          if (wasReplaced || wasManualPause) {
-            console.log('[MCP Bridge] WebSocket:' + port + ': stopped by ' + (wasManualPause ? 'user pause' : 'replacement'));
+          if (wasReplaced) {
+            console.log('[MCP Bridge] WebSocket:' + port + ': stopped by replacement');
             return;
           }
 
           // One immediate same-port retry covers fast same-port server
           // restarts; anything slower is picked up by the /health discovery
           // loop, so the old capped retry-with-backoff dance is gone.
-          setTimeout(function() { wsReconnectPort(port); }, 1000);
+          setTimeout(function() {
+            if (isStale(epoch)) return; // a Pause since the close
+            wsReconnectPort(port);
+          }, 1000);
         };
 
         activeWs.onerror = function() {
@@ -1714,6 +1734,8 @@
       window.__wsGetActiveConnections = function() { return activeConnections; };
 
       window.__wsDisconnectAll = function() {
+        // First, so the handlers of everything this closes are already stale.
+        connectionEpoch++;
         for (var cPort in connectingSockets) {
           if (Object.prototype.hasOwnProperty.call(connectingSockets, cPort)) {
             var cEntry = connectingSockets[cPort];
@@ -1824,11 +1846,13 @@
         }
         if (candidates.length === 0) { scheduleDiscovery(); return; }
         discoveryInFlight = true;
+        var epoch = connectionEpoch;
         Promise.all(candidates.map(probePortHealth))
           .then(function(results) {
+            if (isStale(epoch)) return; // probed before a Pause: dial nothing
             for (var i = 0; i < results.length; i++) {
               var hit = results[i];
-              if (hit && !userPaused && !isPortConnected(hit.port)) {
+              if (hit && !isPortConnected(hit.port)) {
                 wsConnectToPort(hit.port, hit.version);
               }
             }

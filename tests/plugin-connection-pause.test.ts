@@ -6,12 +6,16 @@
  */
 import { uiSection } from "./helpers/plugin-sections";
 
-/** The connection IIFE, with one line added that hands its two dialers to the test. */
+/**
+ * The connection IIFE, with one line added that hands the test its two
+ * dialers and whether the scan's retry is armed.
+ */
 function connectionCode(): string {
 	return (
 		"(function() {\n" +
 		uiSection("connection") +
-		"      __expose({ wsReconnectPort: wsReconnectPort, wsConnectToPort: wsConnectToPort });" +
+		"      __expose({ wsReconnectPort: wsReconnectPort, wsConnectToPort: wsConnectToPort," +
+		" scanRetryArmed: function() { return scanRetryTimer !== null; } });" +
 		"\n})();\n"
 	);
 }
@@ -86,12 +90,16 @@ function fakeFetch(url: string): Promise<unknown> {
 
 interface Client {
 	window: Record<string, any>;
-	dial: { wsReconnectPort: (port: number) => void; wsConnectToPort: (port: number, v?: string) => void };
+	dial: {
+		wsReconnectPort: (port: number) => void;
+		wsConnectToPort: (port: number, v?: string) => void;
+		scanRetryArmed: () => boolean;
+	};
 	handshake: jest.Mock;
 	renderVersionLine: jest.Mock;
 }
 
-function start(): Client {
+function start(fetchImpl: (url: string) => Promise<unknown> = fakeFetch): Client {
 	const window: Record<string, any> = { __figmaVariablesReady: false };
 	const handshake = jest.fn(() => Promise.resolve({ success: true, fileInfo: { fileKey: "k" } }));
 	const renderVersionLine = jest.fn();
@@ -113,7 +121,7 @@ function start(): Client {
 	)(
 		window,
 		FakeSocket,
-		fakeFetch,
+		fetchImpl,
 		undefined,
 		quiet,
 		() => {},
@@ -207,6 +215,143 @@ describe("Pause holds until Resume", () => {
 			]);
 			expect(s.sent).toEqual([]);
 		}
+	});
+});
+
+/**
+ * Pause and Resume in one tick, as a fast click pair does. Pause closes the
+ * old scan's sockets, and FakeSocket delivers each close event on a later
+ * tick, so the old scan's events land after the Resume, while the new scan
+ * is still running.
+ */
+function pauseThenResume(c: Client): void {
+	c.window.__wsDisconnectAll();
+	c.window.__wsManualScan();
+}
+
+/** The dials to `port` made after the first `since` sockets. */
+const dialsTo = (port: number, since: number) => FakeSocket.all.slice(since).filter((s) => s.port === port);
+
+describe("a fast Pause and Resume", () => {
+	it("an open from before the Pause is closed after Resume, not added", async () => {
+		FakeSocket.auto = false;
+		const c = start();
+		for (const s of FakeSocket.all) s.fail(); // the first scan finds nothing
+
+		c.dial.wsConnectToPort(9230, "0.6.6");
+		c.dial.wsReconnectPort(9231);
+		c.window.__wsScanAndConnect();
+		const fromDiscovery = FakeSocket.all.filter((s) => s.port === 9230).pop()!;
+		const fromReconnect = FakeSocket.all.filter((s) => s.port === 9231).pop()!;
+		const fromScan = FakeSocket.all.filter((s) => s.port === 9223).pop()!;
+		const old = [fromDiscovery, fromReconnect, fromScan];
+		expect(old.map((s) => s.readyState)).toEqual([0, 0, 0]);
+
+		pauseThenResume(c);
+		// Each one's open event was already queued when Pause closed it.
+		for (const s of old) s.open();
+		const holdsOld = () =>
+			(c.window.__wsGetActiveConnections() as Array<{ ws: FakeSocket }>).filter((conn) => old.includes(conn.ws));
+		expect(holdsOld()).toEqual([]);
+		await jest.advanceTimersByTimeAsync(20000);
+
+		expect(c.window.__wsIsPaused()).toBe(false);
+		expect(holdsOld()).toEqual([]);
+		expect(c.handshake).not.toHaveBeenCalled();
+		for (const s of old) {
+			// Once by Pause itself, once more by the stale open handler.
+			expect(s.closes).toEqual([
+				[1000, "Manual disconnect"],
+				[1000, "Manual disconnect"],
+			]);
+			expect(s.sent).toEqual([]);
+		}
+	});
+
+	it("a close queued before the Pause doesn't retry after Resume", async () => {
+		FakeSocket.up.add(9223);
+		const c = start();
+		await jest.advanceTimersByTimeAsync(20);
+		const sock = FakeSocket.all.find((s) => s.port === 9223 && s.readyState === 1)!;
+		expect(live(c)).toBe(1);
+
+		FakeSocket.up.delete(9223);
+		// Its drop is already queued, so Pause's close() does nothing.
+		sock.readyState = 3;
+		const dialled = FakeSocket.all.length;
+		pauseThenResume(c);
+		sock.onclose?.({ code: 1006, reason: "" });
+		await jest.advanceTimersByTimeAsync(1500);
+
+		// The Resume scan's dial, and no same-port retry.
+		expect(dialsTo(9223, dialled)).toHaveLength(1);
+	});
+
+	it("a close from before the Pause leaves the new scan alone", async () => {
+		FakeSocket.auto = false;
+		const c = start();
+		pauseThenResume(c);
+		await jest.advanceTimersByTimeAsync(1); // the old scan's close events
+
+		expect(c.window.__wsIsScanning()).toBe(true);
+		expect(c.dial.scanRetryArmed()).toBe(false);
+	});
+
+	it("a same-port retry from before the Pause doesn't dial", async () => {
+		FakeSocket.up.add(9223);
+		const c = start();
+		await jest.advanceTimersByTimeAsync(20);
+		const sock = FakeSocket.all.find((s) => s.port === 9223 && s.readyState === 1)!;
+		expect(live(c)).toBe(1);
+
+		FakeSocket.up.delete(9223);
+		sock.fail(); // the server drops it: the close handler arms its 1s same-port retry
+		const dialled = FakeSocket.all.length;
+		pauseThenResume(c);
+		await jest.advanceTimersByTimeAsync(1500);
+
+		// The Resume scan's dial, not the retry's.
+		expect(dialsTo(9223, dialled)).toHaveLength(1);
+	});
+
+	it("a discovery result from before the Pause doesn't dial", async () => {
+		// Each probe waits until the test releases it, then answers as fakeFetch does then.
+		const probes: string[] = [];
+		const held: Array<() => void> = [];
+		const gatedFetch = (url: string): Promise<unknown> => {
+			probes.push(url);
+			return new Promise((resolve, reject) => {
+				held.push(() => {
+					fakeFetch(url).then(resolve, reject);
+				});
+			});
+		};
+		const c = start(gatedFetch);
+		for (let t = 0; probes.length === 0 && t < 10000; t += 100) await jest.advanceTimersByTimeAsync(100);
+		expect(probes).toContain("http://localhost:9230/health");
+
+		pauseThenResume(c);
+		await jest.advanceTimersByTimeAsync(50);
+		const resumeDial = FakeSocket.all.filter((s) => s.port === 9230).pop()!;
+		expect(resumeDial.readyState).toBe(3); // the Resume scan's dial to 9230 failed
+
+		FakeSocket.up.add(9230);
+		const dialled = FakeSocket.all.length;
+		for (const release of held.splice(0)) release();
+		await jest.advanceTimersByTimeAsync(100);
+
+		expect(dialsTo(9230, dialled)).toEqual([]);
+	});
+
+	it("Resume after a fast Pause still connects", async () => {
+		FakeSocket.up.add(9224);
+		const c = start();
+		pauseThenResume(c);
+		await jest.advanceTimersByTimeAsync(50);
+
+		expect(c.window.__wsIsPaused()).toBe(false);
+		expect(live(c)).toBe(1);
+		expect(c.handshake).toHaveBeenCalledTimes(1);
 	});
 });
 
