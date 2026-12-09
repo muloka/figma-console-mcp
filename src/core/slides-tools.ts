@@ -67,6 +67,24 @@ const VIEW_MODES = ["grid", "single-slide"] as const;
  * These tools only work when the connected file is a Figma Slides presentation (editorType === 'slides').
  * Registered by src/local.ts.
  */
+/**
+ * Wrap a plugin reply. A reply whose `success` is `false` is flagged
+ * `isError`; any other reply (including one with no `success` field) isn't.
+ */
+function slidesReply(result: unknown): {
+	content: Array<{ type: "text"; text: string }>;
+	isError?: true;
+} {
+	const failed =
+		typeof result === "object" &&
+		result !== null &&
+		(result as { success?: unknown }).success === false;
+	return {
+		content: [{ type: "text" as const, text: JSON.stringify(result) }],
+		...(failed ? { isError: true as const } : {}),
+	};
+}
+
 export function registerSlidesTools(
 	server: McpServer,
 	getDesktopConnector: () => Promise<any>,
@@ -85,19 +103,13 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.listSlides();
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify({
-								slides: result.data || result.result,
-								count: Array.isArray(result.data || result.result)
-									? (result.data || result.result).length
-									: 0,
-							}),
-						},
-					],
-				};
+				if (result?.success === false) return slidesReply(result);
+				const slides = result.data.slides;
+				return slidesReply({
+					slides,
+					count: slides.length,
+					totalRows: result.data.totalRows,
+				});
 			} catch (error) {
 				logger.error({ error }, "figma_list_slides failed");
 				return {
@@ -131,11 +143,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.getSlideContent({ slideId });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_get_slide_content failed");
 				return {
@@ -164,11 +172,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.getSlideGrid();
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_get_slide_grid failed");
 				return {
@@ -202,11 +206,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.getSlideTransition({ slideId });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_get_slide_transition failed");
 				return {
@@ -235,11 +235,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.getTextStyles();
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_get_text_styles failed");
 				return {
@@ -267,11 +263,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.getFocusedSlide();
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_get_focused_slide failed");
 				return {
@@ -317,11 +309,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.createSlide({ row, col });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_create_slide failed");
 				return {
@@ -355,11 +343,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.deleteSlide({ slideId });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_delete_slide failed");
 				return {
@@ -393,11 +377,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.duplicateSlide({ slideId });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_duplicate_slide failed");
 				return {
@@ -433,11 +413,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.reorderSlides({ grid });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_reorder_slides failed");
 				return {
@@ -491,11 +467,7 @@ export function registerSlidesTools(
 					duration,
 					curve,
 				});
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_set_slide_transition failed");
 				return {
@@ -532,11 +504,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.skipSlide({ slideId, skip });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_skip_slide failed");
 				return {
@@ -636,11 +604,7 @@ export function registerSlidesTools(
 					letterSpacing,
 					textCase,
 				});
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_add_text_to_slide failed");
 				return {
@@ -703,11 +667,7 @@ export function registerSlidesTools(
 					height,
 					fillColor,
 				});
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_add_shape_to_slide failed");
 				return {
@@ -745,11 +705,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.setSlideBackground({ slideId, color });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_set_slide_background failed");
 				return {
@@ -786,11 +742,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.setSlidesViewMode({ mode });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_set_slides_view_mode failed");
 				return {
@@ -824,11 +776,7 @@ export function registerSlidesTools(
 			try {
 				const connector = await getDesktopConnector();
 				const result = await connector.focusSlide({ slideId });
-				return {
-					content: [
-						{ type: "text" as const, text: JSON.stringify(result) },
-					],
-				};
+				return slidesReply(result);
 			} catch (error) {
 				logger.error({ error }, "figma_focus_slide failed");
 				return {

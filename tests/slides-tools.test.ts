@@ -38,10 +38,14 @@ function createMockConnector(overrides: Record<string, jest.Mock> = {}) {
 	return {
 		listSlides: jest.fn().mockResolvedValue({
 			success: true,
-			data: [
-				{ id: "1:1", name: "Slide 1", row: 0, col: 0, isSkippedSlide: false, childCount: 3 },
-				{ id: "1:2", name: "Slide 2", row: 0, col: 1, isSkippedSlide: false, childCount: 2 },
-			],
+			data: {
+				slides: [
+					{ id: "1:1", name: "Slide 1", row: 0, col: 0, isSkippedSlide: false, childCount: 3 },
+					{ id: "1:2", name: "Slide 2", row: 0, col: 1, isSkippedSlide: false, childCount: 2 },
+				],
+				totalSlides: 2,
+				totalRows: 1,
+			},
 		}),
 		getSlideContent: jest.fn().mockResolvedValue({
 			success: true,
@@ -163,7 +167,7 @@ describe("Slides Tools", () => {
 	// ========================================================================
 
 	describe("figma_list_slides", () => {
-		it("returns slides array with count", async () => {
+		it("counts the plugin's slides", async () => {
 			const tool = server._getTool("figma_list_slides");
 			const result = await tool.handler({});
 
@@ -172,6 +176,36 @@ describe("Slides Tools", () => {
 			const parsed = JSON.parse(result.content[0].text);
 			expect(parsed.slides).toHaveLength(2);
 			expect(parsed.count).toBe(2);
+			expect(parsed.totalRows).toBe(1);
+		});
+
+		it("an empty deck counts 0 and isn't an error", async () => {
+			mockConnector.listSlides.mockResolvedValue({
+				success: true,
+				data: { slides: [], totalSlides: 0, totalRows: 0 },
+			});
+			const tool = server._getTool("figma_list_slides");
+			const result = await tool.handler({});
+
+			expect(result.isError).toBeUndefined();
+			const parsed = JSON.parse(result.content[0].text);
+			expect(parsed.slides).toEqual([]);
+			expect(parsed.count).toBe(0);
+			expect(parsed.totalRows).toBe(0);
+		});
+
+		it("a failed list keeps the plugin's error, flagged", async () => {
+			mockConnector.listSlides.mockResolvedValue({
+				success: false,
+				error: "LIST_SLIDES is only available in Slides files",
+			});
+			const tool = server._getTool("figma_list_slides");
+			const result = await tool.handler({});
+
+			expect(result.isError).toBe(true);
+			expect(JSON.parse(result.content[0].text).error).toBe(
+				"LIST_SLIDES is only available in Slides files"
+			);
 		});
 
 		it("returns error when connector fails", async () => {
@@ -870,6 +904,67 @@ describe("Slides Tools", () => {
 			expect(tool.schema.fontFamily).toBeDefined();
 			expect(tool.schema.fontStyle).toBeDefined();
 			// The Zod schema provides defaults of "Inter" and "Regular" at parse time
+		});
+	});
+
+	// ========================================================================
+	// A { success: false } reply
+	// ========================================================================
+
+	describe("a { success: false } reply", () => {
+		const ARGS: Record<string, Record<string, unknown>> = {
+			figma_list_slides: {},
+			figma_get_slide_content: { slideId: "1:1" },
+			figma_create_slide: {},
+			figma_delete_slide: { slideId: "1:3" },
+			figma_duplicate_slide: { slideId: "1:1" },
+			figma_get_slide_grid: {},
+			figma_reorder_slides: { grid: [["1:1"]] },
+			figma_set_slide_transition: {
+				slideId: "1:1",
+				style: "DISSOLVE",
+				duration: 0.4,
+				curve: "EASE_IN_AND_OUT",
+			},
+			figma_get_slide_transition: { slideId: "1:1" },
+			figma_set_slides_view_mode: { mode: "grid" },
+			figma_get_focused_slide: {},
+			figma_focus_slide: { slideId: "1:3" },
+			figma_skip_slide: { slideId: "1:1", skip: true },
+			figma_add_text_to_slide: { slideId: "1:1", text: "Hi", x: 0, y: 0, fontSize: 24 },
+			figma_add_shape_to_slide: {
+				slideId: "1:1",
+				shapeType: "RECTANGLE",
+				x: 0,
+				y: 0,
+				width: 100,
+				height: 100,
+				fillColor: "#CCCCCC",
+			},
+			figma_get_text_styles: {},
+			figma_set_slide_background: { slideId: "1:1", color: "#181818" },
+		};
+
+		it("every registered Slides tool has ARGS", () => {
+			const names = server.registerTool.mock.calls.map((c: any[]) => c[0]);
+			expect([...names].sort()).toEqual(Object.keys(ARGS).sort());
+		});
+
+		it.each(Object.keys(ARGS))("%s flags it, with the plugin's error", async (name) => {
+			for (const fn of Object.values(mockConnector)) {
+				(fn as jest.Mock).mockResolvedValue({ success: false, error: "Slide not found: 9:9" });
+			}
+			const result = await server._getTool(name).handler(ARGS[name]);
+
+			expect(result.isError).toBe(true);
+			expect(JSON.parse(result.content[0].text).error).toContain("Slide not found: 9:9");
+		});
+
+		it("a reply with no success field isn't flagged", async () => {
+			mockConnector.getFocusedSlide.mockResolvedValue({ data: { focused: null } });
+			const result = await server._getTool("figma_get_focused_slide").handler({});
+
+			expect(result.isError).toBeUndefined();
 		});
 	});
 
