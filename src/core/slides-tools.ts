@@ -63,11 +63,6 @@ const SLIDE_SHAPE_TYPES = ["RECTANGLE", "ELLIPSE"] as const;
 const VIEW_MODES = ["grid", "single-slide"] as const;
 
 /**
- * Register Figma Slides tools.
- * These tools only work when the connected file is a Figma Slides presentation (editorType === 'slides').
- * Registered by src/local.ts.
- */
-/**
  * Wrap a plugin reply. A reply whose `success` is `false` is flagged
  * `isError`; any other reply (including one with no `success` field) isn't.
  */
@@ -85,6 +80,11 @@ function slidesReply(result: unknown): {
 	};
 }
 
+/**
+ * Register Figma Slides tools.
+ * These tools only work when the connected file is a Figma Slides presentation (editorType === 'slides').
+ * Registered by src/local.ts.
+ */
 export function registerSlidesTools(
 	server: McpServer,
 	getDesktopConnector: () => Promise<any>,

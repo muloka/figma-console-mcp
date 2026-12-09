@@ -112,3 +112,19 @@ describe("figma_instantiate_component's success message", () => {
 		expect(JSON.parse(result.content[0].text).message).toBe("Component instantiated successfully");
 	});
 });
+
+describe("figma_arrange_component_set", () => {
+	it("flags a refusal the script returns as { error } as an error", async () => {
+		const message = "The component set is from a library, so it can't be arranged in this file.";
+		connector.executeCodeViaUI = jest.fn().mockResolvedValue({ success: true, result: { error: message } });
+		const result = await tools.figma_arrange_component_set.handler({ componentSetId: "1:2" });
+		expect(result.isError).toBe(true);
+		expect(JSON.parse(result.content[0].text).error).toBe(message);
+	});
+	it("does not flag a success", async () => {
+		connector.executeCodeViaUI = jest.fn().mockResolvedValue({ success: true, result: { success: true, variants: 2 } });
+		const result = await tools.figma_arrange_component_set.handler({ componentSetId: "1:2" });
+		expect(result.isError).toBeUndefined();
+		expect(JSON.parse(result.content[0].text).hint).toMatch(/arranged in place/);
+	});
+});

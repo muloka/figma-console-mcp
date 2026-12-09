@@ -7541,7 +7541,7 @@ figma.loadAllPagesAsync().then(function() {
   });
   console.log('🌉 [Desktop Bridge] Document change listener registered');
 }).catch(function(err) {
-  console.warn('🌉 [Desktop Bridge] Could not register event listeners:', err);
+  console.warn('🌉 [Desktop Bridge] Could not register the document change listener:', err);
 });
 
 console.log('🌉 [Desktop Bridge] Ready to handle component requests');

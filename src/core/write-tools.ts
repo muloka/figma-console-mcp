@@ -3468,6 +3468,8 @@ Arranges variants in a labeled grid (columns = last property like State, rows = 
 							),
 						},
 					],
+					// The script refuses by returning { error } rather than throwing
+					...(result.result?.error ? { isError: true as const } : {}),
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to arrange component set");
