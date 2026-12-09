@@ -547,6 +547,23 @@ describe("figma_arrange_component_set script", () => {
 	});
 });
 
+describe("figma_arrange_component_set and a removed set", () => {
+	it("a removed set is refused before anything else is read", async () => {
+		const removed = new Proxy({}, {
+			get(_t, prop) {
+				if (prop === "removed") return true;
+				if (prop === "then") return undefined;
+				throw new Error("The node with id 9:9 does not exist");
+			},
+		});
+		const fake = createFakeFigma();
+		(fake.figma as any).getNodeByIdAsync = async () => removed;
+		await expect(arrange(fake, { componentSetId: "9:9" })).resolves.toEqual({
+			error: expect.stringMatching(/was deleted/),
+		});
+	});
+});
+
 describe("figma_create_component_set with autoArrange", () => {
 	it("never takes the frame a new set was created in for its container", async () => {
 		const fake = createFakeFigma();

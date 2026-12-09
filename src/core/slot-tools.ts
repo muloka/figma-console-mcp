@@ -1,4 +1,5 @@
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
+import { IS_DELETED_NODE_SOURCE } from "./deleted-node-script.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -321,12 +322,18 @@ export function registerSlotTools(
 		async ({ nodeId, propertyName, frameNodeId, description, preferredValues }) => {
 			try {
 				const connector = await getDesktopConnector();
-				const code = `
+				const code = `${IS_DELETED_NODE_SOURCE}
 const component = await figma.getNodeByIdAsync(${JSON.stringify(nodeId)});
+if (component && isDeletedNode(component)) {
+  throw new Error('Node ' + ${JSON.stringify(nodeId)} + " isn't on a page: it was deleted, or it's inside a component that was deleted.");
+}
 if (!component || (component.type !== 'COMPONENT' && component.type !== 'COMPONENT_SET')) {
   throw new Error('Node must be COMPONENT or COMPONENT_SET');
 }
 const frame = await figma.getNodeByIdAsync(${JSON.stringify(frameNodeId)});
+if (frame && isDeletedNode(frame)) {
+  throw new Error('Node ' + ${JSON.stringify(frameNodeId)} + " isn't on a page: it was deleted, or it's inside a component that was deleted.");
+}
 if (!frame || frame.type !== 'FRAME') {
   throw new Error('frameNodeId must be a FRAME node');
 }

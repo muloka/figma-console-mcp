@@ -1,4 +1,5 @@
 import { PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
+import { IS_DELETED_NODE_SOURCE } from "./deleted-node-script.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -497,12 +498,12 @@ Nodes must exist on the board (stickies, shapes, etc.). Use their node IDs from 
 				// Use JSON.stringify to produce a properly-escaped double-quoted JS string literal.
 				// This handles all control characters including \u2028/\u2029 that manual
 				// single-quote escaping would miss.
-				const code = `
+				const code = `${IS_DELETED_NODE_SOURCE}
 					const params = JSON.parse(${JSON.stringify(paramsJson)});
 					const nodes = [];
 					for (const id of params.nodeIds) {
 						const node = await figma.getNodeByIdAsync(id);
-						if (node) nodes.push(node);
+						if (node && !isDeletedNode(node)) nodes.push(node);
 					}
 					if (nodes.length === 0) throw new Error('No valid nodes found');
 

@@ -227,3 +227,54 @@ describe("WebSocket slot commands", () => {
 		expect(mockServer.sendCommand).toHaveBeenCalledWith("RESET_SLOT", { slotId: "1:10" });
 	});
 });
+
+describe("figma_add_slot_property's script and a deleted node", () => {
+	const DOC = { type: "DOCUMENT", removed: false, parent: null };
+	const PAGE = { type: "PAGE", removed: false, parent: DOC };
+	/** A removed node: answers removed, id and then; every other read throws. */
+	const removedNode = (id: string) =>
+		new Proxy({}, {
+			get(_t, prop) {
+				if (prop === "removed") return true;
+				if (prop === "id") return id;
+				if (prop === "then") return undefined;
+				throw new Error(`The node with id ${id} does not exist`);
+			},
+		});
+
+	async function run(nodes: Record<string, unknown>) {
+		const server = createMockServer();
+		const connector = createMockConnector();
+		registerSlotTools(server as never, async () => connector);
+		await server._getTool("figma_add_slot_property").handler({
+			nodeId: "1:2",
+			propertyName: "Content",
+			frameNodeId: "1:5",
+		});
+		const script: string = connector.executeCodeViaUI.mock.calls[0][0];
+		const figma = { getNodeByIdAsync: async (id: string) => nodes[id] ?? null };
+		return new Function("figma", "return (async () => {\n" + script + "\n})();")(figma);
+	}
+
+	it("refuses a deleted component", async () => {
+		const addComponentProperty = jest.fn();
+		const component = { id: "1:2", type: "COMPONENT", removed: false, remote: false, parent: null, addComponentProperty };
+		const frame = { id: "1:5", type: "FRAME", removed: false, parent: component };
+		await expect(run({ "1:2": component, "1:5": frame })).rejects.toThrow(/isn't on a page/);
+		expect(addComponentProperty).not.toHaveBeenCalled();
+	});
+
+	it("refuses a removed frame", async () => {
+		const addComponentProperty = jest.fn();
+		const component = { id: "1:2", type: "COMPONENT", removed: false, remote: false, parent: PAGE, addComponentProperty };
+		await expect(run({ "1:2": component, "1:5": removedNode("1:5") })).rejects.toThrow(/isn't on a page/);
+		expect(addComponentProperty).not.toHaveBeenCalled();
+	});
+
+	it("still adds the property to a live component and frame", async () => {
+		const addComponentProperty = jest.fn().mockReturnValue("Content#1:9");
+		const component = { id: "1:2", type: "COMPONENT", removed: false, remote: false, parent: PAGE, addComponentProperty };
+		const frame = { id: "1:5", type: "FRAME", name: "F", removed: false, parent: component, componentPropertyReferences: {} };
+		await expect(run({ "1:2": component, "1:5": frame })).resolves.toMatchObject({ propertyKey: "Content#1:9" });
+	});
+});

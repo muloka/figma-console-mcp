@@ -2823,7 +2823,13 @@ if (csId) {
 	componentSet = selection.find(n => n.type === "COMPONENT_SET");
 }
 
-if (!componentSet || componentSet.type !== "COMPONENT_SET") {
+if (!componentSet) {
+	return { error: "Component set not found. Provide componentSetId, componentSetName, or select a component set." };
+}
+if (componentSet.removed) {
+	return { error: "The component set was deleted. Call figma_search_components for current IDs." };
+}
+if (componentSet.type !== "COMPONENT_SET") {
 	return { error: "Component set not found. Provide componentSetId, componentSetName, or select a component set." };
 }
 
@@ -2831,7 +2837,11 @@ if (!componentSet || componentSet.type !== "COMPONENT_SET") {
 // documentAccess "dynamic-page", so the page is loaded before anything on it
 // changes.
 let page = componentSet.parent;
-while (page && page.type !== "PAGE") {
+while (page) {
+	if (page.removed) {
+		return { error: "The component set was deleted. Call figma_search_components for current IDs." };
+	}
+	if (page.type === "PAGE") break;
 	page = page.parent;
 }
 if (!page) {

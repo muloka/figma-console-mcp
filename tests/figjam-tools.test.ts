@@ -400,6 +400,34 @@ describe("FigJam Tools", () => {
 			expect(codeArg).toContain("JSON.parse");
 		});
 
+		describe("a deleted node", () => {
+			const DOC = { type: "DOCUMENT", removed: false, parent: null };
+			const PAGE = { type: "PAGE", removed: false, parent: DOC };
+			const live = (id: string) => ({ id, type: "STICKY", removed: false, parent: PAGE, x: 0, y: 0, width: 10, height: 10 });
+			const deleted = (id: string) => ({ id, type: "STICKY", removed: false, remote: false, parent: null, x: 0, y: 0, width: 10, height: 10 });
+
+			async function run(nodes: Record<string, any>, nodeIds: string[]) {
+				const tool = server._getTool("figjam_auto_arrange");
+				await tool.handler({ nodeIds, layout: "horizontal", spacing: 40 });
+				const script: string = mockConnector.executeCodeViaUI.mock.calls[0][0];
+				const figma = { getNodeByIdAsync: async (id: string) => nodes[id] ?? null };
+				return new Function("figma", "return (async () => {\n" + script + "\n})();")(figma);
+			}
+
+			it("skips a deleted node and arranges the rest", async () => {
+				const nodes = { "1:1": live("1:1"), "1:2": deleted("1:2"), "1:3": live("1:3") };
+				await expect(run(nodes, ["1:1", "1:2", "1:3"])).resolves.toEqual({ arranged: 2, layout: "horizontal" });
+				expect(nodes["1:1"].x).toBe(0);
+				expect(nodes["1:3"].x).toBe(50);
+				expect(nodes["1:2"].x).toBe(0);
+			});
+
+			it("only deleted nodes is an error", async () => {
+				const nodes = { "1:1": deleted("1:1"), "1:2": deleted("1:2") };
+				await expect(run(nodes, ["1:1", "1:2"])).rejects.toThrow("No valid nodes found");
+			});
+		});
+
 		it("returns error when connector fails", async () => {
 			mockConnector.executeCodeViaUI.mockRejectedValue(
 				new Error("No valid nodes found")
