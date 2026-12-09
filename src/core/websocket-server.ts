@@ -219,6 +219,18 @@ export interface SelectionInfo {
   timestamp: number;
 }
 
+/** True for a value shaped like a SelectionInfo; FILE_INFO data is untrusted. */
+export function isSelectionInfo(value: unknown): value is SelectionInfo {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    Array.isArray(v.nodes) &&
+    typeof v.count === 'number' &&
+    typeof v.page === 'string' &&
+    typeof v.timestamp === 'number'
+  );
+}
+
 export interface DocumentChangeEntry {
   hasStyleChanges: boolean;
   hasNodeChanges: boolean;
@@ -831,7 +843,7 @@ export class FigmaWebSocketServer extends EventEmitter {
         forkPluginRevision,
         pluginUpdateAvailable,
       },
-      selection: existing?.selection || null,
+      selection: isSelectionInfo(data.selection) ? data.selection : existing?.selection || null,
       documentChanges: existing?.documentChanges || [],
       metadataChanges: existing?.metadataChanges || [],
       consoleLogs: existing?.consoleLogs || [],
