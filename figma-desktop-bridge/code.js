@@ -654,31 +654,56 @@ figma.ui.onmessage = async (msg) => {
     try {
       console.log('🌉 [Desktop Bridge] Updating variable:', msg.variableId);
 
+      if (msg.scopes !== undefined && !Array.isArray(msg.scopes)) {
+        throw new Error('scopes must be an array of scope names');
+      }
+      var hasValue = msg.modeId !== undefined;
+      if (hasValue !== (msg.value !== undefined)) {
+        throw new Error('modeId and value must be given together');
+      }
+      if (!hasValue && msg.scopes === undefined) {
+        throw new Error('Nothing to update: give modeId and value, scopes, or both');
+      }
+
       var variable = await figma.variables.getVariableByIdAsync(msg.variableId);
       if (!variable) {
         throw new Error('Variable not found: ' + msg.variableId);
       }
 
-      // Convert value based on variable type
-      var value = msg.value;
-
-      // A string starting with "VariableID:" is an alias, unless the caller set
-      // literalStrings and the variable is a STRING (then it is plain text).
-      if (typeof value === 'string' && value.startsWith('VariableID:') &&
-          !(msg.literalStrings === true && variable.resolvedType === 'STRING')) {
-        // Convert to VARIABLE_ALIAS format
-        value = {
-          type: 'VARIABLE_ALIAS',
-          id: value
-        };
-        console.log('🌉 [Desktop Bridge] Converting to variable alias:', value.id);
-      } else if (variable.resolvedType === 'COLOR' && typeof value === 'string') {
-        // Convert hex string to Figma color
-        value = hexToFigmaRGB(value);
+      // Scopes go first; a failed value write puts the old ones back.
+      var oldScopes = null;
+      if (msg.scopes !== undefined) {
+        oldScopes = variable.scopes.slice();
+        variable.scopes = msg.scopes;
       }
 
-      // Set the value for the specified mode
-      variable.setValueForMode(msg.modeId, value);
+      if (hasValue) {
+       try {
+        // Convert value based on variable type
+        var value = msg.value;
+
+        // A string starting with "VariableID:" is an alias, unless the caller set
+        // literalStrings and the variable is a STRING (then it is plain text).
+        if (typeof value === 'string' && value.startsWith('VariableID:') &&
+            !(msg.literalStrings === true && variable.resolvedType === 'STRING')) {
+          // Convert to VARIABLE_ALIAS format
+          value = {
+            type: 'VARIABLE_ALIAS',
+            id: value
+          };
+          console.log('🌉 [Desktop Bridge] Converting to variable alias:', value.id);
+        } else if (variable.resolvedType === 'COLOR' && typeof value === 'string') {
+          // Convert hex string to Figma color
+          value = hexToFigmaRGB(value);
+        }
+
+        // Set the value for the specified mode
+        variable.setValueForMode(msg.modeId, value);
+       } catch (writeError) {
+        if (oldScopes !== null) variable.scopes = oldScopes;
+        throw writeError;
+       }
+      }
 
       console.log('🌉 [Desktop Bridge] Variable updated successfully');
 

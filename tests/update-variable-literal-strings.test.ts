@@ -120,7 +120,7 @@ describe("UPDATE_VARIABLE literalStrings (ui.html relay)", () => {
 		const base = { variableId: "V", modeId: "M", value: "VariableID:1:2" };
 		await call({ ...base, literalStrings: true });
 		await call(base);
-		expect(calls[0]).toEqual(["UPDATE_VARIABLE", { ...base, literalStrings: true }]);
-		expect(calls[1]).toEqual(["UPDATE_VARIABLE", { ...base, literalStrings: false }]);
+		expect(calls[0]).toStrictEqual(["UPDATE_VARIABLE", { ...base, literalStrings: true }]);
+		expect(calls[1]).toStrictEqual(["UPDATE_VARIABLE", { ...base, literalStrings: false }]);
 	});
 });

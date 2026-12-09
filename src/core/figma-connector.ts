@@ -26,7 +26,7 @@ export interface IFigmaConnector {
   executeCodeViaUI(code: string, timeoutMs?: number): Promise<any>;
 
   // Variable operations
-  updateVariable(variableId: string, modeId: string, value: any): Promise<any>;
+  updateVariable(variableId: string, modeId: string | undefined, value: any, scopes?: string[]): Promise<any>;
   createVariable(
     name: string,
     collectionId: string,

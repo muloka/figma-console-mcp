@@ -133,8 +133,10 @@ export class WebSocketConnector implements IFigmaConnector {
   // Variable operations
   // ============================================================================
 
-  async updateVariable(variableId: string, modeId: string, value: any): Promise<any> {
-    return this.wsServer.sendCommand('UPDATE_VARIABLE', { variableId, modeId, value });
+  async updateVariable(variableId: string, modeId: string | undefined, value: any, scopes?: string[]): Promise<any> {
+    const params: any = { variableId, modeId, value };
+    if (scopes !== undefined) params.scopes = scopes;
+    return this.wsServer.sendCommand('UPDATE_VARIABLE', params);
   }
 
   async createVariable(

@@ -18,6 +18,7 @@ const UI_SECTIONS = [
 	"copy-log",
 	"send-resize",
 	"command-labels",
+	"send-plugin-command",
 	"send-plugin-command-wrapper",
 	"scrollbar-kind",
 	"update-variable",
