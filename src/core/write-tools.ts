@@ -172,6 +172,25 @@ function composedRefusal(message: string, error: string) {
 }
 
 /**
+ * The batch and setup scripts catch each item's error and return counts. When
+ * no item succeeded, the reply is an error (#57); a partial batch still
+ * succeeds, with its failures in `results`.
+ */
+function noItemSucceeded(result: unknown, countKey: "created" | "updated"): boolean {
+	if (!result || typeof result !== "object") return false;
+	const r = result as Record<string, unknown>;
+	return r[countKey] === 0 && typeof r.failed === "number" && r.failed > 0;
+}
+
+/** For an all-failed reply: the variables that exist anyway (created: true, valueSet: false). */
+function leftoverVariablesNote(result: unknown): string {
+	const results = (result as { results?: unknown } | null)?.results;
+	if (!Array.isArray(results)) return "";
+	const n = results.filter((r) => (r as { created?: unknown } | null)?.created === true).length;
+	return n ? ` ${n} of them exist without their values: see results for their ids.` : "";
+}
+
+/**
  * In-script twin of toFigmaComposed, embedded after HEX_TO_RGBA_HELPER in the
  * batch and setup scripts: a hex colour part becomes hexToRgba's { r, g, b, a },
  * and alias parts and a numeric opacity pass through. It throws for a variable
@@ -1125,14 +1144,18 @@ return {
 
 				options?.onVariableWrite?.();
 
+				// Items that failed after createVariable (created: true) stay in results.
+				const allFailed = noItemSucceeded(result.result, "created");
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									success: true,
-									message: `Batch created ${result.result?.created ?? 0} variables (${result.result?.failed ?? 0} failed)`,
+									success: !allFailed,
+									message:
+										`Batch created ${result.result?.created ?? 0} variables (${result.result?.failed ?? 0} failed)` +
+										(allFailed ? `.${leftoverVariablesNote(result.result)}` : ""),
 									...result.result,
 									...(warnings.length ? { warnings } : {}),
 									timestamp: Date.now(),
@@ -1140,6 +1163,7 @@ return {
 							),
 						},
 					],
+					...(allFailed ? { isError: true as const } : {}),
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to batch create variables");
@@ -1270,13 +1294,14 @@ return {
 					return `${label}: ${TRANSLUCENT_COMPOSED_WARNING}`;
 				});
 
+				const allFailed = noItemSucceeded(result.result, "updated");
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									success: true,
+									success: !allFailed,
 									message: `Batch updated ${result.result?.updated ?? 0} variables (${result.result?.failed ?? 0} failed)`,
 									...result.result,
 									...(warnings.length ? { warnings } : {}),
@@ -1285,6 +1310,7 @@ return {
 							),
 						},
 					],
+					...(allFailed ? { isError: true as const } : {}),
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to batch update variables");
@@ -1612,14 +1638,18 @@ return {
 
 				options?.onVariableWrite?.();
 
+				// The collection and its modes exist even when every token failed.
+				const allFailed = noItemSucceeded(result.result, "created");
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									success: true,
-									message: `Created collection "${collectionName}" with ${modes.length} mode(s) and ${result.result?.created ?? 0} tokens`,
+									success: !allFailed,
+									message: allFailed
+										? `Created collection "${collectionName}" with ${modes.length} mode(s), but all ${result.result.failed} tokens failed (see results).${leftoverVariablesNote(result.result)} The collection is still in the file: add variables with figma_batch_create_variables, or delete it with figma_delete_variable_collection, using collectionId.`
+										: `Created collection "${collectionName}" with ${modes.length} mode(s) and ${result.result?.created ?? 0} tokens`,
 									...result.result,
 									warnings: [...composedWarnings, ...(result.result?.warnings ?? [])],
 									timestamp: Date.now(),
@@ -1627,6 +1657,7 @@ return {
 							),
 						},
 					],
+					...(allFailed ? { isError: true as const } : {}),
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to setup design tokens");

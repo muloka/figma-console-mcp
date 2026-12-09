@@ -248,6 +248,184 @@ describe("Write Tools", () => {
 		});
 	});
 
+	describe("a batch where every item failed is an error (#57)", () => {
+		// Runs the tool's real script against a fake figma and hands its return value back.
+		async function runAgainst(toolName: string, args: any, figma: any) {
+			mockConnector.executeCodeViaUI.mockImplementation(async (script: string) => {
+				const fn = new Function("figma", `return (async () => {\n${script}\n})();`);
+				return { success: true, result: await fn(figma) };
+			});
+			return server._getTool(toolName).handler(args);
+		}
+
+		function fakeVariable(id: string, opts: { failValues?: boolean } = {}) {
+			return {
+				id,
+				name: `var-${id}`,
+				resolvedType: "FLOAT",
+				description: "",
+				setValueForMode: () => {
+					if (opts.failValues) throw new Error("Invalid mode");
+				},
+			};
+		}
+
+		const CREATE_ARGS = {
+			collectionId: "VariableCollectionId:1:1",
+			variables: [
+				{ name: "a", resolvedType: "FLOAT", valuesByMode: { "1:0": 1 } },
+				{ name: "b", resolvedType: "FLOAT", valuesByMode: { "1:0": 2 } },
+			],
+		};
+
+		it("figma_batch_create_variables: a collection that isn't in the file", async () => {
+			const result = await runAgainst("figma_batch_create_variables", CREATE_ARGS, {
+				variables: { getVariableCollectionByIdAsync: async () => null },
+			});
+			expect(result.isError).toBe(true);
+			const out = parseResult(result);
+			expect(out.success).toBe(false);
+			expect(out.created).toBe(0);
+			expect(out.failed).toBe(2);
+			expect(out.results.map((r: any) => r.error)).toEqual([
+				"Collection not found: VariableCollectionId:1:1",
+				"Collection not found: VariableCollectionId:1:1",
+			]);
+			expect(out.message).toBe("Batch created 0 variables (2 failed).");
+		});
+
+		it("figma_batch_create_variables: every value failed, and the variables that exist stay listed", async () => {
+			let n = 0;
+			const result = await runAgainst("figma_batch_create_variables", CREATE_ARGS, {
+				variables: {
+					getVariableCollectionByIdAsync: async (id: string) => ({ id }),
+					createVariable: () => fakeVariable(`VariableID:2:${++n}`, { failValues: true }),
+				},
+			});
+			expect(result.isError).toBe(true);
+			const out = parseResult(result);
+			expect(out.success).toBe(false);
+			expect(out.created).toBe(0);
+			expect(out.results).toEqual([
+				expect.objectContaining({ success: false, name: "a", created: true, id: "VariableID:2:1", valueSet: false }),
+				expect.objectContaining({ success: false, name: "b", created: true, id: "VariableID:2:2", valueSet: false }),
+			]);
+			expect(out.message).toContain("2 of them exist without their values");
+		});
+
+		it("figma_batch_create_variables: a partial batch still succeeds", async () => {
+			const result = await runAgainst("figma_batch_create_variables", CREATE_ARGS, {
+				variables: {
+					getVariableCollectionByIdAsync: async (id: string) => ({ id }),
+					createVariable: (name: string) => {
+						if (name === "b") throw new Error("Duplicate variable name");
+						return fakeVariable("VariableID:2:1");
+					},
+				},
+			});
+			expect(result.isError).toBeUndefined();
+			const out = parseResult(result);
+			expect(out.success).toBe(true);
+			expect(out.created).toBe(1);
+			expect(out.failed).toBe(1);
+		});
+
+		const UPDATE_ARGS = {
+			updates: [
+				{ variableId: "VariableID:1:1", modeId: "1:0", value: 1 },
+				{ variableId: "VariableID:1:2", modeId: "1:0", value: 2 },
+			],
+		};
+
+		it("figma_batch_update_variables: every variable ID is wrong", async () => {
+			const result = await runAgainst("figma_batch_update_variables", UPDATE_ARGS, {
+				variables: { getVariableByIdAsync: async () => null },
+			});
+			expect(result.isError).toBe(true);
+			const out = parseResult(result);
+			expect(out.success).toBe(false);
+			expect(out.updated).toBe(0);
+			expect(out.failed).toBe(2);
+			expect(out.results.map((r: any) => r.error)).toEqual([
+				"Error: Variable not found: VariableID:1:1",
+				"Error: Variable not found: VariableID:1:2",
+			]);
+		});
+
+		it("figma_batch_update_variables: a partial batch still succeeds", async () => {
+			const result = await runAgainst("figma_batch_update_variables", UPDATE_ARGS, {
+				variables: {
+					getVariableByIdAsync: async (id: string) => (id === "VariableID:1:1" ? fakeVariable(id) : null),
+				},
+			});
+			expect(result.isError).toBeUndefined();
+			const out = parseResult(result);
+			expect(out.success).toBe(true);
+			expect(out.updated).toBe(1);
+			expect(out.failed).toBe(1);
+		});
+
+		const SETUP_ARGS = {
+			collectionName: "Brand",
+			modes: ["Light"],
+			tokens: [
+				{ name: "a", resolvedType: "FLOAT", values: { Light: 1 } },
+				{ name: "b", resolvedType: "FLOAT", values: { Light: 2 } },
+			],
+		};
+
+		function setupFigma(createVariable: (name: string) => unknown) {
+			return {
+				variables: {
+					createVariableCollection: () => ({
+						id: "VariableCollectionId:9:1",
+						modes: [{ modeId: "9:0" }],
+						renameMode: () => {},
+						addMode: () => "9:1",
+						remove: () => {},
+					}),
+					createVariable,
+					getLocalVariablesAsync: async () => [],
+					getLocalVariableCollectionsAsync: async () => [],
+				},
+			};
+		}
+
+		it("figma_setup_design_tokens: every token failed, and the reply says the collection is still there", async () => {
+			const result = await runAgainst(
+				"figma_setup_design_tokens",
+				SETUP_ARGS,
+				setupFigma(() => {
+					throw new Error("Duplicate variable name");
+				}),
+			);
+			expect(result.isError).toBe(true);
+			const out = parseResult(result);
+			expect(out.success).toBe(false);
+			expect(out.collectionId).toBe("VariableCollectionId:9:1");
+			expect(out.created).toBe(0);
+			expect(out.failed).toBe(2);
+			expect(out.results).toHaveLength(2);
+			expect(out.message).toContain("still in the file");
+		});
+
+		it("figma_setup_design_tokens: a partial setup still succeeds", async () => {
+			const result = await runAgainst(
+				"figma_setup_design_tokens",
+				SETUP_ARGS,
+				setupFigma((name: string) => {
+					if (name === "b") throw new Error("Duplicate variable name");
+					return fakeVariable("VariableID:9:2");
+				}),
+			);
+			expect(result.isError).toBeUndefined();
+			const out = parseResult(result);
+			expect(out.success).toBe(true);
+			expect(out.created).toBe(1);
+			expect(out.failed).toBe(1);
+		});
+	});
+
 	describe("VARIABLE_ALIAS object values", () => {
 		const ALIAS = { type: "VARIABLE_ALIAS", id: "VariableID:2:2" };
 		const STR = "VariableID:2:2";

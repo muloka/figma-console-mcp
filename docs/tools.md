@@ -1105,6 +1105,8 @@ figma_batch_create_variables({
 }
 ```
 
+When some variables fail, the reply still has `success: true`, and `results` gives each failure's `error`. When every one fails, it has `success: false` and the tool result is flagged `isError: true`. A variable that was created before its values failed is listed with `created: true`, its `id` and `valueSet: false`.
+
 **Performance:** Executes in a single Plugin API roundtrip. 10-50x faster than individual calls for bulk operations.
 
 ---
@@ -1149,6 +1151,8 @@ figma_batch_update_variables({
   ]
 }
 ```
+
+When some updates fail, the reply still has `success: true`, and `results` gives each failure's `error`. When every one fails, it has `success: false` and the tool result is flagged `isError: true`.
 
 **Performance:** Executes in a single Plugin API roundtrip. 10-50x faster than individual calls for bulk updates.
 
@@ -1224,6 +1228,8 @@ figma_setup_design_tokens({
   ]
 }
 ```
+
+When some tokens fail, the reply still has `success: true`, and `results` gives each failure's `error`. When every one fails, it has `success: false` and the tool result is flagged `isError: true`. The collection and its modes still exist, so the reply keeps `collectionId`: add variables to the collection or delete it.
 
 **Key Difference from Other Tools:** Values are keyed by **mode name** (e.g., `"Light"`, `"Dark"`) instead of mode ID — the tool resolves names to IDs internally.
 
