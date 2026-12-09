@@ -1532,11 +1532,17 @@ function noteValueProblem(name, message) {
   warnings.push('Token "' + name + '": ' + message);
 }
 function warnUnresolvable(ref, tokenName, modeName) {
+  const entry = resultByName[tokenName];
+  if (entry) {
+    entry.valueErrors = entry.valueErrors || [];
+    entry.valueErrors.push('mode "' + modeName + '": unresolvable reference ' + ref + ' — value skipped.');
+  }
   warnings.push('Unresolvable reference ' + ref + ' for token "' + tokenName + '" (mode "' + modeName + '") — no matching variable in this call or the local file. Value skipped.');
 }
 for (const entry of createdDefs) {
   const t = entry.def;
   const variable = entry.variable;
+  let valuesSet = 0;
   for (const [modeName, value] of Object.entries(t.values)) {
     const modeId = modeMap[modeName];
     if (!modeId) { noteValueProblem(t.name, 'Unknown mode: ' + modeName + ' — value skipped.'); continue; }
@@ -1563,9 +1569,20 @@ for (const entry of createdDefs) {
         const processed = t.resolvedType === 'COLOR' && typeof value === 'string' ? hexToRgba(value) : value;
         variable.setValueForMode(modeId, processed);
       }
+      valuesSet++;
     } catch (err) {
       noteValueProblem(t.name, 'mode "' + modeName + '": ' + String(err));
     }
+  }
+  // A token that asked for values and got none exists without them: it failed.
+  const result = resultByName[t.name];
+  if (result && valuesSet === 0 && Object.keys(t.values).length > 0) {
+    const valueErrors = result.valueErrors || [];
+    result.success = false;
+    result.created = true;
+    result.valueSet = false;
+    result.error = 'No value was set: ' + valueErrors.join('; ');
+    result.valueErrors = valueErrors;
   }
 }
 

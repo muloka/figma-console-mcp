@@ -1229,7 +1229,7 @@ figma_setup_design_tokens({
 }
 ```
 
-When some tokens fail, the reply still has `success: true`, and `results` gives each failure's `error`. When every one fails, it has `success: false` and the tool result is flagged `isError: true`. The collection and its modes still exist, so the reply keeps `collectionId`: add variables to the collection or delete it.
+When some tokens fail, the reply still has `success: true`, and `results` gives each failure's `error`. When every one fails, it has `success: false` and the tool result is flagged `isError: true`. A token counts as failed when none of its values could be set, for example when every value is keyed by a mode name that isn't in `modes`. It's listed with `created: true`, its `id`, `valueSet: false` and `valueErrors`. A token with some of its values set counts as created, and `valueErrors` names each one that wasn't. A reference that doesn't resolve is a value that wasn't set. The collection and its modes still exist, so the reply keeps `collectionId`: add variables to the collection or delete it.
 
 **Key Difference from Other Tools:** Values are keyed by **mode name** (e.g., `"Light"`, `"Dark"`) instead of mode ID — the tool resolves names to IDs internally.
 

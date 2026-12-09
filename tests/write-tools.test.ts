@@ -424,6 +424,65 @@ describe("Write Tools", () => {
 			expect(out.created).toBe(1);
 			expect(out.failed).toBe(1);
 		});
+
+		describe("a token with no value set (#59)", () => {
+			const run = (tokens: any[], opts: { failValues?: boolean } = {}) => {
+				let n = 0;
+				return runAgainst(
+					"figma_setup_design_tokens",
+					{ ...SETUP_ARGS, tokens },
+					setupFigma(() => fakeVariable(`VariableID:9:${++n}`, opts)),
+				);
+			};
+			const withValues = (values: any) => SETUP_ARGS.tokens.map((t) => ({ ...t, values }));
+
+			it("every value keyed by a mode that isn't there: the setup is an error, and its variables are listed", async () => {
+				const result = await run(withValues({ light: 1 }));
+				expect(result.isError).toBe(true);
+				const out = parseResult(result);
+				expect(out.success).toBe(false);
+				expect(out.created).toBe(0);
+				expect(out.failed).toBe(2);
+				expect(out.collectionId).toBe("VariableCollectionId:9:1");
+				expect(out.results[0]).toMatchObject({
+					success: false,
+					name: "a",
+					created: true,
+					id: "VariableID:9:1",
+					valueSet: false,
+					valueErrors: ["Unknown mode: light — value skipped."],
+					error: "No value was set: Unknown mode: light — value skipped.",
+				});
+				expect(out.message).toContain("2 of them exist without their values");
+			});
+
+			it("every value rejected by Figma", async () => {
+				const result = await run(withValues({ Light: 1 }), { failValues: true });
+				expect(result.isError).toBe(true);
+				expect(parseResult(result).results[0].valueErrors).toEqual(['mode "Light": Error: Invalid mode']);
+			});
+
+			it("every value an unresolvable reference", async () => {
+				const result = await run(withValues({ Light: "{no.such.token}" }));
+				expect(result.isError).toBe(true);
+				const out = parseResult(result);
+				expect(out.results[0].valueErrors).toEqual([
+					'mode "Light": unresolvable reference {no.such.token} — value skipped.',
+				]);
+				expect(out.warnings).toContain(
+					'Unresolvable reference {no.such.token} for token "a" (mode "Light") — no matching variable in this call or the local file. Value skipped.',
+				);
+			});
+
+			it("a token with no values is created", async () => {
+				const result = await run([{ name: "a", resolvedType: "FLOAT", values: {} }]);
+				expect(result.isError).toBeUndefined();
+				const out = parseResult(result);
+				expect(out.success).toBe(true);
+				expect(out.created).toBe(1);
+				expect(out.failed).toBe(0);
+			});
+		});
 	});
 
 	describe("VARIABLE_ALIAS object values", () => {
@@ -1656,8 +1715,15 @@ describe("Write Tools", () => {
 
 			const parsed = parseResult(result);
 			expect(parsed.success).toBe(true);
-			// Both variables are created; only the ghost VALUE is skipped.
-			expect(parsed.created).toBe(2);
+			// The ghost variable exists with no value, so it counts as failed.
+			expect(parsed.created).toBe(1);
+			expect(parsed.failed).toBe(1);
+			expect(parsed.results.find((r: any) => r.name === "color/ghost")).toMatchObject({
+				success: false,
+				created: true,
+				valueSet: false,
+				valueErrors: ['mode "Default": unresolvable reference {nowhere.to.be.found} — value skipped.'],
+			});
 			expect(parsed.warnings).toHaveLength(1);
 			expect(parsed.warnings[0]).toContain("{nowhere.to.be.found}");
 			expect(parsed.warnings[0]).toContain("color/ghost");
@@ -1769,7 +1835,11 @@ describe("Write Tools", () => {
 			);
 
 			expect(parsed.success).toBe(true);
-			expect(parsed.created).toBe(2);
+			expect(parsed.created).toBe(1);
+			expect(parsed.failed).toBe(1);
+			expect(parsed.results.find((r: any) => r.name === "t/ghost").valueErrors).toEqual([
+				'mode "Default": unresolvable reference {nowhere.pct} — value skipped.',
+			]);
 			expect(parsed.warnings).toEqual([
 				'Unresolvable reference {nowhere.pct} for token "t/ghost" (mode "Default") — no matching variable in this call or the local file. Value skipped.',
 			]);
