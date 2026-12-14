@@ -1732,8 +1732,8 @@ function tokenRoleOf(name, roles) {
                 if (s.textCase !== undefined) o.textCase = s.textCase;
                 if (s.fills !== undefined) o.fills = s.fills;
                 // Bracket form on purpose: o is a plain object, and the dot form
-                // trips the style-ID checks in tests/dynamic-page-guard.test.ts,
-                // toko-atlas and the field-notes linter
+                // trips the style-ID rule in tests/dynamic-page-guard.test.ts,
+                // which can't tell one from a node
                 if (s.textStyleId) o['textStyleId'] = s.textStyleId;
                 if (s.fillStyleId) o['fillStyleId'] = s.fillStyleId;
                 return o;
@@ -7125,7 +7125,9 @@ function metadataEntriesFor(change) {
 
 // ============================================================================
 // DOCUMENT CHANGE LISTENER - Forward change events for cache invalidation
-// Fires when variables, styles, or nodes change (by any means — user edits, API, etc.)
+// Fires when styles or nodes change, by hand or through the API. Variable
+// edits fired no event when measured, so the server doesn't count on it for
+// them (src/core/cache-invalidation.ts).
 // Requires figma.loadAllPagesAsync() in dynamic-page mode before registering.
 // ============================================================================
 figma.loadAllPagesAsync().then(function() {
