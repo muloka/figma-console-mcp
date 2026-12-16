@@ -30,7 +30,7 @@ type Handler = (...args: unknown[]) => unknown;
 export type TargetFileKey = (tool: string, input: Record<string, unknown>) => string | null | undefined;
 
 /** Without a TargetFileKey, a call targets its `fileKey` input, else the active file. */
-function inputFileKey(input: Record<string, unknown>): string | undefined {
+export function inputFileKey(input: Record<string, unknown>): string | undefined {
 	return typeof input.fileKey === "string" && input.fileKey ? input.fileKey : undefined;
 }
 

@@ -29,7 +29,7 @@ import { StartScreen } from "./core/start-screen.js";
 import { terminalStyle, streamHasColors } from "./core/terminal-style.js";
 import { readRelayRecord, rememberConnectedRelay, startState } from "./core/relay-record.js";
 import { attachCacheInvalidation, attachWriteInvalidation } from "./core/cache-invalidation.js";
-import { attachEditorGuards } from "./core/editor-guards.js";
+import { attachEditorGuards, inputFileKey } from "./core/editor-guards.js";
 import { onStdinClosed } from "./core/stdin-lifecycle.js";
 import {
 	FigmaAPI,
@@ -3399,11 +3399,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		attachEditorGuards(server, {
 			getFileEditorType: (fileKey) => this.wsServer?.getFileEditorType(fileKey),
 			targetFileKey: (tool, input) =>
-				tool === "figma_import_tokens"
-					? tokenToolFileKey(input)
-					: typeof input.fileKey === "string" && input.fileKey
-						? input.fileKey
-						: undefined,
+				tool === "figma_import_tokens" ? tokenToolFileKey(input) : inputFileKey(input),
 		});
 		if (unclassified.length > 0) logger.warn({ unclassified }, "Tools registered without annotation hints");
 

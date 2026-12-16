@@ -41,6 +41,7 @@ function keyFromUrl(ref: string): string | null {
   } catch {
     return null;
   }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   const host = url.hostname.toLowerCase();
   if (host !== "figma.com" && !host.endsWith(".figma.com")) return null;
   const match = FILE_PATH_RE.exec(url.pathname);
