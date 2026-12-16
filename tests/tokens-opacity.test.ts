@@ -185,6 +185,8 @@ describe("Tailwind output for the new types (decision 3)", () => {
   });
 
   it("Tailwind v4 names an alias's target with the target's type", () => {
+    // weight/strong is an opacity by its scopes (number, in spacing). weight/alias has no
+    // scopes, so the "weight" name rule makes it fontWeight: the two types differ.
     const payload = floatPayload([
       { name: "weight/strong", scopes: ["OPACITY"], value: 50 },
     ]);
