@@ -419,6 +419,13 @@ function colorObjectToFigmaRgba(
 }
 
 /**
+ * The number in a numeric string literal, as a RegExp source: what
+ * parseNumericLiteral writes for "16px" or "40%", and what the opacity pass
+ * reads in "40%" (opacity.ts), so the two always agree.
+ */
+export const NUMBER_IN_LITERAL = String.raw`-?(?:\d+\.?\d*|\.\d+)`;
+
+/**
  * Parse a token literal into a number for FLOAT variables. Handles:
  *   - plain numbers → as-is
  *   - unit-bearing dimension strings ("16px", "1.5rem", "-4pt") → numeric part
@@ -441,7 +448,7 @@ function parseNumericLiteral(literal: unknown): number {
   if (typeof literal === "string") {
     const match = literal
       .trim()
-      .match(/^(-?(?:\d+\.?\d*|\.\d+))\s*(px|rem|em|pt|dp|ms|s|%)?$/i);
+      .match(new RegExp(`^(${NUMBER_IN_LITERAL})\\s*(px|rem|em|pt|dp|ms|s|%)?$`, "i"));
     if (match) return Number(match[1]);
     return Number(literal);
   }

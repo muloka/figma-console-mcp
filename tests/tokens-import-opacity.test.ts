@@ -343,6 +343,15 @@ describe("import converts an opacity from 0 to 1 (#85)", () => {
       expect(body.opacityConverted).toEqual([]);
     });
 
+    it("record 0.5, file 0.5, Figma 60, under replace: still not converted, so replace writes 0.5", async () => {
+      // Decision 7 is about what the file says, so it holds under every strategy.
+      const { res, body, fake } = await importInto(fullFile(0.5, 0.5), { state: figmaAt(60), strategy: "replace" });
+
+      expect(res.isError).toBeUndefined();
+      expect(valueOf(fake, "opacity/full")).toBe(0.5);
+      expect(body.opacityConverted).toEqual([]);
+    });
+
     it("no record, file 0.4, Figma 40: unchanged, and listed", async () => {
       const { res, body, fake } = await importInto(fullFile(null, 0.4), { state: figmaAt(40) });
 
@@ -422,6 +431,24 @@ describe("import converts an opacity from 0 to 1 (#85)", () => {
     expect(valueOf(fake, "overlay/opacity")).toBe(0.5);
     expect(variableIn(fake, "Opacity", "overlay/strong").scopes).toEqual(["OPACITY"]);
     expect(variableIn(fake, "Opacity", "overlay/opacity").scopes).toEqual(["CORNER_RADIUS"]);
+    expect(body.opacityConverted).toEqual([conversion("Opacity::overlay.strong", 0.4, 40)]);
+  });
+
+  it("an update whose token's scopes aren't all strings uses the variable's current scopes in Figma", async () => {
+    const payload = tokenFile((doc) => {
+      const strong = at(doc, "overlay/strong");
+      strong.$value = 0.4;
+      mcp(strong).scopes = ["OPACITY", 1];
+      const space = at(doc, "space/4");
+      space.$value = 0.4;
+      mcp(space).scopes = ["OPACITY", 1];
+    });
+    const { body, fake } = await importInto(payload);
+
+    // Figma's ["OPACITY"] makes overlay/strong an opacity.
+    expect(valueOf(fake, "overlay/strong")).toBe(40);
+    // space/4 has no specific scopes in Figma, and its name isn't an opacity's.
+    expect(valueOf(fake, "space/4")).toBe(0.4);
     expect(body.opacityConverted).toEqual([conversion("Opacity::overlay.strong", 0.4, 40)]);
   });
 

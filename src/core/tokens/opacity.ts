@@ -4,7 +4,7 @@
  */
 
 import { isComposedColor } from "../variable-resolution.js";
-import { createResolvedType } from "./apply.js";
+import { createResolvedType, NUMBER_IN_LITERAL } from "./apply.js";
 import { tokensByDiffKey, type pairCodeTokens } from "./pairing.js";
 import { FIGMA_MCP_EXTENSION_KEY, type Token, type TokenDocument, type TokenValue } from "./types.js";
 import { modeValue, tokenValueEqual } from "./value-equality.js";
@@ -78,7 +78,7 @@ export interface OpacityConversion {
 }
 
 /** A percent string, as the apply phase reads one (parseNumericLiteral): "40%" holds 40. */
-const PERCENT_STRING = /^(-?(?:\d+\.?\d*|\.\d+))\s*%$/;
+const PERCENT_STRING = new RegExp(`^(${NUMBER_IN_LITERAL})\\s*%$`);
 
 /**
  * Decision 6. The percent import writes for an opacity's literal, or null to leave it as written.

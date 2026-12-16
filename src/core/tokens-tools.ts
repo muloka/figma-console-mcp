@@ -669,7 +669,7 @@ async function handleImport(
   const deletedIds = new Set<string>();
   if (strategy === "replace") {
     const { kept: deletes } = scopeDeletes(computeDiffPlan(figmaDoc, merged).toDelete, figmaDoc, merged, unwritableKeys);
-    for (const target of deleteTargets(deletes, figmaDoc)) if (target.variableId) deletedIds.add(target.variableId);
+    for (const del of deleteTargets(deletes, figmaDoc)) if (del.variableId) deletedIds.add(del.variableId);
   }
   const opacity = convertOpacityTokens(
     merged,
