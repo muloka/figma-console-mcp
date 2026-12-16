@@ -66,6 +66,9 @@ const composedColorValueWithRefs = z.object({
 const COMPOSED_NOTE =
 	"A COLOR value can also be composed, a colour at an opacity: `{ color, opacity }`. `color` is a hex or `{ type: 'VARIABLE_ALIAS', id }`, and `opacity` is a percent (0–100) or an alias. At least one part must be an alias. If the colour part is translucent, Figma ignores the opacity.";
 
+const OPACITY_PERCENT_NOTE =
+	"A FLOAT bound to a layer's opacity is a percent: 40 is 40%, and 0.4 is 0.4%, all but invisible.";
+
 const TRANSLUCENT_COMPOSED_WARNING =
 	"The colour part is translucent, so Figma ignores the opacity: the opacity has no effect.";
 
@@ -371,7 +374,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_update_variable",
 		{
-			description: "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Update a single variable's value and/or its description. Pass modeId+value to change the value in a mode; pass description to set the 'How to use this variable' text shown in the Variables panel (and exported as DTCG $description). At least one of {modeId+value} or {description} is required. For many value updates at once, use figma_batch_update_variables (10-50x faster). Use figma_get_variables first for IDs. COLOR: hex '#FF0000', FLOAT: number, STRING: text, BOOLEAN: true/false. " + COMPOSED_NOTE + " " + OPACITY_PERCENT_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				variableId: z
 					.string()
@@ -498,7 +501,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_create_variable",
 		{
-			description: "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Create a single Figma variable. For multiple variables, use figma_batch_create_variables instead (10-50x faster). Use figma_get_variables first to get collection IDs. Supports COLOR, FLOAT, STRING, BOOLEAN. " + COMPOSED_NOTE + " " + OPACITY_PERCENT_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				name: z
 					.string()
@@ -1032,7 +1035,7 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 	server.registerTool(
 		"figma_batch_create_variables",
 		{
-			description: "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Create multiple variables in one operation. Use instead of calling figma_create_variable repeatedly — up to 50x faster for bulk operations. Get collection IDs from figma_get_variables first. " + COMPOSED_NOTE + " " + OPACITY_PERCENT_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				collectionId: z
 					.string()
@@ -1216,7 +1219,7 @@ return {
 	server.registerTool(
 		"figma_batch_update_variables",
 		{
-			description: "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. " + COMPOSED_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Update multiple variable values in one operation. Use instead of calling figma_update_variable repeatedly — up to 50x faster for bulk updates. Get variable/mode IDs from figma_get_variables first. " + COMPOSED_NOTE + " " + OPACITY_PERCENT_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				updates: z
 					.array(
@@ -1363,7 +1366,7 @@ return {
 	server.registerTool(
 		"figma_setup_design_tokens",
 		{
-			description: "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. " + COMPOSED_NOTE + " Here either part can also be a brace reference such as '{color.grey.900}', which counts as an alias. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Create a complete design token structure in one operation: collection, modes, and all variables. Ideal for importing CSS custom properties or design tokens into Figma. Values may be literals OR DTCG-style brace references ('{color.blue.600}', or set-qualified '{primitives.color.blue.600}') that resolve to variable ALIASES — first against variables created in this same call, then against existing local variables. Unresolvable references skip that value with a per-item warning (the rest of the batch still applies), so semantic collections referencing primitives no longer need raw figma_execute. " + COMPOSED_NOTE + " Here either part can also be a brace reference such as '{color.grey.900}', which counts as an alias. " + OPACITY_PERCENT_NOTE + " Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				collectionName: z
 					.string()

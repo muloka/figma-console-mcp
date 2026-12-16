@@ -73,6 +73,7 @@ import {
   type ApplyError,
   type ApplyResult,
 } from "./tokens/apply.js";
+import { composedOpacityVariableIds, convertOpacityTokens } from "./tokens/opacity.js";
 import { pairCodeTokens, tokensByDiffKey } from "./tokens/pairing.js";
 import { reconcileWithLastExport } from "./tokens/reconcile.js";
 import { dropUntrustedRecords } from "./tokens/records.js";
@@ -128,6 +129,8 @@ APPLY PHASE (full bidirectional sync): toCreate entries create missing collectio
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
 CONFLICT HANDLING: A \`merge\` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the one the file recorded at its last export (\`lastSyncedValue\`), and Figma's. A token renamed in the file is compared with the variable its recorded variableId names, so the rename lands without writing an old value over a Figma edit. Changed only in Figma: kept, and listed in \`sync.figmaEditsKept\`. Changed only in the file: written. Changed the same way on both sides: nothing to write. Changed differently on both sides: a conflict, listed in \`sync.conflicts\` with all three values and settled by \`onConflict\` (the call's, else tokens.config.json's \`conflictResolution\`, else \`ask\`). \`ask\` writes nothing at all, creates included, and returns an error listing every conflict; \`figma-wins\` keeps Figma's value in each conflicting mode and applies the token's other changes; \`code-wins\` writes the file's value; \`skip\` leaves each conflicting token whole (values, rename, scopes, code syntax) and applies the rest. A dry-run lists the conflicts; its plan leaves them out under \`ask\` and \`figma-wins\`, leaves each conflicting token out whole under \`skip\`, and has the file's values under \`code-wins\`. A mode with no recorded value (a hand-written file, or one exported from another Figma file) follows the file, and \`sync.withoutRecord\` counts those tokens. A mode the file leaves out is left as Figma has it, and an update writes only the modes whose value differs from Figma's. The record changes only on export, so until the next export a value an import wrote counts as a Figma change: a Figma edit to it, or a new edit to it in the file, reads as a conflict, and a file reverted to its last-export value reads as a Figma edit and is kept. To use a file's value anyway, set it with figma_update_variable. Export refreshes the records, but it replaces the token files' values with Figma's, so export first only when the files hold no edits you haven't imported. \`replace\` skips the compare and writes the files' values over any Figma edits.
+
+OPACITY: Figma reads a \`FLOAT\` bound to opacity as a percent. For a \`FLOAT\` the opacity rule picks (see figma_export_tokens), judged by the scopes the variable will have after the import: a number from 0 to 1 is read as a fraction and written as a percent (0.4 → 40, 1 → 100); \`"40%"\` is written as 40; a number above 1 is already a percent; and a number written as a string, such as \`"0.4"\`, is written as it is. A mode whose value is still the one its file recorded at its last export isn't converted, so a variable at 0.5% that is exported and imported back stays at 0.5%. \`opacityConverted\` lists each converted value.
 
 DRY-RUN: the default strategy, \`merge\`, writes. To preview, call with \`dryRun: true\` (or \`strategy: "dry-run"\`): the reply holds the diff plan and nothing is written. Then call again without it to apply.`;
 
@@ -620,8 +623,9 @@ async function handleImport(
   }
 
   // 7. Merge documents into a single TokenDocument (sets are concatenated;
-  //    tokens within sets are combined by path).
-  const merged = mergeDocuments(documents);
+  //    tokens within sets are combined by path). Step 10b converts its
+  //    opacities.
+  let merged = mergeDocuments(documents);
 
   // 8. Refuse an import that holds no tokens, before reading Figma: diffing
   //    nothing against Figma would plan every variable for deletion.
@@ -655,6 +659,31 @@ async function handleImport(
   const strategy: "merge" | "replace" =
     args.strategy === "replace" ? "replace" : "merge";
 
+  // 10b. An opacity written from 0 to 1 is a fraction, and Figma reads a
+  //     FLOAT bound to opacity as a percent (#85, decisions 4–7). Each one the
+  //     file changed is converted here, judged as its variable will be after
+  //     the import, and the converted document stands in for the merged one
+  //     in every later step. Only a replace delete can end a composed
+  //     colour's use of a variable, so the colours it deletes don't count.
+  //     Pairing doesn't read values, so the deletes come out the same.
+  const deletedIds = new Set<string>();
+  if (strategy === "replace") {
+    const { kept: deletes } = scopeDeletes(computeDiffPlan(figmaDoc, merged).toDelete, figmaDoc, merged, unwritableKeys);
+    for (const target of deleteTargets(deletes, figmaDoc)) if (target.variableId) deletedIds.add(target.variableId);
+  }
+  const opacity = convertOpacityTokens(
+    merged,
+    figmaDoc,
+    pairCodeTokens(figmaDoc, merged),
+    composedOpacityVariableIds(figmaPayload.variables.filter((v) => !deletedIds.has(v.id))),
+  );
+  merged = opacity.document;
+  if (opacity.converted.length > 0) {
+    parseWarnings.push(
+      `${opacity.converted.length} opacity value(s) from 0 to 1 were read as fractions and converted to percents, because Figma reads a FLOAT bound to opacity as a percent (0.4 → 40). opacityConverted lists them.`,
+    );
+  }
+
   // 11. Compare each token with its last export (#86): Figma edits the
   //     files didn't make are kept, and a value changed on both sides is a
   //     conflict that onConflict settles. Renames are compared with the
@@ -687,15 +716,10 @@ async function handleImport(
   //     says nothing about "Spacing", so replace must not read it as "delete
   //     every Spacing variable". Only replace deletes, so only replace is
   //     told what was left out.
-  if (unwritableKeys.size > 0) diff.toDelete = diff.toDelete.filter((e) => !unwritableKeys.has(e.path));
-  const held = heldCollections(figmaDoc, merged);
-  const setByDiffKey = new Map<string, string>();
-  for (const set of figmaDoc.sets) {
-    for (const t of set.tokens) setByDiffKey.set(`${set.name}::${t.path.join(".")}`, set.name);
-  }
-  const outOfScope = diff.toDelete.filter((e) => !held.has(setByDiffKey.get(e.path) ?? ""));
+  const { kept: scopedDeletes, outOfScope } = scopeDeletes(diff.toDelete, figmaDoc, merged, unwritableKeys);
+  diff.toDelete = scopedDeletes;
   if (outOfScope.length > 0) {
-    diff.toDelete = diff.toDelete.filter((e) => held.has(setByDiffKey.get(e.path) ?? ""));
+    const setByDiffKey = setNameByDiffKey(figmaDoc);
     const skippedSets = [...new Set(outOfScope.map((e) => setByDiffKey.get(e.path) ?? e.path))];
     if (strategy === "replace") parseWarnings.push(
       `${outOfScope.length} Figma variable(s) in collection(s) the token files don't name were left alone and are not candidates for deletion: ${skippedSets.slice(0, 10).join(", ")}${skippedSets.length > 10 ? ", …" : ""}. To remove them, include those collections in the import or delete them in Figma.`,
@@ -803,6 +827,7 @@ async function handleImport(
               file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
               recordsIgnored,
               sync,
+              opacityConverted: opacity.converted,
               diff: slimDiff,
               warnings: parseWarnings,
             },
@@ -980,6 +1005,8 @@ async function handleImport(
             file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
             recordsIgnored,
             sync,
+            // What was read as a fraction, not what was written (decision 8).
+            opacityConverted: opacity.converted,
             applyNote: dryRun
               ? "Dry-run only — no Figma mutations performed."
               : applyResult
@@ -1804,6 +1831,32 @@ function collectInputFiles(
 export function heldCollections(figmaDoc: TokenDocument, codeDoc: TokenDocument): Set<string> {
   const named = new Set(codeDoc.sets.filter((set) => set.tokens.length > 0).map((set) => set.name));
   return new Set(figmaDoc.sets.filter((set) => named.has(set.name)).map((set) => set.name));
+}
+
+/**
+ * The deletes replace may make: `toDelete` without the keys only dropped library aliases left
+ * out, and without the variables in collections the token files don't name (#50).
+ */
+export function scopeDeletes(
+  toDelete: Array<{ path: string }>,
+  figmaDoc: TokenDocument,
+  merged: TokenDocument,
+  unwritableKeys: ReadonlySet<string>,
+): { kept: Array<{ path: string }>; outOfScope: Array<{ path: string }> } {
+  const named = unwritableKeys.size > 0 ? toDelete.filter((e) => !unwritableKeys.has(e.path)) : toDelete;
+  const held = heldCollections(figmaDoc, merged);
+  const setByDiffKey = setNameByDiffKey(figmaDoc);
+  const inHeld = (e: { path: string }) => held.has(setByDiffKey.get(e.path) ?? "");
+  return { kept: named.filter(inHeld), outOfScope: named.filter((e) => !inHeld(e)) };
+}
+
+/** Each token's diff key (`Set::dot.path`) → its set's name. */
+function setNameByDiffKey(doc: TokenDocument): Map<string, string> {
+  const setByDiffKey = new Map<string, string>();
+  for (const set of doc.sets) {
+    for (const t of set.tokens) setByDiffKey.set(`${set.name}::${t.path.join(".")}`, set.name);
+  }
+  return setByDiffKey;
 }
 
 /** The diff keys (`Set::dot.path`) of a document's tokens. */

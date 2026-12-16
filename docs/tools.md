@@ -442,6 +442,15 @@ A token file's recorded IDs and last-export values count only when its `figmaFil
 
 A dry-run lists the conflicts without stopping. Its plan leaves them out under `ask` and `figma-wins`, leaves each conflicting token out whole under `skip`, and has the file's values under `code-wins`. The record changes only on export, so until the next export a value an import wrote counts as a Figma change: a Figma edit to it, or a new edit to it in the file, reads as a conflict, and a file reverted to its last-export value reads as a Figma edit and is kept. To use a file's value anyway, set it with figma_update_variable. Export refreshes the records, but it replaces the token files' values with Figma's, so export first only when the files hold no edits you haven't imported. `replace` doesn't compare: it writes the files' values over any Figma edits.
 
+**Opacity:** Figma reads a `FLOAT` bound to opacity as a percent. For a `FLOAT` the opacity rule picks (see `figma_export_tokens`), judged by the scopes the variable will have after the import:
+
+- a number from 0 to 1 is read as a fraction and written as a percent (0.4 → 40, 1 → 100);
+- `"40%"` is written as 40;
+- a number above 1 is already a percent;
+- a number written as a string, such as `"0.4"`, is written as it is.
+
+A mode whose value is still the one its file recorded at its last export isn't converted. So a variable at 0.5% that is exported and imported back stays at 0.5%. The reply's `opacityConverted` lists each converted value (`path`, `mode`, `from`, `to`), and a warning counts them. It lists what was read as a fraction, not what was written: a converted value can still match Figma, or be held back by a conflict.
+
 **What the apply phase does:**
 
 - ✅ `toUpdate` (value changes on existing variables): applied via the plugin bridge (`figma.variables.setValueForMode`). Multi-mode supported. Renames matched by round-trip variable ID apply as name changes on the existing variable — a token-path rename never becomes a create+delete pair. `scopes` and `codeSyntax` metadata changes apply too (a code-side absent field means "no opinion" and never resets Figma metadata). `scopes: []` shows a variable in no picker and is written as `[]`; `["ALL_SCOPES"]` is the default, and the only scoping a BOOLEAN variable accepts.
@@ -939,6 +948,8 @@ figma_create_variable({
 - **STRING**: Text `"Hello World"`
 - **BOOLEAN**: `true` or `false`
 
+**Opacity:** a `FLOAT` bound to a layer's opacity is a percent: 40 is 40%, and 0.4 is 0.4%, all but invisible.
+
 ---
 
 ### `figma_update_variable`
@@ -963,6 +974,8 @@ figma_update_variable({
 - `variableId` (required): Variable ID to update
 - `modeId` (required): Mode ID to update value in
 - `value` (required): New value (format depends on variable type)
+
+**Opacity:** a `FLOAT` bound to a layer's opacity is a percent: 40 is 40%, and 0.4 is 0.4%, all but invisible.
 
 ---
 
@@ -1124,6 +1137,8 @@ figma_batch_create_variables({
   - `description` (optional): Variable description
   - `valuesByMode` (optional): Object mapping mode IDs to values
 
+**Opacity:** a `FLOAT` bound to a layer's opacity is a percent: 40 is 40%, and 0.4 is 0.4%, all but invisible.
+
 **Returns:**
 ```json
 {
@@ -1170,6 +1185,8 @@ figma_batch_update_variables({
   - `variableId` (required): Variable ID to update
   - `modeId` (required): Mode ID to update value in
   - `value` (required): New value (COLOR: hex `"#FF0000"`, FLOAT: number, STRING: text, BOOLEAN: true/false)
+
+**Opacity:** a `FLOAT` bound to a layer's opacity is a percent: 40 is 40%, and 0.4 is 0.4%, all but invisible.
 
 **Returns:**
 ```json
@@ -1244,6 +1261,8 @@ figma_setup_design_tokens({
   - `values` (required): Object mapping **mode names** (not IDs) to values. A value can be a literal **or a DTCG brace reference** (`"{color.blue.600}"`, set-qualified forms like `"{primitives.color.blue.600}"` too) — resolved via `createVariableAlias` against both variables created in the same call and variables that already exist in the file.
 
 **Alias resolution:** creation runs in two passes — all variables are created first, then values are applied — so **forward references within one call resolve** (a semantic token can reference a primitive defined later in the same `tokens` array). An unresolvable reference warns per item and skips that value; a token none of whose values could be set counts as failed (see below). Semantic collections no longer require raw `figma_execute` scripting.
+
+**Opacity:** a `FLOAT` bound to a layer's opacity is a percent: 40 is 40%, and 0.4 is 0.4%, all but invisible.
 
 **Returns:**
 ```json

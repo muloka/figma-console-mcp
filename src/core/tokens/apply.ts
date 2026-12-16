@@ -7,7 +7,7 @@
 import { buildTokenLookup } from "./alias-resolver.js";
 import { clamp01, hexToRawRgba } from "./dialect.js";
 import { tokensByDiffKey } from "./pairing.js";
-import type { TokenDocument } from "./types.js";
+import type { Token, TokenDocument } from "./types.js";
 import { modeValue, tokenValueEqual } from "./value-equality.js";
 
 // ============================================================================
@@ -973,6 +973,15 @@ export interface CreatePlan {
 
 const WRITABLE_RESOLVED_TYPES = new Set(["COLOR", "FLOAT", "STRING", "BOOLEAN"]);
 
+/** The Figma type a create gives a token: its recorded figmaResolvedType when that's one of the six, else inferred from its type. */
+export function createResolvedType(token: Token): string {
+  const recorded = token.extensions?.["figma-console-mcp"]?.figmaResolvedType;
+  return typeof recorded === "string" &&
+    ["COLOR", "FLOAT", "STRING", "BOOLEAN", "TIMING", "EASING"].includes(recorded)
+    ? recorded
+    : inferFigmaResolvedType(token.type);
+}
+
 /**
  * Translate the diff's toCreate entries into a CreatePlan.
  *
@@ -1040,15 +1049,7 @@ export function buildCreatePlan(
         : undefined) ?? collectionByName.get(set.name);
 
     // Resolve the Figma-native type, honoring the recorded resolvedType.
-    const recorded =
-      token.extensions?.["figma-console-mcp"]?.figmaResolvedType;
-    const figmaNativeType: string =
-      typeof recorded === "string" &&
-      ["COLOR", "FLOAT", "STRING", "BOOLEAN", "TIMING", "EASING"].includes(
-        recorded,
-      )
-        ? recorded
-        : inferFigmaResolvedType(token.type);
+    const figmaNativeType = createResolvedType(token);
     if (!WRITABLE_RESOLVED_TYPES.has(figmaNativeType)) {
       warnings.push(
         `Skipped create for ${entry.path} — Figma Plugin API cannot create ${
