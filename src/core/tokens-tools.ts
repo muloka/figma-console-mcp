@@ -919,7 +919,9 @@ async function handleImport(
       }
     }
 
-    // Counted failures come first; created variables' value errors last.
+    // Counted failures come first, each created-but-failed variable's own
+    // value errors straight after its error; the value errors of variables
+    // that counted as created come last.
     acc.errors.push(...createValueErrors);
     if (writes.started) applyResult = acc;
   }

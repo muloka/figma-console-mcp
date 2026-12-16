@@ -386,7 +386,7 @@ describe("fake figma — the model", () => {
       ],
     };
     const result = await runScript(createFakeFigma(twoCollections()), buildCreateScript(plan));
-    expect(result.created).toBe(1);
+    expect(result.results[0]).toEqual(expect.objectContaining({ success: true, valuesSet: 0 }));
     expect(result.results[0].valueErrors).toEqual([
       { modeId: "mO", error: 'mode mO: fake figma: not modelled: setValueForMode("12px") on a FLOAT variable' },
     ]);
@@ -479,8 +479,6 @@ describe("fake figma — the import's scripts", () => {
 
     expect(result).toEqual({
       createdCollections: [{ name: "Brand", id: "VariableCollectionId:new:0" }],
-      created: 2,
-      failed: 0,
       // valuesSet counts literal and alias values: alias's Light alias landed in pass 2.
       results: [
         { key: "Brand::color.alias", name: "color/alias", id: "VariableID:new:0", success: true, valuesSet: 2, valueErrors: [] },
@@ -564,17 +562,13 @@ describe("fake figma — the import's scripts", () => {
     const fake = createFakeFigma(twoCollections());
     const result = await runScript(fake, buildCreateScript(plan));
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        createdCollections: [],
-        created: 1,
-        failed: 0,
-        results: [
-          { key: "Theme::color.new", name: "color/new", id: "VariableID:new:0", success: true, valuesSet: 2, valueErrors: [] },
-        ],
-        createdIds: { "Theme::color.new": "VariableID:new:0" },
-      }),
-    );
+    expect(result).toEqual({
+      createdCollections: [],
+      results: [
+        { key: "Theme::color.new", name: "color/new", id: "VariableID:new:0", success: true, valuesSet: 2, valueErrors: [] },
+      ],
+      createdIds: { "Theme::color.new": "VariableID:new:0" },
+    });
     const after = fake.snapshot();
     expect(after.variableCollections[0].variableIds).toEqual(["VariableID:1:10", "VariableID:1:11", "VariableID:new:0"]);
     expect(variableIn(after, "VariableID:new:0")).toEqual(

@@ -80,17 +80,22 @@ const twoModes = (light: string, dark: string) => ({
 /** A one-mode colour token: its mode is "Default". */
 const oneMode = (value: string) => ({ $type: "color", $value: value });
 
-/** themeState's export, edited by `change`. */
-function tokenFile(change: (doc: any) => void): string {
-  return edit(exportFrom(themeState(), "FILE")[0].content, change);
+/** `state`'s export (themeState's by default), edited by `change`. */
+function tokenFile(change: (doc: any) => void, state: FigmaState = themeState()): string {
+  return edit(exportFrom(state, "FILE")[0].content, change);
 }
 
-/** Imports `payload` into a fake over themeState that keeps what's written. */
+/** Imports `payload` into a fake over `state` (themeState by default) that keeps what's written. */
 async function importInto(
   payload: string,
-  opts: { throwOn?: (call: FakeCall) => string | undefined; strategy?: string; connector?: FigmaConnectorOptions } = {},
+  opts: {
+    state?: FigmaState;
+    throwOn?: (call: FakeCall) => string | undefined;
+    strategy?: string;
+    connector?: FigmaConnectorOptions;
+  } = {},
 ) {
-  const fake = createFakeFigma(themeState(), { throwOn: opts.throwOn });
+  const fake = createFakeFigma(opts.state ?? themeState(), { throwOn: opts.throwOn });
   const connector = figmaConnector(fake, opts.connector);
   const { res, body } = await runImportRaw(captureImportHandler(connector), {
     payload,
@@ -283,21 +288,27 @@ describe("figma_import_tokens counts created variables by #59's rule (#61)", () 
     expect(body.applyResult.errors).toHaveLength(2);
   });
 
-  it("a variable that threw after createVariable counts as failed, with its id", async () => {
+  it("a variable that threw after createVariable counts as failed, with its id, and can still be an alias target", async () => {
     const payload = tokenFile((doc) => {
       doc.theme.color.described = { ...twoModes("#111111", "#222222"), $description: "Has one" };
+      doc.theme.color.pointer = twoModes("{theme.color.described}", "#333333");
     });
     const { body, fake } = await importInto(payload, {
       throwOn: (call) => (call.method === "setDescription" ? "boom-description" : undefined),
     });
 
-    expect(body.applyResult).toEqual(expect.objectContaining({ created: 0, failed: 1 }));
+    expect(body.applyResult).toEqual(expect.objectContaining({ created: 1, failed: 1 }));
     const described = variableIn(fake, "Theme", "color/described");
     expect(described).toBeDefined();
     expect(body.applyResult.createdButFailed).toEqual([{ key: "Theme::color.described", variableId: described.id }]);
     expect(body.applyResult.errors).toEqual([
       { phase: "create", key: "Theme::color.described", variableId: described.id, error: "boom-description" },
     ]);
+    // The script records the id before the description write, so pointer's alias still lands on it.
+    expect(variableIn(fake, "Theme", "color/pointer").valuesByMode.mL).toEqual({
+      type: "VARIABLE_ALIAS",
+      id: described.id,
+    });
   });
 
   it("an update can alias a created-but-failed variable: the reference resolves to that variable's id", async () => {
@@ -324,19 +335,45 @@ describe("figma_import_tokens counts created variables by #59's rule (#61)", () 
   });
 
   it("a collection lookup that throws fails only that collection's variables, and the new collection's results and aliases come back", async () => {
+    // themeState plus a second existing collection, Accent (one mode, a1).
+    const state = themeState();
+    state.variableCollections.push({
+      id: "VariableCollectionId:2:2",
+      name: "Accent",
+      modes: [{ modeId: "a1", name: "Default" }],
+      variableIds: ["VariableID:2:20"],
+    });
+    state.variables.push({
+      id: "VariableID:2:20",
+      name: "color/ink",
+      resolvedType: "COLOR" as const,
+      variableCollectionId: "VariableCollectionId:2:2",
+      valuesByMode: { a1: black },
+    });
     const payload = tokenFile((doc) => {
       doc.theme.color.brandnew = twoModes("#111111", "#222222");
+      doc.accent.color.extra = oneMode("#ABCDEF");
       doc.Brand = { color: { base: oneMode("#FF00FF"), alias: oneMode("{brand.color.base}") } };
-    });
-    const { res, body, fake } = await importInto(payload, {
-      throwOn: (call) => (call.method === "getVariableCollectionByIdAsync" ? "boom-lookup" : undefined),
+    }, state);
+    const { res, body, fake, connector } = await importInto(payload, {
+      state,
+      throwOn: (call) =>
+        call.method === "getVariableCollectionByIdAsync" && call.collectionId === "VariableCollectionId:2:2"
+          ? "boom-lookup"
+          : undefined,
     });
 
+    // Accent's group, whose lookup throws, comes before Theme's.
+    const plan = connector.calls.find((c) => c.type === "create")!.detail;
+    expect(plan.existingCollections.map((g: any) => g.collectionId)).toEqual([
+      "VariableCollectionId:2:2",
+      "VariableCollectionId:1:1",
+    ]);
     expect(res.isError).toBeUndefined();
     const brand = fake.snapshot().variableCollections.find((c) => c.name === "Brand")!;
     expect(body.applyResult).toEqual(
       expect.objectContaining({
-        created: 2,
+        created: 3,
         createdCollections: 1,
         failed: 1,
         createdButFailed: [],
@@ -344,9 +381,14 @@ describe("figma_import_tokens counts created variables by #59's rule (#61)", () 
       }),
     );
     expect(body.applyResult.errors).toEqual([
-      { phase: "create", key: "Theme::color.brandnew", error: expect.stringContaining("boom-lookup") },
+      { phase: "create", key: "Accent::color.extra", error: expect.stringContaining("boom-lookup") },
     ]);
-    expect(variableIn(fake, "Theme", "color/brandnew")).toBeUndefined();
+    expect(variableIn(fake, "Accent", "color/extra")).toBeUndefined();
+    // The group after the one that threw still ran.
+    expect(variableIn(fake, "Theme", "color/brandnew").valuesByMode).toEqual({
+      mL: { r: 0x11 / 255, g: 0x11 / 255, b: 0x11 / 255, a: 1 },
+      mD: { r: 0x22 / 255, g: 0x22 / 255, b: 0x22 / 255, a: 1 },
+    });
     const base = variableIn(fake, "Brand", "color/base");
     expect(variableIn(fake, "Brand", "color/alias").valuesByMode).toEqual({
       [brand.modes[0].modeId]: { type: "VARIABLE_ALIAS", id: base.id },
@@ -365,9 +407,67 @@ describe("figma_import_tokens counts created variables by #59's rule (#61)", () 
     expect([...body.applyResult.createdButFailed].sort(byKey)).toEqual(
       names.map((n) => ({ key: `Brand::color.${n}`, variableId: variableIn(fake, "Brand", `color/${n}`).id })).sort(byKey),
     );
-    // Each one has its counted error and its alias's value error.
-    expect(body.applyResult.errors).toHaveLength(10);
+    // Each one has its counted error, then its alias's value error, so the
+    // 10 shown are five such pairs.
     expect(body.applyNote).toContain("applyResult.errors shows the first 10 of 24.");
+    const errors = body.applyResult.errors;
+    expect(errors).toHaveLength(10);
+    for (let i = 0; i < 10; i += 2) {
+      const { key, variableId } = errors[i];
+      expect(errors[i]).toEqual({ phase: "create", key, variableId, error: NO_VALUE_SET });
+      expect(errors[i + 1]).toEqual({
+        phase: "create",
+        key,
+        variableId,
+        modeId: firstModeOf(fake, "Brand"),
+        error: "alias: boom-alias",
+      });
+    }
+  });
+
+  it("a created-but-failed variable's reason follows its error, inside the first 10, however many updates failed", async () => {
+    // themeState plus ten more Theme variables, u1–u10, each of whose updates fails.
+    const state = themeState();
+    const updated = Array.from({ length: 10 }, (_, i) => `u${i + 1}`);
+    for (const [i, name] of updated.entries()) {
+      const id = `VariableID:1:${20 + i}`;
+      state.variableCollections[0].variableIds.push(id);
+      state.variables.push({
+        id,
+        name: `color/${name}`,
+        resolvedType: "COLOR" as const,
+        variableCollectionId: "VariableCollectionId:1:1",
+        valuesByMode: { mL: white, mD: black },
+      });
+    }
+    const payload = tokenFile((doc) => {
+      for (const name of updated) doc.theme.color[name].$value = "#123456";
+      doc.Brand = { color: { alias: oneMode("{theme.color.bg}") } };
+    }, state);
+    const { body, fake } = await importInto(payload, {
+      state,
+      throwOn: (call) =>
+        call.method === "setValueForMode" && updated.some((n) => call.variableName === `color/${n}`)
+          ? "boom-update"
+          : failAliasOn("color/alias")(call),
+    });
+
+    expect(body.applyResult).toEqual(expect.objectContaining({ created: 0, applied: 0, failed: 11 }));
+    expect(body.applyNote).toContain("applyResult.errors shows the first 10 of 12.");
+    const alias = variableIn(fake, "Brand", "color/alias");
+    const errors = body.applyResult.errors;
+    expect(errors).toHaveLength(10);
+    expect(errors.slice(0, 2)).toEqual([
+      { phase: "create", key: "Brand::color.alias", variableId: alias.id, error: NO_VALUE_SET },
+      {
+        phase: "create",
+        key: "Brand::color.alias",
+        variableId: alias.id,
+        modeId: firstModeOf(fake, "Brand"),
+        error: "alias: boom-alias",
+      },
+    ]);
+    for (const e of errors.slice(2)) expect(e).toEqual(expect.objectContaining({ phase: "update", error: "boom-update" }));
   });
 
   it("an apply whose creates all exist without values is an error, and the note says they exist", async () => {

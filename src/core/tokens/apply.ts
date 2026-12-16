@@ -1180,8 +1180,6 @@ export function buildCreateScript(plan: CreatePlan): string {
 
     return {
       createdCollections: createdCollections,
-      created: results.filter(r => r.success).length,
-      failed: results.filter(r => !r.success).length,
       results: results,
       createdIds: createdIds,
     };
@@ -1214,9 +1212,14 @@ export async function applyCreates(
   created: number;
   createdCollections: number;
   failed: number;
-  /** One per failed variable: not created, created and then a later step threw, or created with no value set. */
+  /**
+   * One per failed variable: not created, created and then a later step
+   * threw, or created with no value set. The last kind is followed straight
+   * away by its own value errors, which say why, so the reply's cap on the
+   * list keeps them with the error rather than behind every later phase's.
+   */
   errors: ApplyError[];
-  /** Each failed scope, code syntax or value on a variable that was created, whether it counts as created or failed. */
+  /** Each failed scope, code syntax or value on a variable that counted as created. */
   valueErrors: ApplyError[];
   /** The failed variables that exist, holding Figma's defaults. */
   createdButFailed: Array<{ key: string; variableId: string }>;
@@ -1265,24 +1268,23 @@ export async function applyCreates(
   const createdButFailed: Array<{ key: string; variableId: string }> = [];
   for (const r of results) {
     if (r.success) {
-      for (const e of r.valueErrors ?? []) {
-        valueErrors.push({
-          phase: "create",
-          key: r.key,
-          variableId: r.id,
-          ...(e.modeId ? { modeId: e.modeId } : {}),
-          error: e.error,
-        });
-      }
+      const own: ApplyError[] = (r.valueErrors ?? []).map((e: any) => ({
+        phase: "create",
+        key: r.key,
+        variableId: r.id,
+        ...(e.modeId ? { modeId: e.modeId } : {}),
+        error: e.error,
+      }));
       if ((r.valuesSet ?? 0) > 0) {
         created++;
+        valueErrors.push(...own);
         continue;
       }
       // Every planned variable comes from a token with a value, so none set
       // means it holds Figma's defaults: the planner skipped them all, or
-      // every write failed.
+      // every write failed. The failed writes follow, as the reason.
       createdButFailed.push({ key: r.key, variableId: r.id });
-      errors.push({ phase: "create", key: r.key, variableId: r.id, error: CREATED_WITH_NO_VALUE });
+      errors.push({ phase: "create", key: r.key, variableId: r.id, error: CREATED_WITH_NO_VALUE }, ...own);
     } else if (r.created) {
       // createVariable made it, and a later step threw.
       createdButFailed.push({ key: r.key, variableId: r.id });
