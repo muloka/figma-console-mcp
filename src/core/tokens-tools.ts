@@ -46,6 +46,7 @@ import {
   clamp01,
   convertFigmaVariablesToDocument,
   ExportTokensInputSchema,
+  FIGMA_MCP_EXTENSION_KEY,
   ImportTokensInputSchema,
   format as formatTokenDocument,
   hexToRawRgba,
@@ -87,7 +88,7 @@ ZERO-ARG USAGE: With a tokens.config.json at your project root, just call the to
 
 TARGET FILE: Reads one Figma file per call, \`fileKey\` if given, else tokens.config.json's \`figmaFile\` (a file key or figma.com URL; a branch URL names the branch), else the file active when the call starts, and fails if the plugin isn't connected in that file rather than falling back to another file.
 
-MERGE STRATEGY: Default \`strategy: "merge"\` only writes tokens that actually changed in Figma since the last sync. Use \`dry-run\` to preview what would change. Use \`replace\` to wipe and rewrite (rare; for resetting drift).
+WRITE SAFETY: Export replaces each target file's contents with what it read from Figma; it doesn't merge into them. Every check runs before the first write, for \`dry-run\` too, and a refusal writes nothing. Under any strategy it refuses a requested collectionId the file doesn't have; an export with no tokens, or a collection with no values in the requested \`modes\` (returned inline, these two are warnings); and two outputs with the same destination. Unless \`strategy\` is \`replace\`, it also refuses to overwrite an existing file it can't read; a DTCG file that isn't valid JSON, or that would be replaced by non-JSON output; a DTCG file exported from a different Figma file (a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export (a split-by-collection file speaks only for its own collection). A variable deleted in Figma drops out of the file as normal. Only DTCG files record their source Figma file (\`figmaFileKey\`), so text formats aren't checked for it.
 
 DTCG DIALECT (\`dtcgDialect\`, applies to dtcg/json-flat/json-nested outputs): legacy (default): hex-string colors, maximum compatibility (Style Dictionary v4, Tokens Studio). 2025: DTCG 2025.10 object colors/dimensions (Style Dictionary v5+). figma_import_tokens accepts BOTH dialects regardless of this setting.
 
@@ -289,6 +290,12 @@ async function handleExport(
   // 3. Normalize to the converter's expected shape.
   const payload = normalizeFigmaPayload(variableData);
 
+  // 3b. Every requested collection must be in the file read, whatever the
+  //     strategy (decision 1): a partial match written over a token file is
+  //     still data loss, just a quieter one.
+  const file = { fileKey: target.fileKey, fileName: target.fileName };
+  assertRequestedCollectionsFound(args.collectionIds, payload.collections, file);
+
   // 4. Convert to canonical TokenDocument. It records the file it was read
   //    from, the active file included.
   const { document, warnings } = convertFigmaVariablesToDocument(payload, {
@@ -302,61 +309,81 @@ async function handleExport(
   // 5. Resolve which output formats to emit.
   const targets = resolveOutputTargets(loaded?.config ?? null, args.format);
 
-  // 6. Format the document for each target.
-  const allFiles: Array<{ format: string; path: string; content: string }> = [];
+  // 6. Format the document for each output target.
+  const allFiles: Array<{
+    format: string;
+    path: string;
+    content: string;
+    splitByCollection: boolean;
+  }> = [];
   const allWarnings: string[] = [...warnings];
 
-  for (const target of targets) {
+  for (const outputTarget of targets) {
+    const splitByCollection = args.splitByCollection ?? outputTarget.splitByCollection;
     try {
       const result = formatTokenDocument(document, {
         target: {
-          ...target,
-          splitByMode: args.splitByMode ?? target.splitByMode,
-          splitByCollection: args.splitByCollection ?? target.splitByCollection,
-          prefix: args.prefix ?? target.prefix,
-          resolveAliases: args.resolveAliases ?? target.resolveAliases,
-          dtcgDialect: args.dtcgDialect ?? target.dtcgDialect,
+          ...outputTarget,
+          splitByMode: args.splitByMode ?? outputTarget.splitByMode,
+          splitByCollection,
+          prefix: args.prefix ?? outputTarget.prefix,
+          resolveAliases: args.resolveAliases ?? outputTarget.resolveAliases,
+          dtcgDialect: args.dtcgDialect ?? outputTarget.dtcgDialect,
           transforms: {
-            colorFormat: args.colorFormat ?? target.transforms?.colorFormat,
-            sizeUnit: args.sizeUnit ?? target.transforms?.sizeUnit,
-            remBase: args.remBase ?? target.transforms?.remBase,
+            colorFormat: args.colorFormat ?? outputTarget.transforms?.colorFormat,
+            sizeUnit: args.sizeUnit ?? outputTarget.transforms?.sizeUnit,
+            remBase: args.remBase ?? outputTarget.transforms?.remBase,
           },
         },
         projectRoot: loaded?.projectRoot,
       });
-      for (const file of result.files) {
-        allFiles.push({ format: target.format, ...file });
+      for (const formatted of result.files) {
+        allFiles.push({
+          format: outputTarget.format,
+          ...formatted,
+          splitByCollection: !!splitByCollection,
+        });
       }
       allWarnings.push(...result.warnings);
     } catch (err) {
       // Non-DTCG formatters throw NotImplementedError. Surface it without
       // bailing on the other targets.
       allWarnings.push(
-        `[${target.format}] ${err instanceof Error ? err.message : String(err)}`,
+        `[${outputTarget.format}] ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
 
-  // 7. If outputPath is set, write to disk. Otherwise return inline.
-  // Output routing: canonical-format files (matching config.source.canonical)
-  // go to source.dir; everything else goes to generated.dir.
+  // 7. Plan every write, check the whole plan, then write. Output routing:
+  //    outputPath wins; else canonical-format files (matching
+  //    config.source.canonical) go to source.dir and everything else to
+  //    generated.dir; else the output is returned inline. The checks run for
+  //    dry-runs too, and a refusal throws before the first write, so it
+  //    leaves every file as it was.
   const dryRun = args.strategy === "dry-run";
-  const writtenPaths: string[] = [];
+  const plan = planExportWrites(allFiles, args.outputPath, loaded);
+  allWarnings.push(...plan.warnings);
+  checkExportPlan({
+    document,
+    collections: payload.collections,
+    files: allFiles,
+    writes: plan.writes,
+    file,
+    strategy: args.strategy,
+    modes: args.modes,
+    warnings: allWarnings,
+  });
 
+  const writtenPaths: string[] = [];
   if (!dryRun) {
-    for (const file of allFiles) {
-      const base = resolveOutputBaseForFormat(
-        args.outputPath,
-        loaded,
-        file.format,
-      );
-      if (!base) continue; // No config or outputPath → caller will get content inline.
-      const fullPath = isAbsolute(file.path)
-        ? file.path
-        : join(base, file.path);
-      mkdirSync(dirname(fullPath), { recursive: true });
-      writeFileSync(fullPath, file.content, "utf-8");
-      writtenPaths.push(fullPath);
+    for (const write of plan.writes) {
+      try {
+        mkdirSync(dirname(write.fullPath), { recursive: true });
+        writeFileSync(write.fullPath, write.content, "utf-8");
+      } catch (err) {
+        throw describeExportWriteError(err, write.fullPath, writtenPaths);
+      }
+      writtenPaths.push(write.fullPath);
     }
   }
   const outputBase = writtenPaths.length > 0 ? "(multiple)" : null;
@@ -379,14 +406,20 @@ async function handleExport(
               figmaCollectionId: s.meta?.figmaCollectionId,
             })),
             outputs: dryRun
-              ? allFiles.map((f) => ({
-                  format: f.format,
-                  path: f.path,
-                  preview: f.content.slice(0, 500) + (f.content.length > 500 ? "…" : ""),
-                }))
+              ? allFiles.map((f) => {
+                  const planned = plan.writes.find(
+                    (w) => w.format === f.format && w.sourcePath === f.path,
+                  );
+                  return {
+                    format: f.format,
+                    path: f.path,
+                    ...(planned ? { wouldWriteTo: planned.fullPath } : {}),
+                    preview: f.content.slice(0, 500) + (f.content.length > 500 ? "…" : ""),
+                  };
+                })
               : outputBase
                 ? writtenPaths.map((p) => ({ writtenTo: p }))
-                : allFiles,
+                : allFiles.map(({ format, path, content }) => ({ format, path, content })),
             warnings: allWarnings,
             ...(loaded
               ? {}
@@ -853,6 +886,453 @@ function resolveOutputBaseForFormat(
     return resolve(loaded.projectRoot, loaded.config.generated.dir);
   }
   return null;
+}
+
+// ============================================================================
+// EXPORT WRITE PLAN AND CHECKS (#50 item 3)
+// ============================================================================
+
+/** The Figma file a token tool call read, as resolved for it (#67). */
+interface ReadTokenFile {
+  fileKey: string;
+  fileName: string | null;
+}
+
+/** `Figma file "<name>" (<key>)`, or `Figma file <key>` when it has no name. */
+function describeTokenFile(file: ReadTokenFile): string {
+  return file.fileName
+    ? `Figma file "${file.fileName}" (${file.fileKey})`
+    : `Figma file ${file.fileKey}`;
+}
+
+/** A single file the export is going to write, with its resolved destination. */
+export interface PlannedExportWrite {
+  format: string;
+  /** Formatter-chosen file name (e.g. `tokens.tokens.json`). */
+  sourcePath: string;
+  /** Absolute destination on disk. */
+  fullPath: string;
+  content: string;
+  /** True when this file holds one collection (a splitByCollection target). */
+  splitByCollection?: boolean;
+}
+
+/**
+ * Decide where every formatted file lands, before anything is written: joined
+ * onto outputPath when it's given, else onto the config's source.dir (the
+ * canonical format) or generated.dir (every other format). A file with
+ * neither isn't planned, and the caller returns it inline.
+ */
+export function planExportWrites(
+  files: Array<{ format: string; path: string; content: string; splitByCollection?: boolean }>,
+  outputPath: string | undefined,
+  loaded: ReturnType<typeof loadTokensConfig>,
+): { writes: PlannedExportWrite[]; warnings: string[] } {
+  const warnings: string[] = [];
+  const writes: PlannedExportWrite[] = [];
+  for (const file of files) {
+    const base = resolveOutputBaseForFormat(outputPath, loaded, file.format);
+    if (!base) continue; // No config or outputPath → caller gets content inline.
+    writes.push({
+      format: file.format,
+      sourcePath: file.path,
+      fullPath: isAbsolute(file.path) ? file.path : join(base, file.path),
+      content: file.content,
+      splitByCollection: file.splitByCollection,
+    });
+  }
+  return { writes, warnings };
+}
+
+/**
+ * Throw unless every requested collection id is in the file read, whatever
+ * the strategy (decision 1). All-or-nothing on purpose: exporting 1 of 2
+ * requested collections over an existing file is still data loss, just a
+ * quieter one.
+ */
+export function assertRequestedCollectionsFound(
+  requested: string[] | undefined,
+  available: Array<{ id: string; name?: string }>,
+  file: ReadTokenFile,
+): void {
+  if (!Array.isArray(requested) || requested.length === 0) return;
+  const have = new Set(available.map((c) => c.id));
+  const missing = requested.filter((id) => !have.has(id));
+  if (missing.length === 0) return;
+  const listed = available
+    .slice(0, 12)
+    .map((c) => `${c.name ?? "(unnamed)"} [${c.id}]`)
+    .join(", ");
+  throw new Error(
+    `[figma-console-mcp] ${missing.length} of ${requested.length} requested collection(s) not found in ${describeTokenFile(file)}: ${missing.join(", ")}. Nothing was written. ` +
+      (available.length > 0
+        ? `Collections in that file: ${listed}${available.length > 12 ? ", …" : ""}. `
+        : "That file has no variable collections. ") +
+      "Pass collectionIds from that file (figma_get_variables lists them), or name the file that has them with fileKey.",
+  );
+}
+
+/** Editors on Windows like a UTF-8 BOM; JSON.parse doesn't. */
+function stripBom(content: string): string {
+  return content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
+}
+
+/** The parsed JSON, or undefined when the content isn't JSON. */
+function parseJsonContent(content: string): { value: unknown } | undefined {
+  try {
+    return { value: JSON.parse(stripBom(content)) };
+  } catch {
+    return undefined;
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/** This tool's `$extensions` payload on a DTCG node, if it has one. */
+function mcpExtension(node: Record<string, unknown>): Record<string, unknown> | undefined {
+  const extensions = node.$extensions;
+  if (!isPlainObject(extensions)) return undefined;
+  const ours = extensions[FIGMA_MCP_EXTENSION_KEY];
+  return isPlainObject(ours) ? ours : undefined;
+}
+
+/**
+ * The Figma file key an exported DTCG file records in its root
+ * `$extensions["figma-console-mcp"].figmaFileKey`, or null when it records
+ * none (an older export, a hand-made file, or not DTCG JSON). Only DTCG files
+ * record their source (decision 2). Strips a UTF-8 BOM first.
+ */
+export function readRecordedFileKey(content: string): string | null {
+  const parsed = parseJsonContent(content);
+  if (!parsed || !isPlainObject(parsed.value)) return null;
+  const key = mcpExtension(parsed.value)?.figmaFileKey;
+  return typeof key === "string" && key ? key : null;
+}
+
+/** Number of `$value` leaves in a DTCG document; 0 when it isn't one. */
+function dtcgTokenCount(content: string): number {
+  const parsed = parseJsonContent(content);
+  if (!parsed) return 0;
+  let count = 0;
+  const walk = (node: unknown): void => {
+    if (!isPlainObject(node)) return;
+    if ("$value" in node) {
+      count++;
+      return;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (!key.startsWith("$")) walk(child);
+    }
+  };
+  walk(parsed.value);
+  return count;
+}
+
+/** Collection ids a DTCG document records (set-level and token-level). */
+function collectionIdsInDtcg(content: string): string[] {
+  const parsed = parseJsonContent(content);
+  if (!parsed) return [];
+  const ids = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (!isPlainObject(node)) return;
+    const ext = mcpExtension(node);
+    if (typeof ext?.figmaCollectionId === "string") ids.add(ext.figmaCollectionId);
+    if (typeof ext?.collectionId === "string") ids.add(ext.collectionId);
+    if ("$value" in node) return;
+    for (const [key, child] of Object.entries(node)) {
+      if (!key.startsWith("$")) walk(child);
+    }
+  };
+  walk(parsed.value);
+  return [...ids];
+}
+
+/** Tokens an overwrite would delete that the export has no authority over. */
+export interface UnmanagedTokenLoss {
+  /** Tokens with no recorded variable: added by hand, or code-only. */
+  codeOnly: string[];
+  /** Tokens recorded with a collection that isn't part of this export. */
+  otherCollections: string[];
+}
+
+/**
+ * Compare an existing DTCG token file with the content about to replace it.
+ *
+ * A token that disappears is a legitimate drop only when the export manages
+ * it: it records a variableId AND a collection in `exportedCollectionIds`,
+ * so the variable was deleted (or renamed) in Figma. Anything else that would
+ * vanish is loss nobody asked for:
+ *   • code-only tokens (no record) someone added by hand, and
+ *   • tokens from collections outside this export: a scoped export over a
+ *     shared file, or another collection's token pasted into a
+ *     split-by-collection file.
+ *
+ * Returns null when nothing unmanaged is lost, or when either side isn't
+ * JSON (CSS, SCSS and TS outputs are generated files).
+ */
+export function findUnmanagedTokenLoss(
+  existingContent: string,
+  newContent: string,
+  exportedCollectionIds: Set<string>,
+): UnmanagedTokenLoss | null {
+  const existing = parseJsonContent(existingContent);
+  const next = parseJsonContent(newContent);
+  if (!existing || !next) return null;
+
+  const collect = (
+    node: unknown,
+    path: string[],
+    out: Map<string, Record<string, unknown> | undefined>,
+  ): void => {
+    if (!isPlainObject(node)) return;
+    if ("$value" in node) {
+      out.set(path.join("."), mcpExtension(node));
+      return;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (key.startsWith("$")) continue;
+      collect(child, [...path, key], out);
+    }
+  };
+
+  const before = new Map<string, Record<string, unknown> | undefined>();
+  const after = new Map<string, Record<string, unknown> | undefined>();
+  collect(existing.value, [], before);
+  collect(next.value, [], after);
+  if (before.size === 0) return null;
+
+  const loss: UnmanagedTokenLoss = { codeOnly: [], otherCollections: [] };
+  for (const [path, record] of before) {
+    if (after.has(path)) continue;
+    if (!record || typeof record.variableId !== "string") {
+      loss.codeOnly.push(path);
+    } else if (
+      typeof record.collectionId !== "string" ||
+      !exportedCollectionIds.has(record.collectionId)
+    ) {
+      loss.otherCollections.push(path);
+    }
+    // else: recorded, its collection exported, and gone: deleted in Figma.
+  }
+  return loss.codeOnly.length + loss.otherCollections.length > 0 ? loss : null;
+}
+
+function unmanagedLossError(loss: UnmanagedTokenLoss, fullPath: string, read: string): Error {
+  const sample = (paths: string[]) =>
+    `${paths.slice(0, 5).join(", ")}${paths.length > 5 ? `, +${paths.length - 5} more` : ""}`;
+  const parts: string[] = [];
+  if (loss.otherCollections.length > 0) {
+    parts.push(
+      `${loss.otherCollections.length} token(s) from collections this export doesn't write to this file (${sample(loss.otherCollections)})`,
+    );
+  }
+  if (loss.codeOnly.length > 0) {
+    parts.push(
+      `${loss.codeOnly.length} token(s) that weren't exported from Figma, e.g. added by hand (${sample(loss.codeOnly)})`,
+    );
+  }
+  return new Error(
+    `[figma-console-mcp] Nothing was written. Overwriting "${fullPath}" with this export (read from ${read}) would delete ${parts.join(" and ")}. ` +
+      "Export replaces the whole file; it doesn't merge into it. If that isn't the file you meant to read, name the right one with fileKey or tokens.config.json's figmaFile. " +
+      'If the loss is intended, pass strategy: "replace" to overwrite anyway; otherwise export to a different path and reconcile by hand.',
+  );
+}
+
+/** `dtcg output "a.tokens.json" 3 times and css-vars output "a.tokens.json"`. */
+function describeProducers(producers: string[]): string {
+  const counts = new Map<string, number>();
+  for (const p of producers) counts.set(p, (counts.get(p) ?? 0) + 1);
+  return [...counts].map(([p, n]) => (n > 1 ? `${p} ${n} times` : p)).join(" and ");
+}
+
+/**
+ * Check a whole export plan before anything is written; throws on the first
+ * refusal. Dry-runs run it too. Refused whatever the strategy (decisions 1 and
+ * 12): an export with no tokens, or a collection with no values in the
+ * requested modes, when it would write a file (inline, both are warnings),
+ * and two outputs with one destination. Refused unless `replace`: overwriting
+ * an existing file that can't be read, a DTCG file that isn't valid JSON or
+ * would be replaced by non-JSON output, a DTCG file exported from another
+ * Figma file, and tokens the export doesn't manage.
+ */
+function checkExportPlan(opts: {
+  document: TokenDocument;
+  collections: Array<{ id: string; name?: string; modes?: Array<{ name: string }> }>;
+  files: Array<{ format: string; path: string }>;
+  writes: PlannedExportWrite[];
+  file: ReadTokenFile;
+  strategy: string | undefined;
+  modes: string[] | "all" | undefined;
+  warnings: string[];
+}): void {
+  const { document, writes } = opts;
+  const read = describeTokenFile(opts.file);
+  const writesFiles = writes.length > 0;
+
+  // An empty export (decision 1): a file of tokens with no values is as
+  // empty as a file with no tokens.
+  const totalTokens = document.sets.reduce((n, s) => n + s.tokens.length, 0);
+  if (totalTokens === 0) {
+    const check = "Check that collectionIds and modes match that file (figma_get_variables lists its collections).";
+    if (writesFiles) {
+      throw new Error(
+        `[figma-console-mcp] Nothing was written. The export read 0 tokens from ${read}, and writing it would leave ${writes.length === 1 ? `"${writes[0].fullPath}"` : `${writes.length} files`} with no tokens. ${check}`,
+      );
+    }
+    opts.warnings.push(`The export read 0 tokens from ${read}. ${check}`);
+  }
+  const emptySets = document.sets.filter(
+    (s) => s.tokens.length > 0 && s.tokens.every((t) => Object.keys(t.values).length === 0),
+  );
+  if (emptySets.length > 0) {
+    const asked = Array.isArray(opts.modes)
+      ? opts.modes.map((m) => JSON.stringify(m)).join(", ")
+      : "all";
+    const listed = emptySets
+      .map((s) => {
+        const id = s.meta?.figmaCollectionId;
+        const own = opts.collections.find((c) => c.id === id)?.modes?.map((m) => m.name) ?? [];
+        return `"${s.name}" [${id}]${own.length > 0 ? ` (its modes: ${own.join(", ")})` : ""}`;
+      })
+      .join(", ");
+    const found = `${emptySets.length} collection(s) in ${read} have no values in the requested modes (${asked}): ${listed}.`;
+    const fix = "Leave them out with collectionIds, or ask for modes they have.";
+    if (writesFiles) {
+      throw new Error(
+        `[figma-console-mcp] Nothing was written. ${found} Their tokens would have been written with empty values. ${fix}`,
+      );
+    }
+    opts.warnings.push(`${found} Their tokens are returned with empty values. ${fix}`);
+  }
+
+  // Two outputs with one destination (decision 12): planned writes by their
+  // resolved path, inline outputs by their path.
+  const planned = new Map<string, number>();
+  for (const w of writes) {
+    const key = `${w.format}\0${w.sourcePath}`;
+    planned.set(key, (planned.get(key) ?? 0) + 1);
+  }
+  const destinations = new Map<string, string[]>();
+  const produce = (destination: string, producer: string) => {
+    const list = destinations.get(destination) ?? [];
+    list.push(producer);
+    destinations.set(destination, list);
+  };
+  for (const w of writes) produce(w.fullPath, `${w.format} output "${w.sourcePath}"`);
+  for (const f of opts.files) {
+    const key = `${f.format}\0${f.path}`;
+    const left = planned.get(key) ?? 0;
+    if (left > 0) planned.set(key, left - 1);
+    else produce(`\0inline\0${f.path}`, `${f.format} output`);
+  }
+  const duplicates = [...destinations].filter(([, producers]) => producers.length > 1);
+  if (duplicates.length > 0) {
+    const listed = duplicates
+      .map(([destination, producers]) => `"${destination.replace(/^\0inline\0/, "")}" (${describeProducers(producers)})`)
+      .join("; ");
+    throw new Error(
+      `[figma-console-mcp] Nothing was written. Outputs of this export (read from ${read}) share a destination: ${listed}. ` +
+        "That happens when tokens.config.json gives a format a filename and also splits it by mode or collection, or when two modes or collections have names that become the same file name. " +
+        "Remove the filename or the split, or rename one of the modes or collections in Figma.",
+    );
+  }
+
+  if (opts.strategy === "replace") return;
+
+  // The collections a file speaks for. A split-by-collection file holds one
+  // collection, so only that one (another collection's token pasted in isn't
+  // ours to drop). Otherwise every exported collection feeds the file,
+  // including one that just lost the mode a split-by-mode file is for.
+  // Exported collections with no tokens are in no file's content, yet a
+  // token recorded with one that vanishes was still deleted in Figma.
+  const exportedCollectionIds = document.sets
+    .map((s) => s.meta?.figmaCollectionId)
+    .filter((id): id is string => typeof id === "string");
+  const emptyCollectionIds = document.sets
+    .filter((s) => s.tokens.length === 0)
+    .map((s) => s.meta?.figmaCollectionId)
+    .filter((id): id is string => typeof id === "string");
+
+  for (const write of writes) {
+    if (!existsSync(write.fullPath)) continue;
+    let existing: string;
+    try {
+      existing = readFileSync(write.fullPath, "utf-8");
+    } catch (err) {
+      throw new Error(
+        `[figma-console-mcp] Nothing was written. "${write.fullPath}" exists but couldn't be read (${err instanceof Error ? err.message : String(err)}), so what overwriting it with this export from ${read} would delete can't be checked. ` +
+          'Make it a file this server can read, or pass strategy: "replace" to overwrite it without the check.',
+      );
+    }
+
+    const recorded = readRecordedFileKey(existing);
+    if (recorded !== null && recorded !== opts.file.fileKey) {
+      throw new Error(
+        `[figma-console-mcp] Nothing was written. "${write.fullPath}" was exported from Figma file ${recorded}, but this export read ${read}. ` +
+          "Keys compare exactly, so a branch and its main file are different files. " +
+          'Export from the file it records (fileKey, or tokens.config.json\'s figmaFile), or pass strategy: "replace" to overwrite it with this file\'s tokens.',
+      );
+    }
+
+    // A DTCG target that can't be parsed (merge-conflict markers, a
+    // truncated write) can't be checked: refuse rather than overwrite it.
+    if (write.format === "dtcg" && stripBom(existing).trim() !== "" && !parseJsonContent(existing)) {
+      throw new Error(
+        `[figma-console-mcp] Nothing was written. "${write.fullPath}" isn't valid JSON (an unresolved merge conflict, or a partial write?), so what overwriting it with this export from ${read} would delete can't be checked. ` +
+          'Fix the file, or pass strategy: "replace" to overwrite it.',
+      );
+    }
+
+    // A DTCG token file must never be replaced by another kind of output:
+    // the new side isn't JSON, so the token comparison below sees no loss.
+    const existingTokens = dtcgTokenCount(existing);
+    if (existingTokens > 0 && !parseJsonContent(write.content)) {
+      throw new Error(
+        `[figma-console-mcp] Nothing was written. "${write.fullPath}" is a DTCG token file (${existingTokens} tokens), and this export from ${read} would replace it with ${write.format} output, deleting every token in it. ` +
+          `Write the ${write.format} output to another file, or pass strategy: "replace" to convert this one.`,
+      );
+    }
+
+    const loss = findUnmanagedTokenLoss(
+      existing,
+      write.content,
+      new Set(
+        write.splitByCollection
+          ? [...collectionIdsInDtcg(write.content), ...emptyCollectionIds]
+          : exportedCollectionIds,
+      ),
+    );
+    if (loss) throw unmanagedLossError(loss, write.fullPath, read);
+  }
+}
+
+/**
+ * Translate the raw fs errors a bad output location produces (a regular file
+ * where a folder is needed) into something the caller can act on, and say
+ * which files were already written before it.
+ */
+function describeExportWriteError(err: unknown, fullPath: string, written: string[]): Error {
+  const code = (err as NodeJS.ErrnoException)?.code;
+  const before =
+    written.length > 0
+      ? ` It had already written ${written.length} file(s): ${written.map((p) => `"${p}"`).join(", ")}.`
+      : "";
+  if (code === "EEXIST" || code === "ENOTDIR") {
+    return new Error(
+      `[figma-console-mcp] Cannot write "${fullPath}": part of that path already exists as a regular file, so the folder can't be created. Point outputPath at a folder.${before || " Nothing was written."}`,
+    );
+  }
+  if (code === "EISDIR") {
+    return new Error(
+      `[figma-console-mcp] Cannot write "${fullPath}": a folder already exists at that path.${before || " Nothing was written."}`,
+    );
+  }
+  if (!before) return err instanceof Error ? err : new Error(String(err));
+  return new Error(
+    `[figma-console-mcp] Cannot write "${fullPath}" (${err instanceof Error ? err.message : String(err)}).${before}`,
+  );
 }
 
 /**

@@ -367,7 +367,12 @@ figma_export_tokens({
 
 Import accepts **both** dialects unconditionally — no flag needed on `figma_import_tokens`, and mixed-dialect token files diff correctly (object colors compare equal to their hex equivalents, `{ value: 16, unit: "px" }` equals `16`).
 
-**Diff-aware merge:** Default `strategy: "merge"` only writes files whose content actually changed. Use `strategy: "dry-run"` to preview without writing. Use `strategy: "replace"` to wipe and rewrite.
+**Write safety:** Export *replaces* each target file's contents with what it read from Figma; it doesn't merge token by token. Every check below runs before the first write, for `strategy: "dry-run"` too, and a refusal leaves every file as it was.
+
+- **Refused under any strategy:** a `collectionIds` entry the file doesn't have (the error lists the collections it does have); an export with no tokens, or a collection with no values in the requested `modes` (returned inline, these two are warnings instead); and two outputs with the same destination, such as a config `filename` together with `splitByMode`.
+- **Refused unless `strategy: "replace"`:** overwriting an existing file that can't be read; a DTCG file that isn't valid JSON, or that would be replaced by non-JSON output; a DTCG file exported from a different Figma file (keys compare exactly, so a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export. A split-by-collection file speaks only for its own collection.
+
+A variable deleted in Figma drops out of the file as normal. Only DTCG files record the Figma file they came from (`figmaFileKey` in the root `$extensions`), so CSS, SCSS and the other text formats aren't checked for it. A dry-run reply gives each output's `wouldWriteTo`.
 
 **Round-trip safety:** Every exported token carries its Figma `variableId` and `collectionId` in DTCG `$extensions["figma-console-mcp"]`. Renames on either side don't create duplicates — the ID is the primary match key. Also stamps `lastSyncedValue` (per-mode snapshot) and `lastSyncedAt` so two-sided conflicts can be detected on import, plus variable `scopes` (omitted when default) and per-platform `codeSyntax` so metadata survives the round-trip.
 
