@@ -62,7 +62,7 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_rename_mode` | Rename modes |
 | | `figma_batch_create_variables` | Create up to 100 variables at once |
 | | `figma_batch_update_variables` | Update up to 100 variables at once |
-| | `figma_setup_design_tokens` | Create collection + modes + variables atomically |
+| | `figma_setup_design_tokens` | Create collection + modes + variables in one call |
 | **🔍 Design-Code Parity** | `figma_check_design_parity` | Compare Figma specs vs code implementation |
 | | `figma_generate_component_doc` | Generate component documentation from Figma + code |
 | **💬 Comments** | `figma_get_comments` | Get comments on a Figma file |
@@ -1192,7 +1192,7 @@ When some updates fail, the reply still has `success: true`, and `results` gives
 
 ### `figma_setup_design_tokens`
 
-Create a complete design token structure in one atomic operation: collection, modes, and all variables.
+Create a complete design token structure in one operation: collection, modes, and all variables.
 
 **When to Use:**
 - Setting up a new design system from scratch
@@ -1234,7 +1234,7 @@ figma_setup_design_tokens({
 
 **Parameters:**
 - `collectionName` (required): Name for the new collection
-- `modes` (required): Array of 1-40 mode names (first becomes default). The file's plan-tier mode limit applies at runtime; exceeding it returns the real ceiling as `planModeLimit` and rolls the collection back.
+- `modes` (required): Array of 1-40 non-empty mode names (first becomes default). The file's plan-tier mode limit applies at runtime; exceeding it returns the real ceiling as `planModeLimit` and rolls the collection back. Naming the first mode is rolled back with the modes: if the rename or any added mode fails, the collection is removed and the reply has `rolledBack: true` (`planModeLimit` is `null` when the error names no limit). If removing the collection fails too, the reply has `rolledBack: false` and its `collectionId`: the collection may still be in the file, with no variables. Delete it with `figma_delete_variable_collection` before running setup again, or the retry makes a second collection with the same name.
 - `tokens` (required): Array of 1-100 token definitions, each with:
   - `name` (required): Token name (use `/` for grouping)
   - `resolvedType` (required): `"COLOR"`, `"FLOAT"`, `"STRING"`, or `"BOOLEAN"`

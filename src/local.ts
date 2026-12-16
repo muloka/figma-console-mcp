@@ -220,7 +220,7 @@ section.appendChild(frame);
 When creating or updating **multiple variables**, ALWAYS prefer batch tools over repeated individual calls:
 - **figma_batch_create_variables**: Create up to 100 variables in one call (vs. N calls to figma_create_variable)
 - **figma_batch_update_variables**: Update up to 100 variable values in one call (vs. N calls to figma_update_variable)
-- **figma_setup_design_tokens**: Create a complete token system (collection + modes + variables) atomically in one call
+- **figma_setup_design_tokens**: Create a complete token system (collection + modes + variables) in one call
 
 Batch tools are 10-50x faster because they execute in a single roundtrip. Use individual tools only for one-off operations.
 

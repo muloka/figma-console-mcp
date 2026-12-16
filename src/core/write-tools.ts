@@ -1359,7 +1359,7 @@ return {
 		},
 	);
 
-	// Tool: Setup design tokens (collection + modes + variables atomically)
+	// Tool: Setup design tokens (collection + modes + variables in one call)
 	server.registerTool(
 		"figma_setup_design_tokens",
 		{
@@ -1369,11 +1369,11 @@ return {
 					.string()
 					.describe("Name for the token collection (e.g., 'Brand Tokens')"),
 				modes: z
-					.array(z.string())
+					.array(z.string().min(1))
 					.min(1)
 					.max(40)
 					.describe(
-						"Mode names (first becomes default). Example: ['Light', 'Dark']. Your Figma plan's per-collection mode limit applies at RUNTIME (e.g. Professional 10, Organization 20) — exceeding it fails cleanly with the file's real ceiling in planModeLimit and no collection left behind.",
+						"Non-empty mode names (first becomes default). Example: ['Light', 'Dark']. Your Figma plan's per-collection mode limit applies at RUNTIME (e.g. Professional 10, Organization 20) — exceeding it fails with the file's real ceiling in planModeLimit, and the collection is removed (if removing it fails, the reply says rolledBack: false and gives its collectionId).",
 					),
 				tokens: z
 					.array(
@@ -1431,29 +1431,42 @@ ${COMPOSED_VALUE_HELPER}
 const collection = figma.variables.createVariableCollection(collectionName);
 const modeMap = {};
 
-// Step 2: Set up modes - first mode uses the default mode that was auto-created
-const defaultModeId = collection.modes[0].modeId;
-collection.renameMode(defaultModeId, modeNames[0]);
-modeMap[modeNames[0]] = defaultModeId;
-
-for (let i = 1; i < modeNames.length; i++) {
-  try {
-    const newModeId = collection.addMode(modeNames[i]);
-    modeMap[modeNames[i]] = newModeId;
-  } catch (err) {
-    // Plan-limit (or other) failure AFTER the collection exists: remove the
-    // orphan so a retry cannot create twins, and hand back the ceiling the
-    // error names ("in addMode: Limited to N modes only").
-    const msg = String(err && err.message || err);
-    const m = msg.match(/Limited to (\\d+) modes/);
-    try { collection.remove(); } catch (removeErr) {}
-    return {
-      error: 'Mode "' + modeNames[i] + '" could not be added: ' + msg + ' — collection rolled back, nothing was created.',
-      planModeLimit: m ? parseInt(m[1], 10) : null,
-      requested: modeNames.length,
-      rolledBack: true
-    };
+// Step 2: Set up modes - first mode renames the default mode that was
+// auto-created, the rest are added. A failure in either comes AFTER the
+// collection exists: remove it so a retry cannot create twins, hand back the
+// ceiling a plan-limit error names ("in addMode: Limited to N modes only"),
+// and say so when the removal itself failed.
+let failedStep = '';
+try {
+  failedStep = 'The first mode could not be named "' + modeNames[0] + '": ';
+  const defaultModeId = collection.modes[0].modeId;
+  collection.renameMode(defaultModeId, modeNames[0]);
+  modeMap[modeNames[0]] = defaultModeId;
+  for (let i = 1; i < modeNames.length; i++) {
+    failedStep = 'Mode "' + modeNames[i] + '" could not be added: ';
+    modeMap[modeNames[i]] = collection.addMode(modeNames[i]);
   }
+} catch (err) {
+  const msg = String(err && err.message || err);
+  const m = msg.match(/Limited to (\\d+) modes/);
+  let rolledBack = true;
+  let removeMsg = '';
+  try {
+    collection.remove();
+  } catch (removeErr) {
+    rolledBack = false;
+    removeMsg = String(removeErr && removeErr.message || removeErr);
+  }
+  const failure = {
+    error: failedStep + msg + (rolledBack
+      ? ' — collection rolled back, nothing was created.'
+      : ' — and removing the collection failed (' + removeMsg + '), so collection "' + collectionName + '" may still be in the file.'),
+    planModeLimit: m ? parseInt(m[1], 10) : null,
+    requested: modeNames.length,
+    rolledBack: rolledBack
+  };
+  if (!rolledBack) failure.collectionId = collection.id;
+  return failure;
 }
 
 // Step 3: Create all variables FIRST (values apply in a second pass so
@@ -1652,6 +1665,16 @@ return {
 				// with its structured fields instead of spreading it into a success.
 				if (result.result?.error) {
 					const r = result.result;
+					// A rollback whose remove() threw may have left the collection
+					// in the file, so the file changed. Its hint wins over the
+					// plan-limit one; planModeLimit stays in the reply.
+					const leftBehind = r.rolledBack === false;
+					if (leftBehind) options?.onVariableWrite?.();
+					const hint = leftBehind
+						? `Collection ${r.collectionId} may still be in the file, with no variables. Delete it with figma_delete_variable_collection, in the same file (pass the same fileKey, if you gave one), before running setup again, or the retry makes a second collection with the same name.`
+						: typeof r.planModeLimit === "number"
+							? "The file's plan limits how many modes a collection can have — see planModeLimit if present."
+							: undefined;
 					return {
 						content: [
 							{
@@ -1667,8 +1690,9 @@ return {
 									...(r.rolledBack !== undefined
 										? { rolledBack: r.rolledBack }
 										: {}),
+									...(leftBehind ? { collectionId: r.collectionId } : {}),
 									message: "Design token setup failed",
-									hint: "The file's plan limits how many modes a collection can have — see planModeLimit if present.",
+									...(hint !== undefined ? { hint } : {}),
 								}),
 							},
 						],

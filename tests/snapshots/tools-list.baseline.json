@@ -1244,9 +1244,10 @@
           "maxItems": 40,
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
-          "description": "Mode names (first becomes default). Example: ['Light', 'Dark']. Your Figma plan's per-collection mode limit applies at RUNTIME (e.g. Professional 10, Organization 20) — exceeding it fails cleanly with the file's real ceiling in planModeLimit and no collection left behind."
+          "description": "Non-empty mode names (first becomes default). Example: ['Light', 'Dark']. Your Figma plan's per-collection mode limit applies at RUNTIME (e.g. Professional 10, Organization 20) — exceeding it fails with the file's real ceiling in planModeLimit, and the collection is removed (if removing it fails, the reply says rolledBack: false and gives its collectionId)."
         },
         "tokens": {
           "minItems": 1,

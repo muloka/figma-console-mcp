@@ -1,4 +1,5 @@
 import { asRegisterTool } from "./helpers/as-register-tool";
+import { createFakeFigma, runScript, type FakeCall } from "./helpers/fake-figma";
 import { registerWriteTools } from "../src/core/write-tools";
 
 interface RegisteredTool {
@@ -55,6 +56,7 @@ describe("figma_setup_design_tokens structured script errors", () => {
 		expect(b.planModeLimit).toBe(10);
 		expect(b.requested).toBe(12);
 		expect(b.rolledBack).toBe(true);
+		expect(b.hint).toContain("plan");
 		expect(b.success).toBeUndefined();
 	});
 
@@ -103,6 +105,15 @@ describe("figma_setup_design_tokens structured script errors", () => {
 		expect(modesSchema.safeParse(Array(41).fill("m")).success).toBe(false);
 	});
 
+	it("modes schema refuses an empty mode name", () => {
+		const server = createMockServer();
+		registerWriteTools(server as any, async () => ({}));
+		const modesSchema = server._getTool("figma_setup_design_tokens").schema
+			.modes;
+		expect(modesSchema.safeParse(["Light", ""]).success).toBe(false);
+		expect(modesSchema.safeParse(["Light"]).success).toBe(true);
+	});
+
 	it("batch-create failure rows identify already-created variables", async () => {
 		const executeCodeViaUI = jest
 			.fn()
@@ -116,5 +127,88 @@ describe("figma_setup_design_tokens structured script errors", () => {
 		const script: string = executeCodeViaUI.mock.calls[0][0];
 		expect(script).toContain("created: true");
 		expect(script).toContain("valueSet: false");
+	});
+});
+
+describe("figma_setup_design_tokens rollback, run against the fake figma (#83)", () => {
+	// Runs setup's real script against a fake figma over an empty file, as
+	// runAgainst does in tests/write-tools.test.ts.
+	async function runSetup(throwOn: (call: FakeCall) => string | undefined) {
+		const fake = createFakeFigma({ variableCollections: [], variables: [] }, { throwOn });
+		const onVariableWrite = jest.fn();
+		const server = createMockServer();
+		registerWriteTools(
+			server as any,
+			async () => ({
+				executeCodeViaUI: async (script: string) => ({ success: true, result: await runScript(fake, script) }),
+			}),
+			{ onVariableWrite },
+		);
+		const result = await server._getTool("figma_setup_design_tokens").handler(SETUP_ARGS);
+		const createdId = fake.calls.find((c) => c.method === "createVariableCollection")?.collectionId;
+		return { result, b: body(result), fake, onVariableWrite, createdId };
+	}
+
+	it("a throwing rename removes the collection, reports rolledBack, and gives no plan-limit hint", async () => {
+		const { result, b, fake, onVariableWrite } = await runSetup((call) =>
+			call.method === "renameMode" ? "in renameMode: boom" : undefined,
+		);
+		expect(result.isError).toBe(true);
+		expect(b.rolledBack).toBe(true);
+		expect(b.error).toContain('The first mode could not be named "A": in renameMode: boom');
+		expect(b.error).toContain("collection rolled back, nothing was created.");
+		expect(b.planModeLimit).toBeNull();
+		expect(b.hint).toBeUndefined();
+		expect(b.collectionId).toBeUndefined();
+		expect(onVariableWrite).not.toHaveBeenCalled();
+		expect(fake.snapshot().variableCollections).toEqual([]);
+	});
+
+	it("a throwing remove() reports rolledBack: false, the collection id, and how to remove it", async () => {
+		const { result, b, fake, onVariableWrite, createdId } = await runSetup((call) => {
+			if (call.method === "addMode") return "in addMode: Limited to 4 modes only";
+			if (call.method === "removeCollection") return "in remove: boom";
+			return undefined;
+		});
+		expect(result.isError).toBe(true);
+		expect(createdId).toBeDefined();
+		expect(b.rolledBack).toBe(false);
+		expect(b.collectionId).toBe(createdId);
+		expect(b.error).toContain('Mode "B" could not be added: in addMode: Limited to 4 modes only');
+		expect(b.error).toContain('removing the collection failed (in remove: boom), so collection "c" may still be in the file');
+		expect(b.hint).toContain(`Collection ${createdId} may still be in the file`);
+		expect(b.hint).toContain("figma_delete_variable_collection");
+		expect(b.hint).not.toContain("plan limits");
+		expect(b.planModeLimit).toBe(4);
+		expect(b.requested).toBe(2);
+		expect(onVariableWrite).toHaveBeenCalledTimes(1);
+		expect(fake.snapshot().variableCollections.map((c) => c.id)).toEqual([createdId]);
+	});
+
+	it("a throwing remove() after a failed rename reports rolledBack: false too", async () => {
+		const { b, fake, createdId } = await runSetup((call) => {
+			if (call.method === "renameMode") return "in renameMode: boom";
+			if (call.method === "removeCollection") return "in remove: boom";
+			return undefined;
+		});
+		expect(b.rolledBack).toBe(false);
+		expect(b.collectionId).toBe(createdId);
+		expect(b.error).toContain('The first mode could not be named "A": in renameMode: boom');
+		expect(b.error).toContain("may still be in the file");
+		expect(b.planModeLimit).toBeNull();
+		expect(b.hint).toContain("figma_delete_variable_collection");
+		expect(fake.snapshot().variableCollections.map((c) => c.id)).toEqual([createdId]);
+	});
+
+	it("gives the plan-limit hint only with planModeLimit", async () => {
+		const { result, b, fake } = await runSetup((call) =>
+			call.method === "addMode" ? "in addMode: boom" : undefined,
+		);
+		expect(result.isError).toBe(true);
+		expect(b.error).toContain('Mode "B" could not be added: in addMode: boom');
+		expect(b.rolledBack).toBe(true);
+		expect(b.planModeLimit).toBeNull();
+		expect(b.hint).toBeUndefined();
+		expect(fake.snapshot().variableCollections).toEqual([]);
 	});
 });
