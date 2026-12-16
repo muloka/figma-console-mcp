@@ -612,9 +612,7 @@ describe("fake figma — the import's scripts", () => {
     const result = await runScript(fake, buildUpdateScript(updates));
 
     expect(result).toEqual({
-      applied: 1,
-      failed: 0,
-      results: [{ key: "Theme::color.brand", id: "VariableID:1:10", name: "color/brand", success: true, appliedModes: 2 }],
+      results: [{ key: "Theme::color.brand", id: "VariableID:1:10", name: "color/brand", success: true }],
     });
     const primary = variableIn(fake.snapshot(), "VariableID:1:10")!;
     expect(primary.name).toBe("color/brand");

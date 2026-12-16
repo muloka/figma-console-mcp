@@ -289,6 +289,7 @@ function convertVariable(
     );
   }
 
+  const scopes = exportedScopes(variable.scopes);
   return {
     path,
     type,
@@ -310,12 +311,11 @@ function convertVariable(
         ...(Object.keys(springByMode).length > 0 ? { spring: springByMode } : {}),
         ...(Object.keys(composedByMode).length > 0 ? { composed: composedByMode } : {}),
         // Scopes: stash only when NON-default. ["ALL_SCOPES"] (Figma's
-        // default) and empty/absent arrays are omitted so pre-existing
-        // exports stay byte-identical. codeSyntax: stash only when
-        // non-empty, same reasoning.
-        ...(hasNonDefaultScopes(variable.scopes)
-          ? { scopes: [...variable.scopes!] }
-          : {}),
+        // default) and an absent field are omitted so pre-existing exports
+        // stay byte-identical. [] isn't the default: it shows the variable
+        // in no picker, so it's written as [] (#72). codeSyntax: stash only
+        // when non-empty, same reasoning.
+        ...(scopes !== undefined ? { scopes } : {}),
         ...(variable.codeSyntax && Object.keys(variable.codeSyntax).length > 0
           ? { codeSyntax: { ...variable.codeSyntax } }
           : {}),
@@ -331,12 +331,13 @@ function convertVariable(
 }
 
 /**
- * True when a variable's scopes array is meaningfully restrictive — i.e.
- * present, non-empty, and not just the default ["ALL_SCOPES"].
+ * The scopes export writes: undefined for absent and ["ALL_SCOPES"]; otherwise a copy, [] included.
+ * `[]` shows the variable in no picker, so it isn't the default (#72).
  */
-function hasNonDefaultScopes(scopes: string[] | undefined): boolean {
-  if (!Array.isArray(scopes) || scopes.length === 0) return false;
-  return !(scopes.length === 1 && scopes[0] === "ALL_SCOPES");
+function exportedScopes(scopes: string[] | undefined): string[] | undefined {
+  if (!Array.isArray(scopes)) return undefined;
+  if (scopes.length === 1 && scopes[0] === "ALL_SCOPES") return undefined;
+  return [...scopes];
 }
 
 function mapResolvedType(

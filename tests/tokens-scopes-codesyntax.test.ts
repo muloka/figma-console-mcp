@@ -3,8 +3,9 @@
  * pipeline (export → DTCG → parse → diff → apply):
  *
  *   - Converter stashes non-default scopes and non-empty codeSyntax in
- *     $extensions["figma-console-mcp"]; ALL_SCOPES / empty are OMITTED so
- *     output for unscoped variables stays byte-identical.
+ *     $extensions["figma-console-mcp"]; ALL_SCOPES and an absent field are
+ *     OMITTED so output for unscoped variables stays byte-identical. `[]` (in
+ *     no picker) is its own value and is written (#72).
  *   - Full round-trip (both dialects) diffs as unchanged — no false
  *     positives on scoped variables.
  *   - Diff detects scope changes (order-insensitively) and codeSyntax
@@ -12,6 +13,8 @@
  *     Figma-side metadata).
  *   - Apply payloads carry `scopes` (wholesale) and `codeSyntax`
  *     ({ set, remove }) writes; newly-created variables carry them too.
+ *   - An update whose write threw after others landed counts as partly
+ *     applied, and its error says which landed (#72, decision 10).
  */
 
 import { asRegisterTool } from "./helpers/as-register-tool";
@@ -27,7 +30,14 @@ import {
   makeAliasIdResolver,
   registerImportTokensTool,
 } from "../src/core/tokens-tools.js";
-import { makeMockConnector } from "./helpers/token-bridge";
+import {
+  createFakeFigma,
+  figmaConnector,
+  type FakeCall,
+  type FakeFigma,
+  type FigmaState,
+} from "./helpers/fake-figma";
+import { edit, exportFrom, makeMockConnector, runImportRaw } from "./helpers/token-bridge";
 
 // ============================================================================
 // Fixtures & helpers
@@ -424,5 +434,312 @@ describe("scopes/codeSyntax — apply phase", () => {
     expect(def.scopes).toEqual(["TEXT_FILL"]);
     expect(def.codeSyntax).toEqual({ WEB: "var(--scoped)" });
     expect(res.applyResult.created).toBe(1);
+  });
+});
+
+// ============================================================================
+// Empty scopes (#72): [] shows a variable in no picker, and is its own value
+// ============================================================================
+
+const red = { r: 1, g: 0, b: 0, a: 1 }; // #FF0000
+const green = { r: 0, g: 1, b: 0, a: 1 }; // #00FF00
+const blue = { r: 0, g: 0, b: 1, a: 1 }; // #0000FF
+const cyan = { r: 0, g: 1, b: 1, a: 1 }; // #00FFFF
+const white = { r: 1, g: 1, b: 1, a: 1 }; // #FFFFFF
+
+/**
+ * The target file for the #72 tests: Theme (one mode, m1) with a COLOR
+ * variable at each scoping export tells apart, and a BOOLEAN one.
+ */
+function scopesState(): FigmaState {
+  const inTheme = { resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:1:1" };
+  return {
+    variableCollections: [
+      {
+        id: "VariableCollectionId:1:1",
+        name: "Theme",
+        modes: [{ modeId: "m1", name: "Default" }],
+        variableIds: ["VariableID:1:10", "VariableID:1:11", "VariableID:1:12", "VariableID:1:13", "VariableID:1:14"],
+      },
+    ],
+    variables: [
+      { ...inTheme, id: "VariableID:1:10", name: "color/hidden", valuesByMode: { m1: red }, scopes: [] },
+      { ...inTheme, id: "VariableID:1:11", name: "color/all", valuesByMode: { m1: green }, scopes: ["ALL_SCOPES"] },
+      { ...inTheme, id: "VariableID:1:12", name: "color/restricted", valuesByMode: { m1: blue }, scopes: ["TEXT_FILL", "STROKE_COLOR"] },
+      // No scopes field, as from a payload that doesn't send them.
+      { ...inTheme, id: "VariableID:1:13", name: "color/plain", valuesByMode: { m1: white } },
+      {
+        id: "VariableID:1:14",
+        name: "flag/on",
+        resolvedType: "BOOLEAN" as const,
+        variableCollectionId: "VariableCollectionId:1:1",
+        valuesByMode: { m1: false },
+        scopes: ["ALL_SCOPES"],
+      },
+    ],
+  };
+}
+
+/** A token's figma-console-mcp extension in a parsed token file. */
+const ext = (token: any): any => token.$extensions["figma-console-mcp"];
+
+/** scopesState's export, as export writes it. */
+const exported = (): string => exportFrom(scopesState(), "FILE")[0].content;
+
+/** scopesState's export, edited by `change`. */
+const tokenFile = (change: (doc: any) => void): string => edit(exported(), change);
+
+/** Imports `payload` into a fake over scopesState that keeps what's written. */
+async function importInto(payload: string, throwOn?: (call: FakeCall) => string | undefined) {
+  const fake = createFakeFigma(scopesState(), { throwOn });
+  const connector = figmaConnector(fake);
+  const { res, body } = await runImportRaw(captureImportHandler(connector), {
+    payload,
+    dryRun: false,
+    strategy: "merge",
+  });
+  return { res, body, fake, connector };
+}
+
+/** The variable with `id` (or, given a name, the one with that name) as the fake holds it now. */
+function variableIn(fake: FakeFigma, by: { id?: string; name?: string }): any {
+  return fake.snapshot().variables.find((v) => (by.id ? v.id === by.id : v.name === by.name));
+}
+
+describe("empty scopes (#72)", () => {
+  it("exports scopes [] for a variable at [], and nothing for ALL_SCOPES or no scopes field", () => {
+    const theme = JSON.parse(exported()).theme;
+    expect(ext(theme.color.hidden).scopes).toEqual([]);
+    expect(ext(theme.color.all)).not.toHaveProperty("scopes");
+    expect(ext(theme.color.plain)).not.toHaveProperty("scopes");
+    expect(ext(theme.flag.on)).not.toHaveProperty("scopes");
+  });
+
+  it("an export, then an import, of a variable at [] sends nothing", async () => {
+    const payload = exported();
+    expect(ext(JSON.parse(payload).theme.color.hidden).scopes).toEqual([]);
+
+    const { res, body, fake, connector } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    expect(body.mode).toBe("no-changes");
+    expect(connector.calls).toEqual([]);
+    expect(fake.calls).toEqual([]);
+    expect(variableIn(fake, { id: "VariableID:1:10" }).scopes).toEqual([]);
+  });
+
+  it("a token at [] against a variable at ALL_SCOPES writes [], and the variable reads []", async () => {
+    const payload = tokenFile((doc) => {
+      ext(doc.theme.color.all).scopes = [];
+    });
+
+    const { res, body, fake, connector } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    expect(connector.calls.map((c) => c.type)).toEqual(["update"]);
+    expect(connector.calls[0].detail).toEqual([
+      expect.objectContaining({ variableId: "VariableID:1:11", valuesByMode: {}, scopes: [] }),
+    ]);
+    expect(body.applyResult).toEqual(expect.objectContaining({ applied: 1, failed: 0, errors: [] }));
+    expect(variableIn(fake, { id: "VariableID:1:11" }).scopes).toEqual([]);
+  });
+
+  it("a token at [] against a restricted variable writes [], not ALL_SCOPES", async () => {
+    const payload = tokenFile((doc) => {
+      ext(doc.theme.color.restricted).scopes = [];
+    });
+
+    const { res, body, fake, connector } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    expect(connector.calls[0].detail).toEqual([
+      expect.objectContaining({ variableId: "VariableID:1:12", valuesByMode: {}, scopes: [] }),
+    ]);
+    expect(body.applyResult).toEqual(expect.objectContaining({ applied: 1, failed: 0, errors: [] }));
+    expect(variableIn(fake, { id: "VariableID:1:12" }).scopes).toEqual([]);
+  });
+
+  it("a token at [] is created at []", async () => {
+    const payload = tokenFile((doc) => {
+      doc.theme.color.fresh = {
+        $type: "color",
+        $value: "#0000FF",
+        $extensions: { "figma-console-mcp": { scopes: [] } },
+      };
+    });
+
+    const { res, body, fake, connector } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    // Both of buildCreatePlan's checks let [] through to the definition.
+    const plan = connector.calls.find((c) => c.type === "create")!.detail;
+    expect(plan.existingCollections).toEqual([
+      {
+        collectionId: "VariableCollectionId:1:1",
+        variables: [expect.objectContaining({ key: "Theme::color.fresh", scopes: [] })],
+      },
+    ]);
+    expect(body.applyResult).toEqual(expect.objectContaining({ created: 1, failed: 0, errors: [] }));
+    const fresh = variableIn(fake, { name: "color/fresh" });
+    expect(fresh.scopes).toEqual([]);
+    expect(fresh.valuesByMode).toEqual({ m1: blue });
+  });
+
+  // Review Focus 1: an export from before 0.6.11 left scopes out for [].
+  it("a token with no scopes field leaves a variable at [] alone", async () => {
+    const payload = tokenFile((doc) => {
+      const hidden = doc.theme.color.hidden;
+      delete ext(hidden).scopes;
+      hidden.$value = "#00FFFF"; // so an update is sent
+    });
+
+    const { res, body, fake, connector } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    expect(connector.calls.map((c) => c.type)).toEqual(["update"]);
+    expect(connector.calls[0].detail).toHaveLength(1);
+    expect(connector.calls[0].detail[0].variableId).toBe("VariableID:1:10");
+    expect(connector.calls[0].detail[0]).not.toHaveProperty("scopes");
+    expect(fake.calls.map((c) => c.method)).toEqual(["setValueForMode"]);
+    expect(body.applyResult).toEqual(expect.objectContaining({ applied: 1, failed: 0, errors: [] }));
+    const hidden = variableIn(fake, { id: "VariableID:1:10" });
+    expect(hidden.valuesByMode).toEqual({ m1: cyan });
+    expect(hidden.scopes).toEqual([]);
+  });
+});
+
+// ============================================================================
+// Partly applied updates (#72, decision 10)
+// ============================================================================
+
+describe("partly applied updates (#72)", () => {
+  const PARTLY_APPLIED_NOTE =
+    "1 update(s) partly applied: a write failed after others had landed, and applyResult.errors says which landed.";
+
+  /** flag/on renamed to flag/enabled, set to true, and scoped to [], which a BOOLEAN refuses. */
+  const renamedFlag = () =>
+    tokenFile((doc) => {
+      const flag = doc.theme.flag.on;
+      delete doc.theme.flag.on;
+      flag.$value = true;
+      ext(flag).scopes = [];
+      doc.theme.flag.enabled = flag;
+    });
+
+  it("a BOOLEAN token at [] whose rename and value landed reads as partly applied", async () => {
+    const { res, body, fake } = await importInto(renamedFlag());
+
+    expect(res.isError).toBeUndefined();
+    expect(body.success).toBe(true);
+    expect(body.applyResult).toEqual(
+      expect.objectContaining({ partlyApplied: 1, applied: 0, renamed: 0, failed: 0 }),
+    );
+    expect(body.applyResult.errors).toEqual([
+      {
+        phase: "update",
+        key: "Theme::flag.enabled",
+        variableId: "VariableID:1:14",
+        landed: { renamed: true, modes: ["m1"], scopes: false, codeSyntax: [] },
+        error: expect.stringContaining("Invalid scope for this variable type"),
+      },
+    ]);
+    expect(body.applyNote).toContain(PARTLY_APPLIED_NOTE);
+
+    const flag = variableIn(fake, { id: "VariableID:1:14" });
+    expect(flag.name).toBe("flag/enabled");
+    expect(flag.valuesByMode).toEqual({ m1: true });
+    expect(flag.scopes).toEqual(["ALL_SCOPES"]);
+  });
+
+  it("an update whose first write throws is failed, with nothing landed", async () => {
+    const { res, body, fake } = await importInto(renamedFlag(), (call) =>
+      call.method === "setName" ? "boom-rename" : undefined,
+    );
+
+    // Nothing was written, so the apply is an error.
+    expect(res.isError).toBe(true);
+    expect(body.applyResult).toEqual(
+      expect.objectContaining({ partlyApplied: 0, applied: 0, renamed: 0, failed: 1 }),
+    );
+    expect(body.applyResult.errors).toEqual([
+      { phase: "update", key: "Theme::flag.enabled", variableId: "VariableID:1:14", error: "boom-rename" },
+    ]);
+    expect(body.applyNote).not.toContain("partly applied");
+
+    const flag = variableIn(fake, { id: "VariableID:1:14" });
+    expect(flag.name).toBe("flag/on");
+    expect(flag.valuesByMode).toEqual({ m1: false });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("a write that throws after the value, the scopes and a code syntax landed lists each in landed", async () => {
+    const payload = tokenFile((doc) => {
+      const all = doc.theme.color.all;
+      all.$value = "#0000FF";
+      ext(all).scopes = [];
+      ext(all).codeSyntax = { WEB: "var(--all)", ANDROID: "allColor" };
+    });
+    const { res, body, fake } = await importInto(payload, (call) =>
+      call.method === "setVariableCodeSyntax" && (call.value as any).platform === "ANDROID"
+        ? "boom-android"
+        : undefined,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(body.applyResult).toEqual(
+      expect.objectContaining({ partlyApplied: 1, applied: 0, failed: 0 }),
+    );
+    expect(body.applyResult.errors).toEqual([
+      {
+        phase: "update",
+        key: "Theme::color.all",
+        variableId: "VariableID:1:11",
+        landed: { renamed: false, modes: ["m1"], scopes: true, codeSyntax: ["WEB"] },
+        error: "boom-android",
+      },
+    ]);
+    const all = variableIn(fake, { id: "VariableID:1:11" });
+    expect(all.valuesByMode).toEqual({ m1: blue });
+    expect(all.scopes).toEqual([]);
+    expect(all.codeSyntax).toEqual({ WEB: "var(--all)" });
+  });
+
+  it("a partly applied update counts as written, so a failure beside it isn't an error reply", async () => {
+    // flag is partly applied (its [] is refused); color/all's only write throws.
+    const payload = edit(renamedFlag(), (doc) => {
+      doc.theme.color.all.$value = "#0000FF";
+    });
+    const { res, body } = await importInto(payload, (call) =>
+      call.method === "setValueForMode" && call.variableId === "VariableID:1:11" ? "boom-value" : undefined,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(body.success).toBe(true);
+    expect(body.applyResult).toEqual(
+      expect.objectContaining({ created: 0, applied: 0, renamed: 0, deleted: 0, partlyApplied: 1, failed: 1 }),
+    );
+    expect(body.applyNote).toContain(PARTLY_APPLIED_NOTE);
+  });
+
+  it("a BOOLEAN token at [] is created with its values, and its scopes error is listed", async () => {
+    const payload = tokenFile((doc) => {
+      doc.theme.flag.fresh = {
+        $type: "boolean",
+        $value: true,
+        $extensions: { "figma-console-mcp": { scopes: [] } },
+      };
+    });
+
+    const { res, body, fake } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    const fresh = variableIn(fake, { name: "flag/fresh" });
+    expect(body.applyResult).toEqual(
+      expect.objectContaining({ created: 1, failed: 0, createdButFailed: [] }),
+    );
+    expect(body.applyResult.errors).toEqual([
+      {
+        phase: "create",
+        key: "Theme::flag.fresh",
+        variableId: fresh.id,
+        error: "scopes: in set_scopes: Invalid scope for this variable type",
+      },
+    ]);
+    expect(fresh.valuesByMode).toEqual({ m1: true });
+    expect(fresh.scopes).toEqual(["ALL_SCOPES"]);
   });
 });

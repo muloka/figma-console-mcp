@@ -157,11 +157,13 @@ export interface FigmaMcpExtensions {
    */
   composed?: Record<string, { color: string; opacity: string | number }>;
   /**
-   * Figma variable scopes (e.g. ["FILL_COLOR", "STROKE_COLOR"]). OMITTED
-   * when the variable has the default scoping (["ALL_SCOPES"] or empty) so
-   * legacy output stays byte-identical. Import semantics: an absent field
-   * means "no opinion" (never resets Figma-side scopes); an explicit
-   * ["ALL_SCOPES"] resets to the default.
+   * Figma variable scopes (e.g. ["TEXT_FILL", "STROKE_COLOR"]). OMITTED
+   * when the variable has the default scoping (["ALL_SCOPES"], or no scopes
+   * field) so legacy output stays byte-identical. `[]` isn't the default: it
+   * shows the variable in no picker, and is written as `[]` (#72). Import
+   * semantics: an absent field means "no opinion" (never resets Figma-side
+   * scopes); an explicit ["ALL_SCOPES"] resets to the default, and `[]` sets
+   * `[]`, which a BOOLEAN variable refuses.
    */
   scopes?: string[];
   /**

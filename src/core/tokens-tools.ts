@@ -121,7 +121,7 @@ TARGET FILE: Reads and writes one Figma file per call, \`fileKey\` if given, els
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
-APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land.
+APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. \`scopes: []\` shows a variable in no picker and is written as \`[]\`; \`["ALL_SCOPES"]\` is the default, and the only scoping a BOOLEAN variable accepts. An update that failed after some of its writes landed counts as partly applied. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land.
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
@@ -820,6 +820,7 @@ async function handleImport(
       createdCollections: 0,
       renamed: 0,
       deleted: 0,
+      partlyApplied: 0,
       failed: 0,
       errors: [],
       createdButFailed: [],
@@ -906,8 +907,11 @@ async function handleImport(
         acc.renamed += renamedOk;
         // `applied` counts successful non-rename update entries; a rename
         // entry (even one that also carried value changes) counts once,
-        // under `renamed`.
+        // under `renamed`. An update that only partly applied, rename or
+        // not, counts once under `partlyApplied`: its error's `landed` says
+        // whether the rename landed (decision 10).
         acc.applied += updateResult.applied - renamedOk;
+        acc.partlyApplied += updateResult.partlyApplied;
         acc.failed += updateResult.failed;
         acc.errors.push(...updateResult.errors);
         acc.timedOut ||= updateResult.timedOut;
@@ -988,6 +992,9 @@ async function handleImport(
                       ? `Renamed ${applyResult.renamed} variable(s).`
                       : null,
                     `Applied ${applyResult.applied} value update(s).`,
+                    applyResult.partlyApplied > 0
+                      ? `${applyResult.partlyApplied} update(s) partly applied: a write failed after others had landed, and applyResult.errors says which landed.`
+                      : null,
                     keptNote,
                     applyResult.deleted > 0
                       ? `Deleted ${applyResult.deleted} variable(s) (replace strategy).`
@@ -1045,6 +1052,7 @@ async function handleImport(
                   createdCollections: applyResult.createdCollections,
                   renamed: applyResult.renamed,
                   deleted: applyResult.deleted,
+                  partlyApplied: applyResult.partlyApplied,
                   failed: applyResult.failed,
                   errors: applyResult.errors.slice(0, MAX_REPLY_ERRORS),
                   createdButFailed: applyResult.createdButFailed,
@@ -2111,10 +2119,14 @@ function codeModesMatchFigma(
  * Semantics (deliberately merge-friendly):
  *   - Code-side ABSENT field = "no opinion" — never a change, so token files
  *     that predate this feature (or hand-authored files without extensions)
- *     can't silently reset Figma-side scopes/codeSyntax.
- *   - Scopes compare order-insensitively; []/["ALL_SCOPES"]/absent all
- *     normalize to the default (export omits the default, so a round-trip of
- *     an ALL_SCOPES variable is absent on both sides → unchanged).
+ *     can't silently reset Figma-side scopes/codeSyntax. Exports before
+ *     0.6.11 left a variable's [] out, so they can't reset it either.
+ *   - Scopes compare order-insensitively. A Figma-side absent field and
+ *     ["ALL_SCOPES"] both mean the default (export omits the default, so a
+ *     round-trip of an ALL_SCOPES variable is absent on both sides →
+ *     unchanged). [] is its own value, a variable in no picker (#72): it
+ *     differs from the default, and export writes it, so a round-trip of a
+ *     variable at [] is [] on both sides → unchanged.
  *   - codeSyntax compares by deep equality ({} counts as an explicit "clear
  *     every platform" opinion; absent counts as no opinion).
  */
@@ -2161,15 +2173,13 @@ function diffVariableMeta(
 }
 
 /**
- * Normalize a scopes array to a sorted, default-collapsed form: absent,
- * empty, and ["ALL_SCOPES"] all mean "the default scoping" in Figma.
+ * Normalize a scopes array for comparison: absent (not an array) means the
+ * default, ["ALL_SCOPES"]; any array is its strings, sorted. So [] stays []:
+ * it shows the variable in no picker, which isn't the default (#72).
  */
 function normalizeScopesForComparison(scopes: unknown): string[] {
-  if (!Array.isArray(scopes) || scopes.length === 0) return ["ALL_SCOPES"];
-  const cleaned = scopes.filter((s): s is string => typeof s === "string");
-  if (cleaned.length === 0) return ["ALL_SCOPES"];
-  if (cleaned.length === 1 && cleaned[0] === "ALL_SCOPES") return ["ALL_SCOPES"];
-  return [...cleaned].sort();
+  if (!Array.isArray(scopes)) return ["ALL_SCOPES"];
+  return scopes.filter((s): s is string => typeof s === "string").sort();
 }
 
 export {

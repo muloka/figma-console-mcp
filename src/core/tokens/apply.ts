@@ -26,7 +26,25 @@ export interface ApplyError {
   variableId?: string;
   /** The mode a value or alias write failed in. */
   modeId?: string;
+  /**
+   * Update phase, when some of the entry's writes landed before one threw
+   * (decision 10): the update counts as partly applied.
+   */
+  landed?: UpdateLanded;
   error: string;
+}
+
+/**
+ * The writes of one update that landed before a later one threw, in the
+ * script's write order: rename, values, scopes, then code syntax.
+ */
+export interface UpdateLanded {
+  renamed: boolean;
+  /** The mode ids whose value was set. */
+  modes: string[];
+  scopes: boolean;
+  /** The platforms whose code syntax was set or removed. */
+  codeSyntax: string[];
 }
 
 /**
@@ -46,6 +64,12 @@ export interface ApplyResult {
   renamed: number;
   /** Variables deleted (toDelete, strategy "replace" only). */
   deleted: number;
+  /**
+   * Updates a write failed on after others had landed (decision 10). Each
+   * update counts once: applied (or renamed), partly applied, or failed. Its
+   * error's `landed` says which writes landed.
+   */
+  partlyApplied: number;
   failed: number;
   errors: ApplyError[];
   /**
@@ -103,9 +127,10 @@ function rejectionMessage(err: unknown): string {
 /**
  * The apply wrote nothing and something failed. A created variable none of
  * whose values could be set counts as failed, not written, as setup's does (#59).
+ * A partly applied update wrote something (decision 10).
  */
 export function nothingWritten(r: ApplyResult): boolean {
-  return r.created + r.applied + r.renamed + r.deleted === 0 && r.failed > 0;
+  return r.created + r.applied + r.renamed + r.deleted + r.partlyApplied === 0 && r.failed > 0;
 }
 
 /**
@@ -644,16 +669,16 @@ export function buildUpdatePayloads(
       valuesByMode[modeId] = conversion.value;
     }
 
-    // Metadata ops (scopes / codeSyntax) — flagged by the diff phase.
+    // Metadata ops (scopes / codeSyntax) — flagged by the diff phase, which
+    // flags scopes only when the token has a scopes array.
     let scopes: string[] | undefined;
     if (entry.changes?.scopes) {
       const codeScopes =
         codeToken.extensions?.["figma-console-mcp"]?.scopes;
-      if (Array.isArray(codeScopes) && codeScopes.length > 0) {
+      if (Array.isArray(codeScopes)) {
+        // Written as given: ["ALL_SCOPES"] resets to the default, and []
+        // shows the variable in no picker (#72), which a BOOLEAN refuses.
         scopes = codeScopes;
-      } else {
-        // Explicit empty/["ALL_SCOPES"] normalizes to the Figma default.
-        scopes = ["ALL_SCOPES"];
       }
     }
 
@@ -734,6 +759,10 @@ export function buildUpdateScript(updates: VariableUpdate[]): string {
     const updates = ${payload};
     const results = [];
     for (const u of updates) {
+      // Each write is recorded as it lands, so a write that throws after
+      // others reports which landed, and the server counts the update as
+      // partly applied.
+      const landed = { renamed: false, modes: [], scopes: false, codeSyntax: [] };
       try {
         const variable = await figma.variables.getVariableByIdAsync(u.variableId);
         if (!variable) {
@@ -743,40 +772,44 @@ export function buildUpdateScript(updates: VariableUpdate[]): string {
         // Rename FIRST — a rename entry may carry no value writes at all.
         if (u.newName) {
           variable.name = u.newName;
+          landed.renamed = true;
         }
-        let appliedModes = 0;
         for (const modeId in u.valuesByMode) {
           variable.setValueForMode(modeId, u.valuesByMode[modeId]);
-          appliedModes++;
+          landed.modes.push(modeId);
         }
-        // Metadata writes — scopes replace wholesale; codeSyntax applies
-        // per-platform sets then removals (removeVariableCodeSyntax is the
-        // Plugin API's deletion primitive).
+        // Metadata writes — scopes replace wholesale ([] included: the check
+        // below is true for an empty array); codeSyntax applies per-platform
+        // sets then removals (removeVariableCodeSyntax is the Plugin API's
+        // deletion primitive).
         if (u.scopes) {
           variable.scopes = u.scopes;
+          landed.scopes = true;
         }
         if (u.codeSyntax) {
           if (u.codeSyntax.set) {
             for (const platform in u.codeSyntax.set) {
               variable.setVariableCodeSyntax(platform, u.codeSyntax.set[platform]);
+              landed.codeSyntax.push(platform);
             }
           }
           if (u.codeSyntax.remove) {
             for (const platform of u.codeSyntax.remove) {
               variable.removeVariableCodeSyntax(platform);
+              landed.codeSyntax.push(platform);
             }
           }
         }
-        results.push({ key: u.key, id: u.variableId, name: variable.name, success: true, appliedModes });
+        results.push({ key: u.key, id: u.variableId, name: variable.name, success: true });
       } catch (err) {
-        results.push({ key: u.key, id: u.variableId, success: false, error: String(err && err.message || err) });
+        const failure = { key: u.key, id: u.variableId, success: false, error: String(err && err.message || err) };
+        if (landed.renamed || landed.modes.length > 0 || landed.scopes || landed.codeSyntax.length > 0) {
+          failure.landed = landed;
+        }
+        results.push(failure);
       }
     }
-    return {
-      applied: results.filter(r => r.success).length,
-      failed: results.filter(r => !r.success).length,
-      results,
-    };
+    return { results };
   `;
 }
 
@@ -784,12 +817,16 @@ export function buildUpdateScript(updates: VariableUpdate[]): string {
  * Push variable updates to Figma via executeCodeViaUI. The plugin runs the
  * inline script in its sandbox, calling figma.variables.setValueForMode for
  * each (variableId, modeId, value) tuple.
+ *
+ * Each update counts once (decision 10): applied when every write landed,
+ * partly applied when a write threw after others had landed (its error
+ * carries `landed`), and failed otherwise.
  */
 export async function applyUpdates(
   connector: any,
   updates: VariableUpdate[],
 ): Promise<
-  Pick<ApplyResult, "applied" | "failed" | "errors" | "timedOut" | "stopped"> & {
+  Pick<ApplyResult, "applied" | "partlyApplied" | "failed" | "errors" | "timedOut" | "stopped"> & {
     succeededIds: string[];
   }
 > {
@@ -810,6 +847,7 @@ export async function applyUpdates(
     const timedOut = PLUGIN_TIMED_OUT.test(execResult?.error ?? "");
     return {
       applied: 0,
+      partlyApplied: 0,
       failed: updates.length,
       errors: [
         {
@@ -826,19 +864,37 @@ export async function applyUpdates(
   }
 
   const inner = execResult.result ?? execResult;
-  const errors: ApplyError[] = (inner.results ?? [])
-    .filter((r: any) => !r.success)
-    .map((r: any) => ({ phase: "update", key: r.key, variableId: r.id, error: r.error }));
+  const results: any[] = inner.results ?? [];
+  let applied = 0;
+  let partlyApplied = 0;
+  let failed = 0;
+  const errors: ApplyError[] = [];
+  const succeededIds: string[] = [];
+  for (const r of results) {
+    if (r.success) {
+      applied++;
+      succeededIds.push(r.id);
+      continue;
+    }
+    if (r.landed) partlyApplied++;
+    else failed++;
+    errors.push({
+      phase: "update",
+      key: r.key,
+      variableId: r.id,
+      ...(r.landed ? { landed: r.landed } : {}),
+      error: r.error,
+    });
+  }
 
   return {
-    applied: inner.applied ?? 0,
-    failed: inner.failed ?? 0,
+    applied,
+    partlyApplied,
+    failed,
     errors,
     timedOut: false,
     stopped: false,
-    succeededIds: (inner.results ?? [])
-      .filter((r: any) => r.success)
-      .map((r: any) => r.id),
+    succeededIds,
   };
 }
 
@@ -1040,12 +1096,13 @@ export function buildCreatePlan(
       values.push({ ...modeKeying, kind: "literal", value: conversion.value });
     }
 
-    // Stashed variable metadata rides along to creation. Scopes: only
-    // meaningful (non-default) arrays; codeSyntax: only non-empty maps.
+    // Stashed variable metadata rides along to creation. Scopes: any array
+    // but the default ["ALL_SCOPES"], which a new variable already has; []
+    // included, which shows it in no picker (#72) and which a BOOLEAN
+    // refuses. codeSyntax: only non-empty maps.
     const ext = token.extensions?.["figma-console-mcp"] ?? {};
     const createScopes =
       Array.isArray(ext.scopes) &&
-      ext.scopes.length > 0 &&
       !(ext.scopes.length === 1 && ext.scopes[0] === "ALL_SCOPES")
         ? ext.scopes.filter((s: unknown): s is string => typeof s === "string")
         : undefined;
@@ -1063,9 +1120,7 @@ export function buildCreatePlan(
       resolvedType,
       ...(token.description ? { description: token.description } : {}),
       values,
-      ...(createScopes && createScopes.length > 0
-        ? { scopes: createScopes }
-        : {}),
+      ...(createScopes ? { scopes: createScopes } : {}),
       ...(createCodeSyntax ? { codeSyntax: createCodeSyntax } : {}),
     };
 
