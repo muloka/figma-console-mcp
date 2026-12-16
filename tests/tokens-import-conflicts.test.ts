@@ -162,7 +162,9 @@ const update = (id: "VariableID:1:10" | "VariableID:1:11", rest: Record<string, 
 });
 
 const ASK_STOP = (n: number) =>
-  `[figma-console-mcp] Nothing was written: ${n} token value(s) were changed both in Figma and in the token files since the last export. Call again with onConflict: "code-wins" to write the files' values, "figma-wins" to keep Figma's, or "skip" to leave those tokens and apply the rest. If you imported these tokens since the last export, a Figma edit made after that import shows up here too: export first to refresh the records, then import.`;
+  `[figma-console-mcp] Nothing was written: ${n} token value(s) were changed both in Figma and in the token files since the last export. Call again with onConflict: "code-wins" to write the files' values, "figma-wins" to keep Figma's, or "skip" to leave those tokens and apply the rest. Only an export updates the recorded values, so a value an earlier import wrote counts as a Figma change: when a conflict's figma value came from an import, "code-wins" is the right choice. Don't export to clear this unless the token files hold no edits you haven't imported: export replaces their values with Figma's.`;
+const KEPT = (n: number) =>
+  `Left ${n} value(s) as Figma has them: they changed in Figma since the last export and not in the token files (a value an earlier import wrote counts as a Figma change until the next export).`;
 const REPLACE_WARNING = "replace writes the token files' values over any Figma edits made since the last export.";
 
 function deepFreeze<T>(value: T): T {
@@ -426,14 +428,14 @@ describe("figma_import_tokens compares each token with its last export", () => {
       skippedTokens: [],
       withoutRecord: 0,
     });
-    expect(body.applyNote).toContain("Kept 1 Figma edit(s) the token files didn't make.");
+    expect(body.applyNote).toContain(KEPT(1));
 
     // With no file-side change, nothing is written, and the note doesn't call that "in sync".
     const unchanged = makeMockConnector(themeState({ bg: [gray, black] }));
     const again = await runImport(captureImportHandler(unchanged), { payload: tokenFile(themeState()) });
     expect(unchanged.calls).toEqual([]);
     expect(again.mode).toBe("no-changes");
-    expect(again.applyNote).toBe("Nothing to apply. Kept 1 Figma edit(s) the token files didn't make.");
+    expect(again.applyNote).toBe(`Nothing to apply. ${KEPT(1)}`);
   });
 
   it("a rename in code with a Figma-only value edit: the rename lands, and no value is sent", async () => {
@@ -555,6 +557,16 @@ describe("figma_import_tokens compares each token with its last export", () => {
     expect(updatesOf(connector.calls)).toEqual([update("VariableID:1:10", { valuesByMode: { mL: red } })]);
     expect(body.sync.resolved).toBe("code-wins");
     expect(body.sync.conflicts).toHaveLength(1);
+  });
+
+  it("a figma-wins conflict that leaves nothing to write isn't called in sync", async () => {
+    const payload = tokenFile(themeState(), (doc) => setLight(doc.theme.color.bg, "#FF0000"));
+    const connector = makeMockConnector(themeState({ bg: [gray, black] }));
+    const body = await runImport(captureImportHandler(connector), { payload, onConflict: "figma-wins" });
+    expect(connector.calls).toEqual([]);
+    expect(body.mode).toBe("no-changes");
+    expect(body.sync.conflicts).toHaveLength(1);
+    expect(body.applyNote).toBe("Nothing to apply.");
   });
 
   it("a file with only Light against a Light/Dark variable sends nothing for Dark, under ask, skip and figma-wins", async () => {
@@ -720,7 +732,10 @@ describe("figma_import_tokens compares each token with its last export", () => {
     const second = makeMockConnector(themeState({ bg: [blue, black] }));
     const { res, body } = await runImportRaw(captureImportHandler(second), { payload });
     expect(res.isError).toBe(true);
-    expect(body.error).toContain("export first to refresh the records, then import");
+    expect(body.error).toBe(ASK_STOP(1));
+    expect(body.error).toContain('"code-wins" is the right choice');
+    expect(body.error).toContain("export replaces their values with Figma's");
+    expect(body.error).not.toContain("export first to refresh");
     expect(body.sync.conflicts).toEqual([
       {
         path: "Theme::color.bg",
@@ -739,6 +754,47 @@ describe("figma_import_tokens compares each token with its last export", () => {
     expect(fresh.sync.conflicts).toEqual([]);
     expect(third.calls).toEqual([]);
     expect(fresh.applyNote).toBe("Nothing to apply — all tokens already in sync.");
+  });
+
+  it("after an import, editing that token again in the file reads as a conflict, and the stop points at code-wins", async () => {
+    // Exported when bg's Light was red. The file changed it to green, and an
+    // import wrote green; nobody has touched Figma since. Now the file says blue.
+    const exported = themeState({ bg: [red, black] });
+    const payload = tokenFile(exported, (doc) => setLight(doc.theme.color.bg, "#0000FF"));
+    const afterImport = () => makeMockConnector(themeState({ bg: [green, black] }));
+
+    const connector = afterImport();
+    const { res, body } = await runImportRaw(captureImportHandler(connector), { payload });
+    expect(res.isError).toBe(true);
+    expect(connector.calls).toEqual([]);
+    expect(body.sync.conflicts[0]).toEqual({
+      path: "Theme::color.bg",
+      mode: "Light",
+      file: { literal: "#0000FF" },
+      lastExport: { literal: "#FF0000" },
+      figma: { literal: "#00FF00" },
+    });
+    expect(body.error).toContain('"code-wins" is the right choice');
+
+    // The choice the stop points at writes the file's value.
+    const codeWins = afterImport();
+    await runImport(captureImportHandler(codeWins), { payload, onConflict: "code-wins" });
+    expect(updatesOf(codeWins.calls)).toEqual([update("VariableID:1:10", { valuesByMode: { mL: blue } })]);
+  });
+
+  it("after an import, a file reverted to its last-export value is kept as Figma has it, and the note says why", async () => {
+    // Exported when bg's Light was red. The file changed it to green, and an
+    // import wrote green. Then the file went back to red: its last-export value.
+    const exported = themeState({ bg: [red, black] });
+    const connector = makeMockConnector(themeState({ bg: [green, black] }));
+    const body = await runImport(captureImportHandler(connector), { payload: tokenFile(exported) });
+
+    expect(updatesOf(connector.calls)).toEqual([]);
+    expect(connector.calls).toEqual([]);
+    expect(body.sync.figmaEditsKept).toEqual([{ path: "Theme::color.bg", mode: "Light" }]);
+    expect(body.sync.conflicts).toEqual([]);
+    expect(body.applyNote).toContain("counts as a Figma change until the next export");
+    expect(body.applyNote).toBe(`Nothing to apply. ${KEPT(1)}`);
   });
 
   it("a file from another Figma file has no record, so the file wins and withoutRecord counts it", async () => {

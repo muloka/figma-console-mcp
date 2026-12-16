@@ -112,7 +112,7 @@ APPLY PHASE (full bidirectional sync): toCreate entries create missing collectio
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
-CONFLICT HANDLING: A \`merge\` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the one the file recorded at its last export (\`lastSyncedValue\`), and Figma's. A token renamed in the file is compared with the variable its recorded variableId names, so the rename lands without writing an old value over a Figma edit. Changed only in Figma: kept, and listed in \`sync.figmaEditsKept\`. Changed only in the file: written. Changed the same way on both sides: nothing to write. Changed differently on both sides: a conflict, listed in \`sync.conflicts\` with all three values and settled by \`onConflict\` (the call's, else tokens.config.json's \`conflictResolution\`, else \`ask\`). \`ask\` writes nothing at all, creates included, and returns an error listing every conflict; \`figma-wins\` keeps Figma's value in each conflicting mode and applies the token's other changes; \`code-wins\` writes the file's value; \`skip\` leaves each conflicting token whole (values, rename, scopes, code syntax) and applies the rest. A dry-run lists the conflicts and leaves them out of its plan. A mode with no recorded value (a hand-written file, or one exported from another Figma file) follows the file, and \`sync.withoutRecord\` counts those tokens. A mode the file leaves out is left as Figma has it, and an update writes only the modes whose value differs from Figma's. The record changes only on export: after an import writes a token, a Figma edit to it reads as a conflict until the next export, so export first to refresh the records. \`replace\` skips the compare and writes the files' values over any Figma edits.
+CONFLICT HANDLING: A \`merge\` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the one the file recorded at its last export (\`lastSyncedValue\`), and Figma's. A token renamed in the file is compared with the variable its recorded variableId names, so the rename lands without writing an old value over a Figma edit. Changed only in Figma: kept, and listed in \`sync.figmaEditsKept\`. Changed only in the file: written. Changed the same way on both sides: nothing to write. Changed differently on both sides: a conflict, listed in \`sync.conflicts\` with all three values and settled by \`onConflict\` (the call's, else tokens.config.json's \`conflictResolution\`, else \`ask\`). \`ask\` writes nothing at all, creates included, and returns an error listing every conflict; \`figma-wins\` keeps Figma's value in each conflicting mode and applies the token's other changes; \`code-wins\` writes the file's value; \`skip\` leaves each conflicting token whole (values, rename, scopes, code syntax) and applies the rest. A dry-run lists the conflicts; its plan leaves them out under \`ask\` and \`figma-wins\`, leaves each conflicting token out whole under \`skip\`, and has the file's values under \`code-wins\`. A mode with no recorded value (a hand-written file, or one exported from another Figma file) follows the file, and \`sync.withoutRecord\` counts those tokens. A mode the file leaves out is left as Figma has it, and an update writes only the modes whose value differs from Figma's. The record changes only on export, so until the next export a value an import wrote counts as a Figma change: a Figma edit to it, or a new edit to it in the file, reads as a conflict, and a file reverted to its last-export value reads as a Figma edit and is kept. Export refreshes the records, but it replaces the token files' values with Figma's, so export first only when the files hold no edits you haven't imported. \`replace\` skips the compare and writes the files' values over any Figma edits.
 
 DRY-RUN: the default strategy, \`merge\`, writes. To preview, call with \`dryRun: true\` (or \`strategy: "dry-run"\`): the reply holds the diff plan and nothing is written. Then call again without it to apply.`;
 
@@ -776,7 +776,10 @@ async function handleImport(
               error:
                 `[figma-console-mcp] Nothing was written: ${reconciliation!.conflicts.length} token value(s) were changed both in Figma and in the token files since the last export. ` +
                 'Call again with onConflict: "code-wins" to write the files\' values, "figma-wins" to keep Figma\'s, or "skip" to leave those tokens and apply the rest. ' +
-                "If you imported these tokens since the last export, a Figma edit made after that import shows up here too: export first to refresh the records, then import.",
+                // The records go stale after an import (only export writes them), and
+                // exporting to refresh them would overwrite the files' unimported edits.
+                'Only an export updates the recorded values, so a value an earlier import wrote counts as a Figma change: when a conflict\'s figma value came from an import, "code-wins" is the right choice. ' +
+                "Don't export to clear this unless the token files hold no edits you haven't imported: export replaces their values with Figma's.",
               file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
               recordsIgnored,
               sync,
@@ -908,15 +911,15 @@ async function handleImport(
 
   const failedApply = applyResult !== null && nothingWritten(applyResult);
   const keptNote = sync?.figmaEditsKept.length
-    ? `Kept ${sync.figmaEditsKept.length} Figma edit(s) the token files didn't make.`
+    ? `Left ${sync.figmaEditsKept.length} value(s) as Figma has them: they changed in Figma since the last export and not in the token files (a value an earlier import wrote counts as a Figma change until the next export).`
     : null;
   // The note when nothing was written. "Already in sync" only when the
-  // compare kept no Figma edit and skipped no token.
+  // compare kept no Figma edit, found no conflict and skipped no token.
   let notAppliedNote: string;
   if (diff.toUpdate.length > 0 || diff.toCreate.length > 0 || diff.toRename.length > 0) {
     notAppliedNote =
       "Changes were detected but skipped (likely all unresolvable aliases, composed colours, or non-writable TIMING/EASING types — see warnings).";
-  } else if (keptNote || (sync?.skippedTokens.length ?? 0) > 0) {
+  } else if (keptNote || (sync?.conflicts.length ?? 0) > 0 || (sync?.skippedTokens.length ?? 0) > 0) {
     notAppliedNote = "Nothing to apply.";
   } else {
     notAppliedNote = "Nothing to apply — all tokens already in sync.";

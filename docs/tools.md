@@ -438,7 +438,7 @@ A token file's recorded IDs and last-export values count only when its `figmaFil
 - **No recorded value** for a mode (a hand-written file, or one exported from another Figma file): the file wins, and `sync.withoutRecord` counts those tokens.
 - **A mode the file leaves out** is left as Figma has it, and an update writes only the modes whose value differs from Figma's.
 
-A dry-run lists the conflicts without stopping, and its plan leaves them out. The record changes only on export: after an import writes a token, a Figma edit to it reads as a conflict until the next export, so export first to refresh the records. `replace` doesn't compare: it writes the files' values over any Figma edits.
+A dry-run lists the conflicts without stopping. Its plan leaves them out under `ask` and `figma-wins`, leaves each conflicting token out whole under `skip`, and has the file's values under `code-wins`. The record changes only on export, so until the next export a value an import wrote counts as a Figma change: a Figma edit to it, or a new edit to it in the file, reads as a conflict, and a file reverted to its last-export value reads as a Figma edit and is kept. Export refreshes the records, but it replaces the token files' values with Figma's, so export first only when the files hold no edits you haven't imported. `replace` doesn't compare: it writes the files' values over any Figma edits.
 
 **What the apply phase does:**
 

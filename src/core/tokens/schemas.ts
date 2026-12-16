@@ -195,7 +195,7 @@ export const ImportTokensInputSchema = z
         "Prefix to strip from input token names on import. E.g. with prefix 'ds-', a token named '--ds-color-primary' becomes 'color/primary'.",
       ),
     onConflict: ConflictResolutionSchema.optional().describe(
-      "What a merge import does with a token value changed differently in Figma and in the token file since the file's last export, renames included: 'ask' (the default, unless tokens.config.json's conflictResolution says otherwise) writes nothing and returns every conflict as an error, 'figma-wins' keeps Figma's value and applies the token's other changes, 'code-wins' writes the file's value, and 'skip' leaves those tokens untouched and applies the rest; a value changed only in Figma is kept whatever this says, and strategy 'replace' ignores it.",
+      "What a merge import does with a token value changed differently in Figma and in the token file since the file's last export, renames included: 'ask' (the default, unless tokens.config.json's conflictResolution says otherwise) writes nothing and returns every conflict as an error, 'figma-wins' keeps Figma's value and applies the token's other changes, 'code-wins' writes the file's value, and 'skip' leaves those tokens untouched and applies the rest; a value changed only in Figma is kept whatever this says (until the next export, a value an import wrote counts as changed in Figma), and strategy 'replace' ignores it.",
     ),
     dryRun: z
       .boolean()
