@@ -30,9 +30,11 @@ import {
   makeAliasIdResolver,
   registerImportTokensTool,
 } from "../src/core/tokens-tools.js";
+import { buildUpdateScript } from "../src/core/tokens/apply.js";
 import {
   createFakeFigma,
   figmaConnector,
+  runScript,
   type FakeCall,
   type FakeFigma,
   type FigmaState,
@@ -697,6 +699,76 @@ describe("partly applied updates (#72)", () => {
     expect(all.valuesByMode).toEqual({ m1: blue });
     expect(all.scopes).toEqual([]);
     expect(all.codeSyntax).toEqual({ WEB: "var(--all)" });
+  });
+
+  describe("the update script's landed record", () => {
+    /** Theme with two modes (m1, m2), and color/two at red in both, with WEB and iOS code syntax. */
+    function twoModeState(): FigmaState {
+      return {
+        variableCollections: [
+          {
+            id: "VariableCollectionId:1:1",
+            name: "Theme",
+            modes: [
+              { modeId: "m1", name: "Light" },
+              { modeId: "m2", name: "Dark" },
+            ],
+            variableIds: ["VariableID:1:20"],
+          },
+        ],
+        variables: [
+          {
+            id: "VariableID:1:20",
+            name: "color/two",
+            resolvedType: "COLOR" as const,
+            variableCollectionId: "VariableCollectionId:1:1",
+            valuesByMode: { m1: red, m2: red },
+            scopes: ["ALL_SCOPES"],
+            codeSyntax: { WEB: "var(--two)", iOS: "two" },
+          },
+        ],
+      };
+    }
+    const base = { key: "Theme::color.two", variableId: "VariableID:1:20", variableName: "color/two", resolvedType: "COLOR" as const };
+
+    it("lists only the modes whose value landed before one threw", async () => {
+      const fake = createFakeFigma(twoModeState(), {
+        throwOn: (call) => (call.method === "setValueForMode" && call.modeId === "m2" ? "boom-m2" : undefined),
+      });
+      const result = await runScript(fake, buildUpdateScript([{ ...base, valuesByMode: { m1: blue, m2: blue } }]));
+
+      expect(result.results).toEqual([
+        {
+          id: "VariableID:1:20",
+          key: "Theme::color.two",
+          success: false,
+          landed: { renamed: false, modes: ["m1"], scopes: false, codeSyntax: [] },
+          error: "boom-m2",
+        },
+      ]);
+      expect(fake.snapshot().variables[0].valuesByMode).toEqual({ m1: blue, m2: red });
+    });
+
+    it("lists a code syntax removal that landed before the next one threw", async () => {
+      const fake = createFakeFigma(twoModeState(), {
+        throwOn: (call) => (call.method === "removeVariableCodeSyntax" && call.value === "iOS" ? "boom-ios" : undefined),
+      });
+      const result = await runScript(
+        fake,
+        buildUpdateScript([{ ...base, valuesByMode: {}, codeSyntax: { remove: ["WEB", "iOS"] } }]),
+      );
+
+      expect(result.results).toEqual([
+        {
+          id: "VariableID:1:20",
+          key: "Theme::color.two",
+          success: false,
+          landed: { renamed: false, modes: [], scopes: false, codeSyntax: ["WEB"] },
+          error: "boom-ios",
+        },
+      ]);
+      expect(fake.snapshot().variables[0].codeSyntax).toEqual({ iOS: "two" });
+    });
   });
 
   it("a partly applied update counts as written, so a failure beside it isn't an error reply", async () => {
