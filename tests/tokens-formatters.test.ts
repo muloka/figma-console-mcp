@@ -411,5 +411,8 @@ describe("CSS functions and motion values (#51 items 1 and 3)", () => {
     ["var(--a) var(--b)", false],
     ["rgb(0 0 0) }", false],
     ["Example Studio", false],
+    [String.raw`f("a\"b")`, true],
+    ["f(';')", true],
+    ['f("a)', false],
   ])("isFunctionalExpression(%j) is %s", (s, expected) => expect(isFunctionalExpression(s)).toBe(expected));
 });

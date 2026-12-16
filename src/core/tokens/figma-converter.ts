@@ -529,7 +529,7 @@ function convertValue(
   if (resolvedType === "EASING") {
     const easing = rawValue as FigmaEasingValue;
     const cb = easing?.easingFunctionCubicBezier;
-    if (cb && [cb.x1, cb.y1, cb.x2, cb.y2].every((n) => typeof n === "number")) {
+    if (cb && [cb.x1, cb.y1, cb.x2, cb.y2].every((n) => typeof n === "number" && Number.isFinite(n))) {
       // DTCG cubicBezier: [x1, y1, x2, y2]. Named bezier types (EASE_OUT…) carry their curve too.
       return { literal: [cb.x1, cb.y1, cb.x2, cb.y2].map(roundMotion) };
     }
@@ -542,7 +542,9 @@ function convertValue(
       );
       onSpring({
         easingType: easing.type,
-        ...(easing.easingFunctionSpring ? { bounce: roundMotion(easing.easingFunctionSpring.bounce) } : {}),
+        ...(typeof easing.easingFunctionSpring?.bounce === "number" && Number.isFinite(easing.easingFunctionSpring.bounce)
+          ? { bounce: roundMotion(easing.easingFunctionSpring.bounce) }
+          : {}),
       });
       return { literal: easing.type === "HOLD" ? [0, 0, 1, 1] : [0.25, 0.1, 0.25, 1.0] };
     }
