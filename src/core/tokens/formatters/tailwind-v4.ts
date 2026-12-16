@@ -211,7 +211,9 @@ function emitTailwindTokenLines(
     // Local alias → var() reference using the same namespace mapping.
     // Resolve set-qualified references to the target token's own path.
     const refPath = referenceTargetPath(value.reference, tokenIndex);
-    const targetName = pathToTailwindName(refPath, token.type);
+    // The target's declaration uses the target's own type, which can differ from the alias's.
+    const targetToken = tokenIndex.get(value.reference.replace(/^\{|\}$/g, ""));
+    const targetName = pathToTailwindName(refPath, targetToken?.type ?? token.type);
     out.push(`  ${cssName}: var(--${prefix}${targetName});`);
     return;
   }

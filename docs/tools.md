@@ -325,6 +325,8 @@ Export Figma variables to design token files in your codebase. Pulls every varia
 
 **Which file it reads:** one file per call, `fileKey` if given, else `tokens.config.json`'s `figmaFile`, else the file active when the call starts. If that file's plugin isn't connected, the call is refused; it never reads another file. DTCG output records the file it was read from in `$extensions["figma-console-mcp"].figmaFileKey`, and the reply names it in `file`. See [Targeting a file](#targeting-a-file-filekey).
 
+OPACITY TYPE: A `FLOAT` the opacity rule picks exports as a plain number, the percent Figma stores (40, not 0.4). The rule picks scopes limited to `OPACITY` or `COLOR_OPACITY`, a composed colour's opacity part, or, with no specific scopes, a name containing "opacity" or "alpha".
+
 **Usage (zero-arg with `tokens.config.json`):**
 
 ```

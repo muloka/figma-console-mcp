@@ -22,6 +22,7 @@ import type {
 } from "./types.js";
 import { slugifySetName } from "./alias-resolver.js";
 import { stripRawColorFromValues } from "./dialect.js";
+import { composedOpacityVariableIds, isOpacityVariable, nameSaysOpacity } from "./opacity.js";
 import {
   buildResolveContext,
   isComposedColor,
@@ -141,6 +142,10 @@ export function convertFigmaVariablesToDocument(
   // file (an alias can leave the export scope) with no pinned modes.
   const resolveCtx = buildResolveContext(payload.variables, payload.collections);
 
+  // Over every variable in the file, so a colour in a collection the export
+  // leaves out still makes its opacity part a number.
+  const composedOpacityIds = composedOpacityVariableIds(payload.variables);
+
   // Filter collections per scope.
   const wantedCollections = opts.collectionIds?.length
     ? payload.collections.filter((c) => opts.collectionIds!.includes(c.id))
@@ -153,6 +158,7 @@ export function convertFigmaVariablesToDocument(
       variableById,
       collectionNameById,
       resolveCtx,
+      composedOpacityIds,
       opts,
       warnings,
     ),
@@ -177,6 +183,7 @@ function convertCollection(
   variableById: Map<string, FigmaVariable>,
   collectionNameById: Map<string, string>,
   resolveCtx: ResolveContext,
+  composedOpacityIds: ReadonlySet<string>,
   opts: ConvertOptions,
   warnings: string[],
 ): TokenSet {
@@ -199,6 +206,7 @@ function convertCollection(
       variableById,
       collectionNameById,
       resolveCtx,
+      composedOpacityIds,
       opts,
       warnings,
     ),
@@ -247,6 +255,7 @@ function convertVariable(
   variableById: Map<string, FigmaVariable>,
   collectionNameById: Map<string, string>,
   resolveCtx: ResolveContext,
+  composedOpacityIds: ReadonlySet<string>,
   opts: ConvertOptions,
   warnings: string[],
 ): Token {
@@ -255,7 +264,13 @@ function convertVariable(
   const { path, strippedTypeSuffix } = variableTokenPath(variable, opts);
 
   // Map resolvedType to TokenType.
-  const type = mapResolvedType(variable.resolvedType, variable.name, warnings);
+  const isOpacity = isOpacityVariable({
+    resolvedType: variable.resolvedType,
+    name: variable.name,
+    scopes: variable.scopes,
+    composedOpacityPart: composedOpacityIds.has(variable.id),
+  });
+  const type = mapResolvedType(variable.resolvedType, variable.name, isOpacity, warnings);
 
   // Convert each (mode → value) pair to our TokenValue shape, filtered by
   // the wanted modes. Spring easings and composed colours can't be expressed
@@ -343,18 +358,16 @@ function exportedScopes(scopes: string[] | undefined): string[] | undefined {
 function mapResolvedType(
   resolvedType: FigmaVariable["resolvedType"],
   variableName: string,
+  isOpacity: boolean,
   warnings: string[],
 ): TokenType {
   switch (resolvedType) {
     case "COLOR":
       return "color";
     case "FLOAT":
-      // Figma FLOAT covers both pure numbers and dimensions. We default to
-      // "dimension" because the typical FLOAT variable represents spacing,
-      // sizing, or radius — all dimensions. A future enhancement could
-      // sniff the variable name (e.g. "opacity/*" → "number") for better
-      // type fidelity.
-      return inferFloatType(variableName);
+      // Figma FLOAT covers numbers and dimensions. The opacity rule says
+      // which are opacities; the name decides among the rest.
+      return inferFloatType(variableName, isOpacity);
     case "STRING":
       return inferStringType(variableName);
     case "BOOLEAN":
@@ -375,9 +388,12 @@ function mapResolvedType(
   }
 }
 
-function inferFloatType(variableName: string): TokenType {
+function inferFloatType(variableName: string, isOpacity: boolean): TokenType {
+  // An opacity keeps Figma's percent as a plain number, never px.
+  if (isOpacity) return "number";
+  // A name that says opacity, but whose scopes make it no opacity: a dimension.
+  if (nameSaysOpacity(variableName)) return "dimension";
   const lower = variableName.toLowerCase();
-  if (lower.includes("opacity") || lower.includes("alpha")) return "number";
   if (lower.includes("font-weight") || lower.includes("weight"))
     return "fontWeight";
   if (lower.includes("duration") || lower.includes("delay"))
