@@ -33,6 +33,7 @@ import { formatDtcg } from "../src/core/tokens/formatters/dtcg.js";
 import { parseDtcg } from "../src/core/tokens/parsers/dtcg.js";
 import {
   buildTokenIndex,
+  buildTokenLookup,
   parseDtcgReference,
   resolveReference,
   validateAliases,
@@ -578,6 +579,183 @@ describe("token sync engine", () => {
       const errors = validateAliases(doc);
       expect(errors.length).toBeGreaterThan(0);
       expect(errors[0]).toMatch(/Unresolvable/i);
+    });
+
+
+    it("does not let set-name slug collisions misresolve aliases (regression)", () => {
+      // FIX: two collection names that slugify to the same key (CJK names
+      // "Set 一" and "Set 二" both slugify to "set") shared every
+      // set-qualified index key, so {set.color.primary} silently resolved
+      // to whichever set was indexed LAST — the same cross-collection
+      // misresolution the bare-path guard prevents.
+      const doc: TokenDocument = {
+        sets: [
+          {
+            name: "Set 一",
+            modes: ["Default"],
+            tokens: [
+              {
+                path: ["color", "primary"],
+                type: "color",
+                values: { Default: { literal: "#111111" } },
+              },
+              {
+                path: ["color", "brand"],
+                type: "color",
+                values: { Default: { reference: "{set.color.primary}" } },
+              },
+            ],
+          },
+          {
+            name: "Set 二",
+            modes: ["Default"],
+            tokens: [
+              {
+                path: ["color", "primary"],
+                type: "color",
+                values: { Default: { literal: "#222222" } },
+              },
+            ],
+          },
+        ],
+      };
+      const warnings: string[] = [];
+      const index = buildTokenIndex(doc, warnings);
+
+      // The colliding set-qualified key must NOT resolve to either token —
+      // silently picking the wrong collection is the bug this guards.
+      expect(() =>
+        resolveReference("{set.color.primary}", "Default", index),
+      ).toThrow(/Unresolvable/i);
+
+      // The collision is surfaced as a warning naming both collections.
+      expect(
+        warnings.some(
+          (w) =>
+            w.includes("Set 一") &&
+            w.includes("Set 二") &&
+            w.includes('slugify to "set"'),
+        ),
+      ).toBe(true);
+
+      // validateAliases reports the alias as unresolvable instead of
+      // blessing a misresolution.
+      const errors = validateAliases(doc);
+      expect(errors.length).toBeGreaterThan(0);
+      expect(errors[0]).toMatch(/Unresolvable/i);
+    });
+
+
+    it("keeps resolving non-clashing paths under a shared slug", () => {
+      // "Brand/Light" and "Brand Light" both slugify to "brand-light" but
+      // define different paths. The converter always writes set-qualified
+      // refs, so dropping every key under the shared slug would break
+      // {brand-light.color.primary} — only a path BOTH collections define
+      // is ambiguous.
+      const doc: TokenDocument = {
+        sets: [
+          {
+            name: "Brand/Light",
+            modes: ["Default"],
+            tokens: [
+              {
+                path: ["color", "primary"],
+                type: "color",
+                values: { Default: { literal: "#111111" } },
+              },
+              {
+                path: ["color", "shared"],
+                type: "color",
+                values: { Default: { literal: "#aaaaaa" } },
+              },
+            ],
+          },
+          {
+            name: "Brand Light",
+            modes: ["Default"],
+            tokens: [
+              {
+                path: ["space", "sm"],
+                type: "dimension",
+                values: { Default: { literal: { value: 4, unit: "px" } } },
+              },
+              {
+                path: ["color", "shared"],
+                type: "color",
+                values: { Default: { literal: "#bbbbbb" } },
+              },
+              {
+                path: ["color", "link"],
+                type: "color",
+                values: {
+                  Default: { reference: "{brand-light.color.primary}" },
+                },
+              },
+            ],
+          },
+        ],
+      };
+      const warnings: string[] = [];
+      const index = buildTokenIndex(doc, warnings);
+
+      expect(
+        resolveReference("{brand-light.color.primary}", "Default", index)
+          .literal,
+      ).toBe("#111111");
+      expect(
+        resolveReference("{brand-light.space.sm}", "Default", index).literal,
+      ).toEqual({ value: 4, unit: "px" });
+      // The one path both collections define is dropped, not misresolved.
+      expect(() =>
+        resolveReference("{brand-light.color.shared}", "Default", index),
+      ).toThrow(/Unresolvable/i);
+
+      // Exactly one slug-clash warning, naming the clashing key.
+      const clashWarnings = warnings.filter((w) => w.includes("slugify to"));
+      expect(clashWarnings).toHaveLength(1);
+      expect(clashWarnings[0]).toContain("{brand-light.color.shared}");
+      expect(clashWarnings[0]).toContain('"Brand/Light"');
+      expect(clashWarnings[0]).toContain('"Brand Light"');
+      // The bare-path warning for color.shared doesn't suggest the
+      // set-qualified key that is itself dropped.
+      const bareWarning = warnings.find((w) =>
+        w.startsWith('Token path "color.shared"'),
+      );
+      expect(bareWarning).toMatch(/Rename the collections/);
+
+      // Only the reference into the clashing key would fail validation;
+      // {brand-light.color.primary} validates cleanly.
+      expect(validateAliases(doc)).toEqual([]);
+    });
+
+    it("reports the dropped keys in ambiguous", () => {
+      const mk = (name: string, ...paths: string[][]) => ({
+        name,
+        modes: ["Default"],
+        tokens: paths.map((path) => ({
+          path,
+          type: "color" as const,
+          values: { Default: { literal: "#111111" } },
+        })),
+      });
+      const doc: TokenDocument = {
+        sets: [
+          mk("Brand/Light", ["color", "primary"], ["color", "only"]),
+          mk("Brand Light", ["color", "primary"]),
+          mk("Other", ["solo"]),
+        ],
+      };
+      const ambiguous = new Set<string>();
+      const lookup = buildTokenLookup(doc, undefined, ambiguous);
+      // The clashing qualified key and the bare path two sets define.
+      expect([...ambiguous].sort()).toEqual(
+        ["brand-light.color.primary", "color.primary"].sort(),
+      );
+      expect(lookup.has("brand-light.color.primary")).toBe(false);
+      expect(lookup.has("color.primary")).toBe(false);
+      // Unique keys stay indexed and are not reported.
+      expect(lookup.get("brand-light.color.only")?.setName).toBe("Brand/Light");
+      expect(lookup.has("solo")).toBe(true);
     });
   });
 

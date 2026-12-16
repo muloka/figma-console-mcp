@@ -43,6 +43,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { createChildLogger } from "./logger.js";
 import {
   buildTokenLookup,
+  slugifySetName,
   canonicalizeTokenValueForComparison,
   clamp01,
   convertFigmaVariablesToDocument,
@@ -89,7 +90,7 @@ ZERO-ARG USAGE: With a tokens.config.json at your project root, just call the to
 
 TARGET FILE: Reads one Figma file per call, \`fileKey\` if given, else tokens.config.json's \`figmaFile\` (a file key or figma.com URL; a branch URL names the branch), else the file active when the call starts, and fails if the plugin isn't connected in that file rather than falling back to another file.
 
-WRITE SAFETY: Export replaces each target file's contents with what it read from Figma; it doesn't merge into them. Every check runs before the first write, for \`dry-run\` too, and a refusal writes nothing. Under any strategy it refuses a requested collectionId the file doesn't have; an export with no tokens, or a collection with no values in the requested \`modes\` (returned inline, these two are warnings); two outputs with the same destination; and a destination something is in the way of (a regular file where a folder should be, or a folder where the file goes). Unless \`strategy\` is \`replace\`, which overrides these checks on existing files, it also refuses to overwrite an existing file it can't read; a DTCG file that isn't valid JSON, or that output in another format would replace; a DTCG file exported from a different Figma file (a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export (a split-by-collection file speaks only for its own collection). A variable deleted in Figma drops out of the file as normal. Only DTCG files record their source Figma file (\`figmaFileKey\`), so text formats aren't checked for it.
+WRITE SAFETY: Export replaces each target file's contents with what it read from Figma; it doesn't merge into them. Every check runs before the first write, for \`dry-run\` too, and a refusal writes nothing. Under any strategy it refuses a requested collectionId the file doesn't have; an export with no tokens, or a collection with no values in the requested \`modes\` (returned inline, these two are warnings); two outputs with the same destination; two collections whose names become the same set key in token files ("Brand/Light" and "Brand Light", or two collections with one name), which would merge into one; and a destination something is in the way of (a regular file where a folder should be, or a folder where the file goes). Unless \`strategy\` is \`replace\`, which overrides these checks on existing files, it also refuses to overwrite an existing file it can't read; a DTCG file that isn't valid JSON, or that output in another format would replace; a DTCG file exported from a different Figma file (a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export (a split-by-collection file speaks only for its own collection). A variable deleted in Figma drops out of the file as normal. Only DTCG files record their source Figma file (\`figmaFileKey\`), so text formats aren't checked for it.
 
 DTCG DIALECT (\`dtcgDialect\`, applies to dtcg/json-flat/json-nested outputs): legacy (default): hex-string colors, maximum compatibility (Style Dictionary v4, Tokens Studio). 2025: DTCG 2025.10 object colors/dimensions (Style Dictionary v5+). figma_import_tokens accepts BOTH dialects regardless of this setting.
 
@@ -324,6 +325,11 @@ async function handleExport(
     stripPrefix: args.prefix,
     mcpVersion: MCP_VERSION,
   });
+
+  // 4b. Collections whose names slugify alike share one set key in token
+  //     files, so they would merge into one (decision 12). Refused whatever
+  //     the format, strategy and output, inline included.
+  assertDistinctSetSlugs(document);
 
   // 5. Resolve which output formats to emit.
   const targets = resolveOutputTargets(loaded?.config ?? null, args.format);
@@ -627,6 +633,10 @@ async function handleImport(
   //    variables; deletes run LAST (and only under strategy "replace").
   let applyResult: ApplyResult | null = null;
   let deleteWarning: string | undefined;
+  // The alias resolver reports ambiguous keys when it's built, which only
+  // happens on an apply. A dry-run builds the same lookup once for the
+  // warnings, so both replies carry them (and an apply reports them once).
+  if (dryRun) buildTokenLookup(merged, parseWarnings);
   if (!dryRun) {
     const acc: ApplyResult = {
       applied: 0,
@@ -651,6 +661,7 @@ async function handleImport(
       merged,
       toCreateKeys,
       createdIdByKey,
+      parseWarnings,
     );
 
     // 7a. CREATE phase — missing collections (with the token file's full
@@ -1293,6 +1304,29 @@ function blockedOutputLocation(fullPath: string): string | null {
  * output in another format, a DTCG file exported from another Figma file, and
  * tokens the export doesn't manage.
  */
+function assertDistinctSetSlugs(document: TokenDocument): void {
+  const bySlug = new Map<string, Array<{ name: string; id: string }>>();
+  document.sets.forEach((set, i) => {
+    const slug = slugifySetName(set.name);
+    const list = bySlug.get(slug) ?? [];
+    // A set with no recorded collection ID counts as its own collection.
+    list.push({ name: set.name, id: set.meta?.figmaCollectionId ?? `#${i}` });
+    bySlug.set(slug, list);
+  });
+  for (const [slug, sets] of bySlug) {
+    if (new Set(sets.map((s) => s.id)).size < 2) continue;
+    const names = sets.map((s) => s.name);
+    const distinct = [...new Set(names)];
+    const who =
+      distinct.length === 1
+        ? `${sets.length === 2 ? "two" : sets.length} collections named "${distinct[0]}"`
+        : `collections ${distinct.slice(0, -1).map((n) => `"${n}"`).join(", ")} and "${distinct[distinct.length - 1]}"`;
+    throw new Error(
+      `[figma-console-mcp] Nothing was written: ${who} both become "${slug === "" ? "(empty)" : slug}" in token files, so they would merge into one. Rename one of them in Figma, or export them separately with collectionIds and different outputPaths.`,
+    );
+  }
+}
+
 function checkExportPlan(opts: {
   document: TokenDocument;
   collections: Array<{ id: string; name?: string; modes?: Array<{ name: string }> }>;
@@ -2000,8 +2034,14 @@ export function makeAliasIdResolver(
   codeDoc: TokenDocument,
   toCreateKeys: Set<string>,
   createdIdByKey: Map<string, string>,
+  warnings?: string[],
 ): (reference: string) => AliasIdResolution {
-  const codeLookup = buildTokenLookup(codeDoc);
+  // Keys the code document can't answer because two sets could (a bare path
+  // in several sets, or a `<slug>.<path>` two same-slug sets both define).
+  // Such a reference never falls back to the live Figma lookup: that could
+  // find one unique match and bind the alias to the wrong collection.
+  const ambiguous = new Set<string>();
+  const codeLookup = buildTokenLookup(codeDoc, warnings, ambiguous);
   const figmaLookup = buildTokenLookup(figmaDoc);
   // "SetName::dot.path" → live Figma variable ID.
   const figmaIdByKey = new Map<string, string>();
@@ -2021,6 +2061,7 @@ export function makeAliasIdResolver(
     if (bare.startsWith("__library:")) {
       return { id: bare.slice("__library:".length) };
     }
+    if (ambiguous.has(bare)) return null;
     const codeEntry = codeLookup.get(bare);
     if (codeEntry) {
       const key = `${codeEntry.setName}::${codeEntry.token.path.join(".")}`;

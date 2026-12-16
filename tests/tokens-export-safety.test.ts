@@ -861,3 +861,65 @@ describe("findUnmanagedTokenLoss", () => {
     expect(findUnmanagedTokenLoss("\uFEFF" + before, J({}), new Set())).toEqual({ codeOnly: ["g.mine"], otherCollections: [] });
   });
 });
+
+// ============================================================================
+// Collections whose names slugify alike (#51 item 7)
+// ============================================================================
+
+/** Two collections with the given names, each holding color/primary in one mode. */
+function namedPair(first: string, second: string): FigmaState {
+  const make = (id: string, name: string, n: number) => ({
+    collection: { id, name, modes: [{ modeId: `m${n}`, name: "Default" }], variableIds: [`VariableID:${n}:10`] },
+    variable: {
+      id: `VariableID:${n}:10`,
+      name: "color/primary",
+      resolvedType: "COLOR" as const,
+      variableCollectionId: id,
+      valuesByMode: { [`m${n}`]: { r: 1, g: 0, b: 0, a: 1 } },
+    },
+  });
+  const a = make("VariableCollectionId:5:1", first, 5);
+  const b = make("VariableCollectionId:6:1", second, 6);
+  return { variableCollections: [a.collection, b.collection], variables: [a.variable, b.variable] };
+}
+
+describe("collections whose names slugify alike", () => {
+  it("refuses two collections whose names slugify alike, naming both", async () => {
+    for (const format of ["dtcg", "css-vars"]) {
+      const dir = folder();
+      const before = snapshot(dir);
+      const { handler } = harness(namedPair("Brand/Light", "Brand Light"));
+      for (const args of [{ outputPath: dir }, {}, { outputPath: dir, strategy: "replace" }, { outputPath: dir, strategy: "dry-run" }]) {
+        const r = await run(handler, { format, ...args });
+        expect(r.res.isError).toBe(true);
+        expect(r.body.error).toBe(
+          '[figma-console-mcp] Nothing was written: collections "Brand/Light" and "Brand Light" both become "brand-light" in token files, so they would merge into one. Rename one of them in Figma, or export them separately with collectionIds and different outputPaths.',
+        );
+      }
+      expect(snapshot(dir)).toEqual(before);
+    }
+  });
+
+  it("exports each of them alone with collectionIds", async () => {
+    const dir = folder();
+    const { handler } = harness(namedPair("Brand/Light", "Brand Light"));
+    const r = await run(handler, { format: "dtcg", outputPath: dir, collectionIds: ["VariableCollectionId:5:1"] });
+    expectWritten(r);
+  });
+
+  it("refuses two collections with the identical name", async () => {
+    const dir = folder();
+    const { handler } = harness(namedPair("Brand", "Brand"));
+    const r = await run(handler, { format: "dtcg", outputPath: dir });
+    expect(r.res.isError).toBe(true);
+    expect(r.body.error).toMatch(/^\[figma-console-mcp\] Nothing was written: two collections named "Brand" both become "brand" in token files/);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("reads an empty slug as (empty)", async () => {
+    const { handler } = harness(namedPair("一", "二"));
+    const r = await run(handler, { format: "dtcg" });
+    expect(r.res.isError).toBe(true);
+    expect(r.body.error).toContain('collections "一" and "二" both become "(empty)" in token files');
+  });
+});

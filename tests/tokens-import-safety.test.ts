@@ -307,3 +307,51 @@ describe("the import description", () => {
     expect(descriptions[0]).not.toMatch(/dry-run for safety/);
   });
 });
+
+describe("sets whose names slugify alike", () => {
+  const alike = () =>
+    JSON.stringify({
+      "Brand/Light": { color: { primary: color("#111111") } },
+      "Brand Light": { color: { primary: color("#222222") } },
+      Theme: { color: { link: color("{brand-light.color.primary}") } },
+    });
+  /** Figma holds "Brand Light" only, so the live lookup has one match for the alias. */
+  const figmaBrandLight = (): FigmaState => ({
+    variableCollections: [
+      {
+        id: "VariableCollectionId:7:1",
+        name: "Brand Light",
+        modes: [{ modeId: "m7", name: "Default" }],
+        variableIds: ["VariableID:7:10"],
+      },
+    ],
+    variables: [
+      {
+        id: "VariableID:7:10",
+        name: "color/primary",
+        resolvedType: "COLOR" as const,
+        variableCollectionId: "VariableCollectionId:7:1",
+        valuesByMode: { m7: { r: 0.1, g: 0.1, b: 0.1, a: 1 } },
+      },
+    ],
+  });
+
+  it("an alias two input sets could answer stays unresolved even when Figma has one match, and the reply warns", async () => {
+    const { connector, handler } = harness(figmaBrandLight());
+    const body = await runImport(handler, { format: "dtcg", strategy: "merge", payload: alike() });
+    expect(body.warnings.join("\n")).toMatch(/"Brand\/Light", "Brand Light" all slugify to "brand-light"[^]*\{brand-light\.color\.primary\}/);
+    // No call bound an alias to Figma's one match: the new variable gets no value.
+    const create = connector.calls.find((c) => c.type === "create")!.detail;
+    const link = create.newCollections.flatMap((c: any) => c.variables).find((v: any) => v.key === "Theme::color.link");
+    expect(link.values).toEqual([]);
+    expect(JSON.stringify(connector.calls.map((c) => c.detail))).not.toMatch(/VARIABLE_ALIAS|"kind":"alias"/);
+  });
+
+  it("warns on a dry-run too, and writes nothing", async () => {
+    const { connector, handler } = harness(figmaBrandLight());
+    const body = await runImport(handler, { format: "dtcg", strategy: "dry-run", payload: alike() });
+    const hits = body.warnings.filter((w: string) => /all slugify to "brand-light"/.test(w));
+    expect(hits).toHaveLength(1);
+    expect(connector.calls).toEqual([]);
+  });
+});
