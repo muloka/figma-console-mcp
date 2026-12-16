@@ -54,6 +54,7 @@ import { registerWriteTools, fileKeyArg } from "./core/write-tools.js";
 import { isNodeNotInFileError, nodeNotInFileMessage } from "./core/screenshot-errors.js";
 import { isFigmaTimeoutError, NODE_LOOKUP_TIMEOUT_MS } from "./core/figma-timeout-error.js";
 import { registerTokensTools } from "./core/tokens-tools.js";
+import { tokenToolFileKey } from "./core/tokens/target.js";
 import { MAX_TOOL_RESPONSE_BYTES, withToolIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
 import type { IFigmaConnector } from "./core/figma-connector.js";
@@ -2897,8 +2898,9 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		// Replace Style Dictionary and Tokens Studio's export pipeline for the
 		// popular styling methods (DTCG canonical — legacy + 2025.10 dialects —
 		// plus CSS/Tailwind/SCSS/TS/JSON/Style Dictionary/Tokens Studio, all
-		// derived from a single internal token model).
-		registerTokensTools(server, () => this.getDesktopConnector(), {
+		// derived from a single internal token model). Each call works on one
+		// file: fileKey, else tokens.config.json's figmaFile, else the active one.
+		registerTokensTools(server, (fileKey) => this.getDesktopConnector(fileKey), {
 			onVariableWrite: () => this.invalidateVariablesCache(),
 		});
 
@@ -3392,8 +3394,17 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 		const unclassified = applyToolAnnotations(server);
 		attachWriteInvalidation(server, { variablesCache: this.variablesCache, manifestCache: this.manifestCache });
-		// Outermost, so a refused call sends nothing.
-		attachEditorGuards(server, { getFileEditorType: (fileKey) => this.wsServer?.getFileEditorType(fileKey) });
+		// Outermost, so a refused call sends nothing. figma_import_tokens is checked
+		// against the file its own resolver will pick, config's figmaFile included.
+		attachEditorGuards(server, {
+			getFileEditorType: (fileKey) => this.wsServer?.getFileEditorType(fileKey),
+			targetFileKey: (tool, input) =>
+				tool === "figma_import_tokens"
+					? tokenToolFileKey(input)
+					: typeof input.fileKey === "string" && input.fileKey
+						? input.fileKey
+						: undefined,
+		});
 		if (unclassified.length > 0) logger.warn({ unclassified }, "Tools registered without annotation hints");
 
 		logger.info(

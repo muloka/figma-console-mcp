@@ -323,6 +323,8 @@ The canonical pivot format is **DTCG JSON** (W3C Design Tokens Community Group s
 
 Export Figma variables to design token files in your codebase. Pulls every variable across every collection and mode, normalizes to the internal token model, and fans out to one or more output formats.
 
+**Which file it reads:** one file per call, `fileKey` if given, else `tokens.config.json`'s `figmaFile`, else the file active when the call starts. If that file's plugin isn't connected, the call is refused; it never reads another file. DTCG output records the file it was read from in `$extensions["figma-console-mcp"].figmaFileKey`, and the reply names it in `file`. See [Targeting a file](#targeting-a-file-filekey).
+
 **Usage (zero-arg with `tokens.config.json`):**
 
 ```
@@ -376,6 +378,8 @@ Import accepts **both** dialects unconditionally — no flag needed on `figma_im
 ### `figma_import_tokens`
 
 Push code-side token edits back to Figma. Parses any supported source format, diffs against current Figma state, and applies only the deltas via the Plugin API.
+
+**Which file it changes:** one file per call, `fileKey` if given, else `tokens.config.json`'s `figmaFile`, else the file active when the call starts. The read and every create, update and delete go to that file. If its plugin isn't connected, the call is refused before anything is written; it never falls back to another file. The reply names the file in `file`. See [Targeting a file](#targeting-a-file-filekey).
 
 **Usage (zero-arg with `tokens.config.json`):**
 
@@ -723,11 +727,12 @@ figma_get_file_for_plugin({
 
 ### Targeting a file (`fileKey`)
 
-*Fork addition.* When the plugin is open in several files, the 31 tools registered in `src/core/write-tools.ts`, and the two screenshot tools `figma_take_screenshot` and `figma_capture_screenshot`, take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked. They are `figma_execute`, the variable, collection and mode tools, node editing, component instantiation, properties and sets, and two read-only tools, `figma_lint_design` and `figma_audit_component_accessibility`. Other write tools, such as the FigJam, Slides and slot tools, `figma_set_instance_properties` and `figma_set_annotations`, don't take `fileKey` and run in the active file.
+*Fork addition.* When the plugin is open in several files, the 31 tools registered in `src/core/write-tools.ts`, the two screenshot tools `figma_take_screenshot` and `figma_capture_screenshot`, and the two token tools `figma_import_tokens` and `figma_export_tokens` take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked. They are `figma_execute`, the variable, collection and mode tools, node editing, component instantiation, properties and sets, two read-only tools, `figma_lint_design` and `figma_audit_component_accessibility`, and token import and export. Other write tools, such as the FigJam, Slides and slot tools, `figma_set_instance_properties` and `figma_set_annotations`, don't take `fileKey` and run in the active file.
 
 - Leave `fileKey` out to use the active file, as before.
 - If that file's plugin isn't connected, the call is refused and nothing runs (`figma_take_screenshot` with a REST token may still render that same file through the REST API). The error names the file and lists the connected files with their keys. It never falls back to the active file.
 - `figma_list_open_files` lists the connected files and their keys.
+- The token tools also read `tokens.config.json`'s `figmaFile` (a file key, or a figma.com URL; a branch URL names the branch). `fileKey` wins over it; without either, they use the file that's active when the call starts, and keep using it for the whole call. Their replies name the file in `file: { fileKey, fileName, from }`.
 
 ```javascript
 figma_rename_node({

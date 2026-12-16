@@ -56,6 +56,8 @@ import {
   type Token,
   type TokenDocument,
 } from "./tokens/index.js";
+import { resolveTokenTarget } from "./tokens/target.js";
+import { fileKeyArg } from "./write-tools.js";
 
 const logger = createChildLogger({ component: "tokens-tools" });
 
@@ -82,6 +84,8 @@ FULLY-IMPLEMENTED OUTPUT FORMATS:
 
 ZERO-ARG USAGE: With a tokens.config.json at your project root, just call the tool with no args — it picks up source dir, output formats, modes, prefix, etc. from config. See the response's \`suggestedScaffold\` payload when no config is detected — present it to the user, write the scaffold via your file tools, then call again.
 
+TARGET FILE: Reads one Figma file per call, \`fileKey\` if given, else tokens.config.json's \`figmaFile\` (a file key or figma.com URL; a branch URL names the branch), else the file active when the call starts, and fails if the plugin isn't connected in that file rather than falling back to another file.
+
 MERGE STRATEGY: Default \`strategy: "merge"\` only writes tokens that actually changed in Figma since the last sync. Use \`dry-run\` to preview what would change. Use \`replace\` to wipe and rewrite (rare; for resetting drift).
 
 DTCG DIALECT (\`dtcgDialect\`, applies to dtcg/json-flat/json-nested outputs): legacy (default): hex-string colors, maximum compatibility (Style Dictionary v4, Tokens Studio). 2025: DTCG 2025.10 object colors/dimensions (Style Dictionary v5+). figma_import_tokens accepts BOTH dialects regardless of this setting.
@@ -89,6 +93,8 @@ DTCG DIALECT (\`dtcgDialect\`, applies to dtcg/json-flat/json-nested outputs): l
 ROUND-TRIP SAFETY: Figma variable IDs are preserved in DTCG \`$extensions["figma-console-mcp"]\` so renames on either side don't create duplicates. The same metadata enables non-destructive incremental sync via figma_import_tokens. Variable scopes (when non-default) and per-platform codeSyntax (when set) are stashed there too and round-trip through import.`;
 
 const IMPORT_TOOL_DESCRIPTION = `Push design tokens from your codebase into Figma as variables. Bidirectional with figma_export_tokens.
+
+TARGET FILE: Reads and writes one Figma file per call, \`fileKey\` if given, else tokens.config.json's \`figmaFile\` (a file key or figma.com URL; a branch URL names the branch), else the file active when the call starts, and fails if the plugin isn't connected in that file rather than falling back to another file.
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
@@ -99,6 +105,15 @@ DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and 
 CONFLICT HANDLING: When BOTH Figma and code changed the same token since the last sync, \`onConflict: "ask"\` (default) surfaces the conflict and writes nothing. Use \`figma-wins\` / \`code-wins\` to auto-resolve, or \`skip\` to leave conflicts alone and proceed with the rest.
 
 DRY-RUN: Default first call after detecting changes is dry-run for safety. The response includes the full diff plan; user confirms, then call again with \`dryRun: false\` (or \`strategy\` other than dry-run) to apply.`;
+
+/** The token tools' `fileKey` input: the shared fileKeyArg, described for these tools. */
+const tokenFileKeyArg = (verb: "read" | "read and write") =>
+  fileKeyArg.describe(
+    `The Figma file to ${verb} (its fileKey, as figma_list_open_files reports it). Wins over tokens.config.json's figmaFile; without either, the file active when the call starts. Fails if the plugin isn't connected in that file; never falls back to another file.`,
+  );
+
+/** Hands out a connector bound to `fileKey`, or one for the active file without it. */
+export type TokenConnectorFactory = (fileKey?: string) => Promise<any>;
 
 export interface RegisterTokensToolsOptions {
   /**
@@ -123,14 +138,14 @@ export interface RegisterTokensToolsOptions {
 
 export function registerExportTokensTool(
   server: McpServer,
-  getDesktopConnector: () => Promise<any>,
+  getDesktopConnector: TokenConnectorFactory,
   opts: RegisterTokensToolsOptions = {},
 ): void {
   server.registerTool(
     "figma_export_tokens",
     {
       description: EXPORT_TOOL_DESCRIPTION,
-      inputSchema: z.object(ExportTokensInputSchema.shape),
+      inputSchema: z.object({ ...ExportTokensInputSchema.shape, fileKey: tokenFileKeyArg("read") }),
     },
     async (args) => {
       try {
@@ -156,14 +171,14 @@ export function registerExportTokensTool(
 
 export function registerImportTokensTool(
   server: McpServer,
-  getDesktopConnector: () => Promise<any>,
+  getDesktopConnector: TokenConnectorFactory,
   opts: RegisterTokensToolsOptions = {},
 ): void {
   server.registerTool(
     "figma_import_tokens",
     {
       description: IMPORT_TOOL_DESCRIPTION,
-      inputSchema: z.object(ImportTokensInputSchema.shape),
+      inputSchema: z.object({ ...ImportTokensInputSchema.shape, fileKey: tokenFileKeyArg("read and write") }),
     },
     async (args) => {
       // handleImport sets `started` just before an apply phase writes.
@@ -198,7 +213,7 @@ export function registerImportTokensTool(
  */
 export function registerTokensTools(
   server: McpServer,
-  getDesktopConnector: () => Promise<any>,
+  getDesktopConnector: TokenConnectorFactory,
   opts: RegisterTokensToolsOptions = {},
 ): void {
   registerExportTokensTool(server, getDesktopConnector, opts);
@@ -224,7 +239,7 @@ function cloudModeFsError(operation: string): Error {
 
 async function handleExport(
   args: any,
-  getDesktopConnector: () => Promise<any>,
+  getDesktopConnector: TokenConnectorFactory,
   opts: RegisterTokensToolsOptions,
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
   // Cloud Mode guard. Any filesystem operation needs to bail with a clear
@@ -244,17 +259,17 @@ async function handleExport(
     ? null
     : loadTokensConfig({ explicitPath: args.configPath });
 
-  // 2. Fetch variables from Figma via the desktop connector. readVariables
-  //    reads the Plugin API live (all plans, full fidelity incl. codeSyntax).
-  const connector = await getDesktopConnector();
-  // We don't have a specific fileKey here unless the caller passed one in
-  // config; pass undefined to let the connector use the currently-connected
-  // file context.
-  const fileKey = loaded?.config?.figmaFile
-    ? extractFileKey(loaded.config.figmaFile)
-    : undefined;
+  // 2. Resolve the one file this call reads (#67), then fetch its variables
+  //    through a connector bound to it. readVariables reads the Plugin API
+  //    live (all plans, full fidelity incl. codeSyntax).
+  const target = await resolveTokenTarget({
+    fileKey: args.fileKey,
+    figmaFile: loaded?.config?.figmaFile,
+    getDesktopConnector,
+  });
+  const fileKey = target.fileKey;
 
-  const variableData = await connector.readVariables(fileKey);
+  const variableData = await target.connector.readVariables(fileKey);
 
   if (!variableData?.variables) {
     throw new Error(
@@ -265,7 +280,8 @@ async function handleExport(
   // 3. Normalize to the converter's expected shape.
   const payload = normalizeFigmaPayload(variableData);
 
-  // 4. Convert to canonical TokenDocument.
+  // 4. Convert to canonical TokenDocument. It records the file it was read
+  //    from, the active file included.
   const { document, warnings } = convertFigmaVariablesToDocument(payload, {
     figmaFileKey: fileKey,
     collectionIds: args.collectionIds,
@@ -344,6 +360,7 @@ async function handleExport(
           {
             success: true,
             mode: dryRun ? "dry-run" : outputBase ? "written" : "inline",
+            file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
             configFound: !!loaded,
             configPath: loaded?.configPath ?? null,
             collections: document.sets.map((s) => ({
@@ -395,7 +412,7 @@ async function handleExport(
 
 async function handleImport(
   args: any,
-  getDesktopConnector: () => Promise<any>,
+  getDesktopConnector: TokenConnectorFactory,
   opts: RegisterTokensToolsOptions,
   writes: { started: boolean } = { started: false },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
@@ -436,11 +453,18 @@ async function handleImport(
   //    tokens within sets are combined by path).
   const merged = mergeDocuments(documents);
 
-  // 5. Fetch current Figma state for diffing.
-  const connector = await getDesktopConnector();
-  const fileKey = loaded?.config?.figmaFile
-    ? extractFileKey(loaded.config.figmaFile)
-    : undefined;
+  // 5. Resolve the one file this call reads and writes (#67), then fetch its
+  //    current state for diffing. Everything above is synchronous, so the
+  //    active file is read in the tick the editor guard checked it in
+  //    (decision 13). From here on, every command goes through
+  //    target.connector, which is bound to that file.
+  const target = await resolveTokenTarget({
+    fileKey: args.fileKey,
+    figmaFile: loaded?.config?.figmaFile,
+    getDesktopConnector,
+  });
+  const connector = target.connector;
+  const fileKey = target.fileKey;
   const variableData = await connector.readVariables(fileKey);
   const figmaPayload = normalizeFigmaPayload(variableData ?? { variables: [], variableCollections: [] });
   const { document: figmaDoc } = convertFigmaVariablesToDocument(figmaPayload, {
@@ -640,6 +664,7 @@ async function handleImport(
           {
             success: !failedApply,
             mode: dryRun ? "dry-run" : applyResult ? "applied" : "no-changes",
+            file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
             applyNote: dryRun
               ? "Dry-run only — no Figma mutations performed."
               : applyResult
@@ -717,15 +742,6 @@ async function handleImport(
 // ============================================================================
 // HELPERS
 // ============================================================================
-
-/**
- * Extract a Figma file key from a URL or return the string as-is if it's
- * already a key.
- */
-function extractFileKey(figmaFileOrUrl: string): string {
-  const match = figmaFileOrUrl.match(/figma\.com\/(?:file|design)\/([a-zA-Z0-9]+)/);
-  return match ? match[1] : figmaFileOrUrl;
-}
 
 /**
  * Normalize the plugin's variable response into the converter's expected

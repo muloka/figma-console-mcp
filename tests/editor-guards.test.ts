@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { VARIABLE_TOOLS, attachEditorGuards } from "../src/core/editor-guards";
+import { tokenToolFileKey } from "../src/core/tokens/target";
 import { childEnv, testRunMarker } from "./helpers/raw-stdio";
 
 type Handler = (...args: unknown[]) => Promise<any>;
@@ -11,8 +14,8 @@ const REFUSAL = (tool: string) =>
 	`[figma-console-mcp] ${tool} works on variables, and FigJam files have none. Open a Figma design or Slides file, or pass its fileKey.`;
 const REFUSAL_NO_FILEKEY = (tool: string) =>
 	`[figma-console-mcp] ${tool} works on variables, and FigJam files have none. It runs in the active file: switch to a Figma design or Slides file with figma_navigate, then try again.`;
-// The two guarded tools whose input has no fileKey parameter.
-const NO_FILEKEY = ["figma_import_tokens", "figma_import_library_variable"];
+// The guarded tool whose input has no fileKey parameter.
+const NO_FILEKEY = ["figma_import_library_variable"];
 
 function setup(types: Record<string, string>, active: string | undefined) {
 	const spies: Record<string, jest.Mock> = {};
@@ -67,6 +70,60 @@ describe("attachEditorGuards", () => {
 		const s = setup({ B: "figjam" }, "B");
 		await s.call("figma_get_variables");
 		expect(s.spies.figma_get_variables).toHaveBeenCalledTimes(1);
+	});
+
+	it("the guard checks the file the token resolver names", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "editor-guards-"));
+		try {
+			const types: Record<string, string> = { B: "figjam", D: "figma" };
+			const guarded = (active: string) => {
+				const server = new McpServer({ name: "t", version: "0" });
+				const spy = jest.fn(async () => ({ content: [{ type: "text" as const, text: "ran" }] }));
+				server.registerTool(
+					"figma_import_tokens",
+					{ description: "d", inputSchema: z.object({ configPath: z.string().optional(), fileKey: z.string().optional() }) },
+					spy as never,
+				);
+				attachEditorGuards(server, {
+					getFileEditorType: (k) => types[k ?? active],
+					targetFileKey: (_tool, input) => tokenToolFileKey(input),
+				});
+				const call = (args: unknown) => ((server as any)._registeredTools.figma_import_tokens.handler as Handler)(args, {});
+				return { call, spy };
+			};
+			const config = (name: string, body: string) => {
+				const path = join(dir, `${name}.json`);
+				writeFileSync(path, body, "utf-8");
+				return path;
+			};
+
+			// The config names design file D while FigJam B is active: the import runs.
+			const toDesign = guarded("B");
+			const ran = await toDesign.call({ configPath: config("design", JSON.stringify({ figmaFile: "D" })) });
+			expect(ran.isError).toBeUndefined();
+			expect(toDesign.spy).toHaveBeenCalledTimes(1);
+
+			// The config names FigJam B while design file D is active: refused.
+			const toBoard = guarded("D");
+			const refused = await toBoard.call({ configPath: config("board", JSON.stringify({ figmaFile: "B" })) });
+			expect(refused.isError).toBe(true);
+			expect(JSON.parse(refused.content[0].text).error).toBe(REFUSAL("figma_import_tokens"));
+			expect(toBoard.spy).not.toHaveBeenCalled();
+
+			// A config that can't be read, with FigJam B active: the handler runs and reports it.
+			const broken = guarded("B");
+			const reported = await broken.call({ configPath: config("broken", "{ not json") });
+			expect(reported.isError).toBeUndefined();
+			expect(broken.spy).toHaveBeenCalledTimes(1);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("without targetFileKey, the guard reads input.fileKey", async () => {
+		const s = setup({ B: "figjam", D: "figma" }, "B");
+		expect((await s.call("figma_create_variable", { fileKey: "D" })).isError).toBeUndefined();
+		expect((await s.call("figma_create_variable", { fileKey: "" })).isError).toBe(true);
 	});
 
 	it("a second attach does not wrap twice", async () => {

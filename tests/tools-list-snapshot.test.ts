@@ -22,7 +22,7 @@ import { TOOL_KINDS } from "../src/core/tool-annotations";
  *    - Zero tuple-shaped `items` arrays or `prefixItems` anywhere (`z.tuple()`).
  *    - Zero empty `z.any()` schemas anywhere.
  * 3. Consumer-compatible:
- *    - All 31 write tools keep `inputSchema.properties.fileKey` top-level.
+ *    - All 33 fileKey tools keep `inputSchema.properties.fileKey` top-level.
  *    - `figma_get_variables` keeps `inputSchema.properties.fileUrl` top-level.
  */
 
@@ -49,7 +49,10 @@ const MAX_PREFIXED_NAME_LEN = 64;
 const MAX_TOOL_NAME_LEN = MAX_PREFIXED_NAME_LEN - MCP_PREFIX_BUDGET; // 44 chars
 const EXPECTED_TOOL_COUNT = 112;
 
-/** All 31 write tools registered by `registerWriteTools` that must expose top-level `fileKey`. */
+/**
+ * The 33 tools that must expose top-level `fileKey`: the 31 registered by
+ * `registerWriteTools`, and the two token tools.
+ */
 const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_execute",
 	"figma_update_variable",
@@ -82,6 +85,8 @@ const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_create_component_set",
 	"figma_lint_design",
 	"figma_audit_component_accessibility",
+	"figma_import_tokens",
+	"figma_export_tokens",
 ] as const;
 
 /** The two fileKey tools in the list above that only read (compute audits). */
@@ -365,8 +370,8 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 	});
 
 	describe("Consumer-compatible invariants", () => {
-		it("keeps inputSchema.properties.fileKey top-level on all 31 write tools", () => {
-			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(31);
+		it("keeps inputSchema.properties.fileKey top-level on all 33 fileKey tools", () => {
+			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(33);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const missing: string[] = [];
 
@@ -407,9 +412,9 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(issues).toEqual([]);
 		});
 
-		it("keeps the 29 mutating fileKey tools readOnlyHint: false", () => {
+		it("keeps the 31 mutating fileKey tools readOnlyHint: false", () => {
 			const mutating = WRITE_TOOLS_WITH_FILE_KEY.filter((n) => !READ_ONLY_FILE_KEY_TOOLS.includes(n));
-			expect(mutating).toHaveLength(29);
+			expect(mutating).toHaveLength(31);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const wrong = mutating.filter((n) => annotationsOf(byName.get(n)!).readOnlyHint !== false);
 			expect(wrong).toEqual([]);

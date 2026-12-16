@@ -23,13 +23,32 @@ const GUARDED = Symbol.for("figma-console-mcp.editorGuard");
 type Handler = (...args: unknown[]) => unknown;
 
 /**
+ * The file a guarded call will work on, before it runs: a fileKey, undefined
+ * for the active file, or null when the call's own input can't name one (the
+ * check is skipped, so the handler runs and reports its own error).
+ */
+export type TargetFileKey = (tool: string, input: Record<string, unknown>) => string | null | undefined;
+
+/** Without a TargetFileKey, a call targets its `fileKey` input, else the active file. */
+function inputFileKey(input: Record<string, unknown>): string | undefined {
+	return typeof input.fileKey === "string" && input.fileKey ? input.fileKey : undefined;
+}
+
+/**
  * Wraps each registered VARIABLE_TOOLS handler: a FigJam target is refused
  * before anything is sent (FigJam has no figma.variables). Install it after
  * the other wrappers so it is outermost.
+ *
+ * `targetFileKey`, when given, decides which file is checked, so a tool that
+ * resolves its target from more than its `fileKey` input (figma_import_tokens
+ * reads tokens.config.json's figmaFile) is checked against that same file.
  */
 export function attachEditorGuards(
 	server: McpServer,
-	deps: { getFileEditorType: (fileKey?: string) => string | undefined },
+	deps: {
+		getFileEditorType: (fileKey?: string) => string | undefined;
+		targetFileKey?: TargetFileKey;
+	},
 ): void {
 	const registered = (
 		server as unknown as {
@@ -53,9 +72,9 @@ export function attachEditorGuards(
 			? "Open a Figma design or Slides file, or pass its fileKey."
 			: "It runs in the active file: switch to a Figma design or Slides file with figma_navigate, then try again.";
 		const wrapped = async (...args: unknown[]): Promise<unknown> => {
-			const input = args[0] as { fileKey?: unknown } | undefined;
-			const fileKey = typeof input?.fileKey === "string" && input.fileKey ? input.fileKey : undefined;
-			if (deps.getFileEditorType(fileKey) === "figjam") {
+			const input = (args[0] !== null && typeof args[0] === "object" ? args[0] : {}) as Record<string, unknown>;
+			const fileKey = deps.targetFileKey ? deps.targetFileKey(name, input) : inputFileKey(input);
+			if (fileKey !== null && deps.getFileEditorType(fileKey) === "figjam") {
 				return {
 					content: [
 						{

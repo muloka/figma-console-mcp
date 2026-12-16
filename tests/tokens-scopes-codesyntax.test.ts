@@ -114,6 +114,7 @@ function makeMockConnector(state: ReturnType<typeof figmaState>) {
     [];
   return {
     calls,
+    getTargetFile: () => ({ fileKey: "FILE", fileName: "Test file" }),
     readVariables: async () => ({ success: true, timestamp: 0, fileKey: null, ...state }),
     executeCodeViaUI: async (script: string) => {
       if (script.includes("const plan = ")) {
