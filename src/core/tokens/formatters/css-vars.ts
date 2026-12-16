@@ -20,14 +20,23 @@
  */
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
-import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
+import {
+  bareReference,
+  buildTokenIndex,
+  isOpaqueReference,
+  referenceTargetPath,
+} from "../alias-resolver.js";
+import { skipReferencesToSkipped } from "../skip-references.js";
 import type { FormatOptions, FormatResult } from "./index.js";
 import { cssValueFor, needsQuoting } from "./css-values.js";
 
 export function formatCssVars(
-  doc: TokenDocument,
+  input: TokenDocument,
   opts: FormatOptions,
 ): FormatResult {
+  // Each mode is declared in its own block (or file), so an alias needs its
+  // target in the same mode.
+  const doc = skipReferencesToSkipped(input, { kind: "same-mode" }).document;
   const warnings: string[] = [];
   const files: FormatResult["files"] = [];
 
@@ -223,11 +232,11 @@ function emitTokenLines(
     // Emitting var() for these produces broken CSS — the target doesn't
     // live in this file's variable set. Emit a clear comment that names
     // the original library variable ID instead, so the user can decide
-    // how to handle it (manual literal, library import, etc.).
-    const bareRef = value.reference.replace(/^\{|\}$/g, "");
-    const libMatch = bareRef.match(/^__library:(.+)$/);
-    if (libMatch || bareRef === "unknown") {
-      const originalId = libMatch ? libMatch[1] : "unknown";
+    // how to handle it (manual literal, library import, etc.). An alias to
+    // such a token, directly or along a chain, arrives here with its chain's
+    // root reference (skipReferencesToSkipped), so it's skipped the same way.
+    if (isOpaqueReference(value.reference)) {
+      const originalId = bareReference(value.reference).replace(/^__library:/, "") || "unknown";
       warnings.push(
         `Skipped ${token.path.join(".")} in CSS — references cross-library variable ${originalId}.`,
       );

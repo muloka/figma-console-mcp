@@ -37,14 +37,23 @@
  */
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
-import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
+import {
+  bareReference,
+  buildTokenIndex,
+  isOpaqueReference,
+  referenceTargetPath,
+} from "../alias-resolver.js";
+import { skipReferencesToSkipped } from "../skip-references.js";
 import type { FormatOptions, FormatResult } from "./index.js";
 import { cssValueFor, needsQuoting } from "./css-values.js";
 
 export function formatTailwindV4(
-  doc: TokenDocument,
+  input: TokenDocument,
   opts: FormatOptions,
 ): FormatResult {
+  // Each mode is declared in its own block (or file), so an alias needs its
+  // target in the same mode.
+  const doc = skipReferencesToSkipped(input, { kind: "same-mode" }).document;
   const warnings: string[] = [];
   const files: FormatResult["files"] = [];
 
@@ -196,11 +205,10 @@ function emitTailwindTokenLines(
   const cssName = `--${prefix}${pathToTailwindName(token.path, token.type)}`;
 
   if (value.reference) {
-    // Cross-library alias: skip with a comment.
-    const bareRef = value.reference.replace(/^\{|\}$/g, "");
-    const libMatch = bareRef.match(/^__library:(.+)$/);
-    if (libMatch || bareRef === "unknown") {
-      const originalId = libMatch ? libMatch[1] : "unknown";
+    // Cross-library alias, or an alias that leads to one
+    // (skipReferencesToSkipped): skip with a comment.
+    if (isOpaqueReference(value.reference)) {
+      const originalId = bareReference(value.reference).replace(/^__library:/, "") || "unknown";
       warnings.push(
         `Skipped ${token.path.join(".")} in Tailwind v4 — references cross-library variable ${originalId}.`,
       );
@@ -213,7 +221,7 @@ function emitTailwindTokenLines(
     // Resolve set-qualified references to the target token's own path.
     const refPath = referenceTargetPath(value.reference, tokenIndex);
     // The target's declaration uses the target's own type, which can differ from the alias's.
-    const targetToken = tokenIndex.get(value.reference.replace(/^\{|\}$/g, ""));
+    const targetToken = tokenIndex.get(bareReference(value.reference));
     const targetName = pathToTailwindName(refPath, targetToken?.type ?? token.type);
     out.push(`  ${cssName}: var(--${prefix}${targetName});`);
     return;

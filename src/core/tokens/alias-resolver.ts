@@ -103,7 +103,7 @@ export function ambiguousAliasWarnings(doc: TokenDocument): string[] {
   for (const set of doc.sets) {
     for (const token of set.tokens) {
       for (const value of Object.values(token.values)) {
-        if (value.reference) referenced.add(value.reference.replace(/^\{|\}$/g, ""));
+        if (value.reference) referenced.add(bareReference(value.reference));
       }
     }
   }
@@ -199,6 +199,31 @@ function indexTokens(doc: TokenDocument): {
   return { index, ambiguities };
 }
 
+/** A reference without its braces: "{color.bg}" → "color.bg". */
+export function bareReference(reference: string): string {
+  return reference.replace(/^\{|\}$/g, "");
+}
+
+/**
+ * "{__library:<id>}" or "{unknown}": a reference no output can define. The
+ * converter writes the first for an alias to a library variable this file
+ * doesn't hold (figma-converter.ts), keeping the variable's ID.
+ */
+export function isOpaqueReference(reference: string | undefined): boolean {
+  if (!reference) return false;
+  const bare = bareReference(reference);
+  return bare.startsWith("__library:") || bare === "unknown";
+}
+
+/**
+ * The mode a format writes as a set's main value (SCSS's `$token`, Style
+ * Dictionary's one value per token): the first mode named Default, Light or
+ * Value, in any case, else the first mode.
+ */
+export function pickPrimaryMode(modes: string[]): string {
+  return modes.find((m) => /^(default|light|value)$/i.test(m)) ?? modes[0];
+}
+
 /**
  * Resolve a reference to the path segments of its TARGET token — for
  * formatters that name-ify aliases (CSS `var(--...)`, SCSS `$...`,
@@ -213,7 +238,7 @@ export function referenceTargetPath(
   reference: string,
   index: Map<string, Token>,
 ): string[] {
-  const bare = reference.replace(/^\{|\}$/g, "");
+  const bare = bareReference(reference);
   const target = index.get(bare);
   if (target) return target.path;
   return bare.split(".");
@@ -230,7 +255,7 @@ export function resolveReference(
   seen: Set<string> = new Set(),
 ): TokenValue {
   // Strip the curly braces if present: "{color.primary}" → "color.primary"
-  const path = reference.replace(/^\{|\}$/g, "");
+  const path = bareReference(reference);
 
   if (seen.has(path)) {
     throw new Error(
@@ -290,8 +315,7 @@ export function resolveAliasChain(
   if (!value.reference) return value;
 
   // Cross-library aliases are not resolvable — formatters should skip with a comment.
-  const bare = value.reference.replace(/^\{|\}$/g, "");
-  if (bare.startsWith("__library:") || bare === "unknown") return null;
+  if (isOpaqueReference(value.reference)) return null;
 
   try {
     const resolved = resolveReference(value.reference, mode, index);

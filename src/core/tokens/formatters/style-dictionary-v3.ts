@@ -41,22 +41,43 @@
  */
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
-import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
+import {
+  buildTokenIndex,
+  isOpaqueReference,
+  pickPrimaryMode,
+  referenceTargetPath,
+} from "../alias-resolver.js";
+import { skipReferencesToSkipped, type SkipRule } from "../skip-references.js";
 import type { FormatOptions, FormatResult } from "./index.js";
 
 export function formatStyleDictionaryV3(
-  doc: TokenDocument,
+  input: TokenDocument,
   opts: FormatOptions,
 ): FormatResult {
   const warnings: string[] = [];
   const files: FormatResult["files"] = [];
 
+  const splitByMode = opts.target.splitByMode ?? false;
+  const splitByCollection = opts.target.splitByCollection ?? false;
+
+  const allModes = [...new Set(input.sets.flatMap((s) => s.modes))];
+
+  // Split by mode, each file holds one mode. Otherwise an alias refers to the
+  // one value the output writes for its target (sdWrittenMode), chosen from
+  // every set's modes together, or from the set's own when split by collection.
+  const setModes = new Map(input.sets.map((s) => [s.name, s.modes]));
+  const rule: SkipRule = splitByMode
+    ? { kind: "same-mode" }
+    : {
+        kind: "written-mode",
+        writtenMode: (setName, token) =>
+          sdWrittenMode(splitByCollection ? (setModes.get(setName) ?? []) : allModes, token),
+      };
+  const doc = skipReferencesToSkipped(input, rule).document;
+
   // Whole-document index so set-qualified alias references resolve to the
   // target token's own path (SD v3 trees are path-based, no set groups).
   const tokenIndex = buildTokenIndex(doc, warnings);
-
-  const splitByMode = opts.target.splitByMode ?? false;
-  const splitByCollection = opts.target.splitByCollection ?? false;
 
   if (splitByMode && splitByCollection) {
     for (const set of doc.sets) {
@@ -68,8 +89,6 @@ export function formatStyleDictionaryV3(
       }
     }
   } else if (splitByMode) {
-    const allModes = new Set<string>();
-    for (const set of doc.sets) for (const m of set.modes) allModes.add(m);
     for (const mode of allModes) {
       const sets = doc.sets.filter((s) => s.modes.includes(mode));
       files.push({
@@ -85,11 +104,9 @@ export function formatStyleDictionaryV3(
       });
     }
   } else {
-    const allModes = new Set<string>();
-    for (const set of doc.sets) for (const m of set.modes) allModes.add(m);
     files.push({
       path: filenameFor(opts),
-      content: renderSdJson(doc.sets, [...allModes], tokenIndex, warnings),
+      content: renderSdJson(doc.sets, allModes, tokenIndex, warnings),
     });
   }
 
@@ -144,21 +161,12 @@ function renderSdJson(
   warnings: string[],
 ): string {
   const tree: Record<string, unknown> = {};
-  const primaryMode = pickPrimaryMode(modes);
 
   for (const set of sets) {
     for (const token of set.tokens) {
-      // Filter to modes the file is supposed to cover.
-      const usableModes = modes.filter((m) => token.values[m]);
-      if (usableModes.length === 0) continue;
-
-      // SD v3 has no native multi-mode encoding, so we pick the primary
-      // mode's value. If splitByMode is being used (single mode in this
-      // file), that primary will match the file's mode. Otherwise, the
-      // chosen primary is the first available.
-      const valueMode = usableModes.includes(primaryMode)
-        ? primaryMode
-        : usableModes[0];
+      // SD v3 has no native multi-mode encoding: one value per token.
+      const valueMode = sdWrittenMode(modes, token);
+      if (valueMode === undefined) continue;
       const tokenValue = token.values[valueMode];
 
       const sdValue = sdValueFor(tokenValue, token, tokenIndex, warnings);
@@ -186,8 +194,19 @@ function renderSdJson(
   return JSON.stringify(sortKeys(tree), null, 2) + "\n";
 }
 
-function pickPrimaryMode(modes: string[]): string {
-  return modes.find((m) => /^(default|light|value)$/i.test(m)) ?? modes[0];
+/**
+ * The mode whose value the file writes for a token, out of the modes it
+ * covers: the primary of those modes when the token has a value there, else
+ * its first value in their order. If splitByMode is being used (a single mode
+ * in the file), that's the file's mode. Undefined when the token has no value
+ * in any of them, and the file leaves it out. The skip rule reads the same
+ * choice, so an alias is judged by the value its target is written with.
+ */
+function sdWrittenMode(modes: string[], token: Token): string | undefined {
+  const usableModes = modes.filter((m) => token.values[m]);
+  if (usableModes.length === 0) return undefined;
+  const primaryMode = pickPrimaryMode(modes);
+  return usableModes.includes(primaryMode) ? primaryMode : usableModes[0];
 }
 
 function sdValueFor(
@@ -197,8 +216,8 @@ function sdValueFor(
   warnings: string[],
 ): unknown {
   if (value.reference) {
-    const bare = value.reference.replace(/^\{|\}$/g, "");
-    if (bare.startsWith("__library:") || bare === "unknown") {
+    // Cross-library alias, or an alias that leads to one (skipReferencesToSkipped).
+    if (isOpaqueReference(value.reference)) {
       warnings.push(
         `Skipped ${token.path.join(".")} in Style Dictionary v3 — cross-library alias unresolved.`,
       );

@@ -22,24 +22,37 @@
  */
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
-import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
+import {
+  bareReference,
+  buildTokenIndex,
+  isOpaqueReference,
+  pickPrimaryMode,
+  referenceTargetPath,
+} from "../alias-resolver.js";
+import { skipReferencesToSkipped } from "../skip-references.js";
 import type { FormatOptions, FormatResult } from "./index.js";
 import { cssValueFor, needsQuoting } from "./css-values.js";
 
 export function formatScss(
-  doc: TokenDocument,
+  input: TokenDocument,
   opts: FormatOptions,
 ): FormatResult {
   const warnings: string[] = [];
   const files: FormatResult["files"] = [];
 
-  // Whole-document index so set-qualified alias references resolve to the
-  // target token's own path when generating $variable names.
-  const tokenIndex = buildTokenIndex(doc, warnings);
-
   const splitByMode = opts.target.splitByMode ?? false;
   const splitByCollection = opts.target.splitByCollection ?? false;
   const prefix = opts.target.prefix ?? "";
+
+  // Split by mode, each file holds one mode. Otherwise `$target` holds the
+  // target's primary-mode value, and every mode of an alias refers to it.
+  const doc = skipReferencesToSkipped(input, {
+    kind: splitByMode ? "same-mode" : "primary-mode",
+  }).document;
+
+  // Whole-document index so set-qualified alias references resolve to the
+  // target token's own path when generating $variable names.
+  const tokenIndex = buildTokenIndex(doc, warnings);
 
   if (splitByMode && splitByCollection) {
     for (const set of doc.sets) {
@@ -173,10 +186,6 @@ function renderAllModes(
   return lines.join("\n");
 }
 
-function pickPrimaryMode(modes: string[]): string {
-  return modes.find((m) => /^(default|light|value)$/i.test(m)) ?? modes[0];
-}
-
 function emitSassLines(
   token: Token,
   value: TokenValue,
@@ -188,10 +197,10 @@ function emitSassLines(
   const sassName = varName(token.path, prefix);
 
   if (value.reference) {
-    const bareRef = value.reference.replace(/^\{|\}$/g, "");
-    const libMatch = bareRef.match(/^__library:(.+)$/);
-    if (libMatch || bareRef === "unknown") {
-      const originalId = libMatch ? libMatch[1] : "unknown";
+    // Cross-library alias, or an alias that leads to one
+    // (skipReferencesToSkipped): skip with a comment.
+    if (isOpaqueReference(value.reference)) {
+      const originalId = bareReference(value.reference).replace(/^__library:/, "") || "unknown";
       warnings.push(
         `Skipped ${token.path.join(".")} in SCSS — cross-library variable ${originalId}.`,
       );
@@ -239,8 +248,7 @@ function scssValueFor(
   _warnings: string[],
 ): string | null {
   if (value.reference) {
-    const bareRef = value.reference.replace(/^\{|\}$/g, "");
-    if (bareRef.startsWith("__library:") || bareRef === "unknown") return null;
+    if (isOpaqueReference(value.reference)) return null;
     // Resolve set-qualified references to the target token's own path.
     return varName(referenceTargetPath(value.reference, tokenIndex), prefix);
   }

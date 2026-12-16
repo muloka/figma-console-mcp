@@ -41,13 +41,20 @@
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import { FIGMA_MCP_EXTENSION_KEY } from "../types.js";
-import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
+import {
+  buildTokenIndex,
+  isOpaqueReference,
+  referenceTargetPath,
+} from "../alias-resolver.js";
+import { skipReferencesToSkipped } from "../skip-references.js";
 import type { FormatOptions, FormatResult } from "./index.js";
 
 export function formatTokensStudio(
-  doc: TokenDocument,
+  input: TokenDocument,
   opts: FormatOptions,
 ): FormatResult {
+  // One file per (set, mode), so an alias needs its target in the same mode.
+  const doc = skipReferencesToSkipped(input, { kind: "same-mode" }).document;
   const warnings: string[] = [];
   const files: FormatResult["files"] = [];
 
@@ -249,8 +256,8 @@ function tsValueFor(
   warnings: string[],
 ): unknown {
   if (value.reference) {
-    const bare = value.reference.replace(/^\{|\}$/g, "");
-    if (bare.startsWith("__library:") || bare === "unknown") {
+    // Cross-library alias, or an alias that leads to one (skipReferencesToSkipped).
+    if (isOpaqueReference(value.reference)) {
       warnings.push(
         `Skipped ${token.path.join(".")} in Tokens Studio — cross-library alias unresolved.`,
       );
