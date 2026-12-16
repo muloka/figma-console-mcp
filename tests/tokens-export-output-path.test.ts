@@ -103,6 +103,29 @@ describe("figma_export_tokens with an outputPath that names a file, end to end",
     expect(readFileSync(target, "utf-8")).toContain("primary");
   });
 
+  it("re-exports over its own earlier export at that file, and refuses one from another Figma file, naming the file", async () => {
+    const target = join(folder(), "theme.tokens.json");
+    const { handler } = harness();
+    const first = await run(handler, { format: "dtcg", outputPath: target });
+    expect(first.res.isError).toBeUndefined();
+    const earlier = readFileSync(target, "utf-8");
+    expect(JSON.parse(earlier).$extensions["figma-console-mcp"].figmaFileKey).toBe("A");
+
+    const again = await run(handler, { format: "dtcg", outputPath: target });
+    expect(again.res.isError).toBeUndefined();
+    expect(again.body.outputs).toEqual([{ writtenTo: target }]);
+
+    const fromOther = earlier.replace('"figmaFileKey": "A"', '"figmaFileKey": "OTHER"');
+    expect(fromOther).not.toBe(earlier);
+    writeFileSync(target, fromOther);
+    const refused = await run(handler, { format: "dtcg", outputPath: target });
+    expect(refused.res.isError).toBe(true);
+    expect(refused.body.error).toMatch(/Nothing was written/);
+    expect(refused.body.error).toContain("OTHER");
+    expect(refused.body.error).toContain(JSON.stringify(target));
+    expect(readFileSync(target, "utf-8")).toBe(fromOther);
+  });
+
   it("never turns a fresh *.tokens.json path into a folder", async () => {
     const target = join(folder(), "fresh.tokens.json");
     const { handler } = harness();
