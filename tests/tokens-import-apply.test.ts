@@ -534,6 +534,11 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       const { body } = await runImportRaw(handler, args({ payload: scopedBrandnew }));
       expect(body.applyResult.failed).toBe(1);
       expect(body.applyResult.errors[0].variableId).toBe("VariableID:1:10");
+      expect(body.applyResult.errors).toHaveLength(2);
+      expect(body.applyResult.errors[1]).toEqual({
+        variableId: "Theme::color.brandnew",
+        error: "scopes: Invalid scope",
+      });
     });
 
     it("a value that failed on a created variable shows in errors", async () => {

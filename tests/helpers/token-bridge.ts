@@ -6,7 +6,7 @@
  */
 
 import { asRegisterTool } from "./as-register-tool";
-import { createFakeFigma, figmaConnector, type FakeCall, type FigmaState } from "./fake-figma";
+import { createFakeFigma, figmaConnector, isVariableAlias, type FakeCall, type FigmaState } from "./fake-figma";
 import { convertFigmaVariablesToDocument } from "../../src/core/tokens/index.js";
 import { formatDtcg } from "../../src/core/tokens/formatters/dtcg.js";
 import {
@@ -98,9 +98,6 @@ const VARIABLE_WRITES = new Set<FakeCall["method"]>([
   "removeVariable",
 ]);
 
-const isAliasValue = (value: unknown) =>
-  !!value && typeof value === "object" && (value as { type?: unknown }).type === "VARIABLE_ALIAS";
-
 /**
  * Mock Desktop Bridge connector. Each script it is sent runs against a fresh
  * fake figma over `state` (./fake-figma), so nothing written persists and
@@ -148,7 +145,7 @@ export function makeMockConnector(
     }
     if (
       call.method === "setValueForMode" &&
-      isAliasValue(call.value) &&
+      isVariableAlias(call.value) &&
       key !== undefined &&
       opts.aliasFailKeys?.includes(key)
     ) {

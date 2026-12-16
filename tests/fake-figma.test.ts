@@ -14,8 +14,10 @@ import {
 } from "../src/core/tokens/apply.js";
 import {
   createFakeFigma,
+  failOnNotModelled,
   figmaConnector,
   runScript,
+  takeNotModelled,
   type FakeCall,
   type FakeFigma,
   type FigmaState,
@@ -252,7 +254,8 @@ describe("fake figma — the model", () => {
         thrown = err;
       }
       expect(thrown).toBeInstanceOf(Error);
-      expect((thrown as Error).message).toMatch(message);
+      if (typeof message === "string") expect((thrown as Error).message).toBe(message);
+      else expect((thrown as Error).message).toMatch(message);
       expect(variable.scopes).toEqual(start);
       expect(fake.calls).toHaveLength(callsBefore);
     }
@@ -358,6 +361,41 @@ describe("fake figma — the model", () => {
     const other = await api(fake).getVariableCollectionByIdAsync("VariableCollectionId:2:2");
     expect(() => other.removeMode("mO")).toThrow(TypeError);
     expect(fake.calls).toEqual([]);
+    // Each throw above was recorded. Taking the record keeps the after-each guard from failing this test.
+    const hits = takeNotModelled();
+    expect(hits).toHaveLength(7);
+    for (const hit of hits) expect(hit).toMatch(notModelled);
+  });
+
+  it("fails the test after a script catches a not-modelled throw", async () => {
+    // The create script catches each value's throw into valueErrors and carries on.
+    const plan: CreatePlan = {
+      newCollections: [],
+      existingCollections: [
+        {
+          collectionId: "VariableCollectionId:2:2",
+          variables: [
+            {
+              key: "Other::size.pad",
+              name: "size/pad",
+              resolvedType: "FLOAT",
+              values: [{ modeId: "mO", kind: "literal", value: "12px" }],
+            },
+          ],
+        },
+      ],
+    };
+    const result = await runScript(createFakeFigma(twoCollections()), buildCreateScript(plan));
+    expect(result.created).toBe(1);
+    expect(result.results[0].valueErrors).toEqual([
+      'mode mO: fake figma: not modelled: setValueForMode("12px") on a FLOAT variable',
+    ]);
+    // failOnNotModelled is what the after-each guard runs: it throws, and takes the record.
+    expect(() => failOnNotModelled()).toThrow(
+      /^The fake figma was asked for something it doesn't model \(a script may have caught the throw\):\nfake figma: not modelled: setValueForMode\("12px"\) on a FLOAT variable$/,
+    );
+    expect(takeNotModelled()).toEqual([]);
+    expect(() => failOnNotModelled()).not.toThrow();
   });
 
   it("throws a throwOn message before the call changes anything, lookups included", async () => {

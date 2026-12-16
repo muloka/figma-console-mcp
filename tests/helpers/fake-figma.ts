@@ -9,10 +9,13 @@
  * - a method the fake doesn't model isn't there, so calling it throws
  *   "is not a function";
  * - a modelled method given input the notes don't cover throws
- *   `fake figma: not modelled: <what>`, so a test that reaches it fails rather
- *   than passing on a guess;
+ *   `fake figma: not modelled: <what>`;
  * - setting a property the fake doesn't model throws the same.
- * Anything else a test needs to fail, it fails through `throwOn`.
+ * A script may catch that throw and carry on, so each one is also recorded,
+ * and importing this module registers an `afterEach` that fails the test it
+ * happened in. A test that reaches "not modelled" on purpose takes the record
+ * with `takeNotModelled()`. Anything else a test needs to fail, it fails
+ * through `throwOn`.
  *
  * Scripts run as the plugin runs them (code.js EXECUTE_CODE): an async
  * function body with `figma` in scope.
@@ -116,15 +119,44 @@ const FILL_SCOPES = new Set(["FRAME_FILL", "SHAPE_FILL", "TEXT_FILL"]);
 /** The typings' CodeSyntaxPlatform. */
 const CODE_SYNTAX_PLATFORMS = new Set(["WEB", "ANDROID", "iOS"]);
 
+/** Every not-modelled throw since the last take, scripts' caught ones included. */
+const notModelledHits: string[] = [];
+
 function notModelled(what: string): Error {
-  return new Error(`fake figma: not modelled: ${what}`);
+  const message = `fake figma: not modelled: ${what}`;
+  notModelledHits.push(message);
+  return new Error(message);
 }
+
+/** Returns the not-modelled throws recorded since the last take, and clears the record. */
+export function takeNotModelled(): string[] {
+  return notModelledHits.splice(0);
+}
+
+/**
+ * Fails when anything was not modelled since the last take, and clears the
+ * record. Every test file that imports this module runs it after each test,
+ * so a not-modelled throw fails its test even when a script caught it.
+ */
+export function failOnNotModelled(): void {
+  const hits = takeNotModelled();
+  if (hits.length > 0) {
+    throw new Error(
+      `The fake figma was asked for something it doesn't model (a script may have caught the throw):\n${hits.join("\n")}`,
+    );
+  }
+}
+
+// Jest evaluates this module once per test file, at import, so this is a
+// root-level hook in each file that imports it, directly or through token-bridge.
+if (typeof afterEach === "function") afterEach(failOnNotModelled);
 
 function clone<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value));
 }
 
-function isAlias(value: unknown): value is { type: "VARIABLE_ALIAS"; id: string } {
+/** `{ type: "VARIABLE_ALIAS", id }` and nothing else: the alias object Figma takes. */
+export function isVariableAlias(value: unknown): value is { type: "VARIABLE_ALIAS"; id: string } {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
   return v.type === "VARIABLE_ALIAS" && typeof v.id === "string" && Object.keys(v).length === 2;
@@ -234,10 +266,10 @@ export function createFakeFigma(
     if (message !== undefined) throw new Error(message);
   }
 
-  /** Ids count from 0 for each fake; a state that already holds one is a test's mistake. */
+  /** Ids count from 0 for each fake; a state that already holds one isn't modelled. */
   function nextId(prefix: string, kind: keyof typeof counters, taken: (id: string) => boolean): string {
     const id = `${prefix}${counters[kind]++}`;
-    if (taken(id)) throw new Error(`fake figma: the state already has ${id}, which the fake numbers itself`);
+    if (taken(id)) throw notModelled(`a state that already has ${id}, an id the fake numbers itself`);
     return id;
   }
   const modeTaken = (id: string) => [...collections.values()].some((c) => c.modes.some((m) => m.modeId === id));
@@ -331,7 +363,7 @@ export function createFakeFigma(
         // an alias object or a literal of the variable's type is stored as
         // given; a bare id string is refused on COLOR, and is a string on STRING.
         let mismatch = false;
-        if (isAlias(value)) {
+        if (isVariableAlias(value)) {
           const target = variables.get(value.id);
           if (!target) throw notModelled(`an alias to ${value.id}, which isn't in the file`);
           if (target === v) throw notModelled(`variable ${v.id} aliasing itself`);
