@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { heldCollections, registerImportTokensTool } from "../src/core/tokens-tools.js";
 import {
   captureImportHandlerWith,
+  edit,
+  exportFrom,
   figmaState,
   makeMockConnector,
   runImport,
@@ -293,6 +295,30 @@ describe("the import description", () => {
     expect(descriptions[0]).toContain("`dryRun: true`");
     expect(descriptions[0]).not.toMatch(/dry-run for safety/);
   });
+
+  it("says replace deletes only inside the collections the token files name", async () => {
+    const descriptions: string[] = [];
+    registerImportTokensTool(
+      { registerTool: (_n: string, def: { description: string }) => void descriptions.push(def.description) } as any,
+      async () => ({}),
+      {},
+    );
+    expect(descriptions[0]).toContain(
+      "permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning.",
+    );
+  });
+
+  it("says how to use a reverted file value that the compare keeps as a Figma edit", async () => {
+    const descriptions: string[] = [];
+    registerImportTokensTool(
+      { registerTool: (_n: string, def: { description: string }) => void descriptions.push(def.description) } as any,
+      async () => ({}),
+      {},
+    );
+    expect(descriptions[0]).toContain(
+      "a file reverted to its last-export value reads as a Figma edit and is kept. To use a file's value anyway, set it with figma_update_variable.",
+    );
+  });
 });
 
 describe("sets whose names slugify alike", () => {
@@ -327,6 +353,7 @@ describe("sets whose names slugify alike", () => {
     const { connector, handler } = harness(figmaBrandLight());
     const body = await runImport(handler, { format: "dtcg", strategy: "merge", payload: alike() });
     expect(body.warnings.join("\n")).toMatch(/"Brand\/Light", "Brand Light" all slugify to "brand-light"[^]*\{brand-light\.color\.primary\}/);
+    expect(body.warnings.filter((w: string) => /all slugify to "brand-light"/.test(w))).toHaveLength(1);
     // No call bound an alias to Figma's one match: the new variable gets no value.
     const create = connector.calls.find((c) => c.type === "create")!.detail;
     const link = create.newCollections.flatMap((c: any) => c.variables).find((v: any) => v.key === "Theme::color.link");
@@ -340,5 +367,88 @@ describe("sets whose names slugify alike", () => {
     const hits = body.warnings.filter((w: string) => /all slugify to "brand-light"/.test(w));
     expect(hits).toHaveLength(1);
     expect(connector.calls).toEqual([]);
+  });
+});
+
+describe("token paths two collections share", () => {
+  const rgb = (r: number, g: number, b: number) => ({ r, g, b, a: 1 });
+  /** Per-brand collections with the same token paths, and a Theme collection. */
+  function brands(paths: string[], accent = rgb(0, 0, 1)): FigmaState {
+    const collection = (n: number, name: string, ids: string[]) => ({
+      id: `VariableCollectionId:${n}:1`,
+      name,
+      modes: [{ modeId: `m${n}`, name: "Default" }],
+      variableIds: ids,
+    });
+    const variable = (n: number, i: number, name: string, value: object) => ({
+      id: `VariableID:${n}:${10 + i}`,
+      name,
+      resolvedType: "COLOR" as const,
+      variableCollectionId: `VariableCollectionId:${n}:1`,
+      valuesByMode: { [`m${n}`]: value },
+    });
+    const brand = (n: number) => paths.map((p, i) => variable(n, i, p, rgb(n === 1 ? 1 : 0, n === 2 ? 1 : 0, 0)));
+    return {
+      variableCollections: [
+        collection(1, "Brand A", paths.map((_, i) => `VariableID:1:${10 + i}`)),
+        collection(2, "Brand B", paths.map((_, i) => `VariableID:2:${10 + i}`)),
+        collection(3, "Theme", ["VariableID:3:10"]),
+      ],
+      variables: [...brand(1), ...brand(2), variable(3, 0, "color/accent", accent)],
+    };
+  }
+  const ambiguity = (warnings: string[]) => warnings.filter((w) => /ambiguous|will not resolve|slugify/.test(w));
+
+  it("an in-sync import of two collections with the same token paths has no ambiguity warnings", async () => {
+    const state = brands(["color/primary", "color/secondary"]);
+    const [file] = exportFrom(state, "FILE");
+
+    const dry = await runImport(harness(state).handler, { format: "dtcg", payload: file.content, dryRun: true });
+    expect(ambiguity(dry.warnings)).toEqual([]);
+
+    const { connector, handler } = harness(state);
+    const applied = await runImport(handler, { format: "dtcg", payload: file.content });
+    expect(ambiguity(applied.warnings)).toEqual([]);
+    expect(applied.applyNote).toBe("Nothing to apply — all tokens already in sync.");
+    expect(connector.calls).toEqual([]);
+  });
+
+  it("a bare reference to a shared path warns once, in a dry-run, an ask stop and an apply, and stays unresolved", async () => {
+    // color.secondary is shared too, but nothing references it.
+    const exported = brands(["color/primary", "color/secondary"]);
+    const [file] = exportFrom(exported, "FILE");
+    // Two tokens alias color.primary bare, and accent is edited in the file.
+    const payload = edit(file.content, (doc) => {
+      doc.theme.color.link = color("{color.primary}");
+      doc.theme.color.border = color("{color.primary}");
+      doc.theme.color.accent.$value = "#111111";
+    });
+    // Figma's accent was edited too, so accent is a conflict.
+    const live = () => brands(["color/primary", "color/secondary"], rgb(0x22 / 255, 0x22 / 255, 0x22 / 255));
+    const once = (warnings: string[]) => {
+      expect(ambiguity(warnings)).toEqual([
+        'Token path "color.primary" exists in multiple collections ("Brand A", "Brand B") — bare alias references to it are ambiguous and will not resolve. Use a set-qualified reference like {brand-a.color.primary}.',
+      ]);
+    };
+
+    const dry = await runImport(harness(live()).handler, { format: "dtcg", payload, dryRun: true });
+    once(dry.warnings);
+
+    const stopped = harness(live());
+    const stop = await runImportRaw(stopped.handler, { format: "dtcg", payload });
+    expect(stop.res.isError).toBe(true);
+    expect(stop.body.mode).toBe("conflicts");
+    once(stop.body.warnings);
+    expect(stopped.connector.calls).toEqual([]);
+
+    const { connector, handler } = harness(live());
+    const applied = await runImport(handler, { format: "dtcg", payload, onConflict: "code-wins" });
+    once(applied.warnings);
+    const create = connector.calls.find((c) => c.type === "create")!.detail;
+    const created = [...create.newCollections, ...create.existingCollections].flatMap((c: any) => c.variables);
+    for (const key of ["Theme::color.link", "Theme::color.border"]) {
+      expect(created.find((v: any) => v.key === key).values).toEqual([]);
+    }
+    expect(JSON.stringify(connector.calls.map((c) => c.detail))).not.toMatch(/VARIABLE_ALIAS|"kind":"alias"/);
   });
 });

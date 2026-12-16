@@ -164,7 +164,7 @@ const update = (id: "VariableID:1:10" | "VariableID:1:11", rest: Record<string, 
 const ASK_STOP = (n: number) =>
   `[figma-console-mcp] Nothing was written: ${n} token value(s) were changed both in Figma and in the token files since the last export. Call again with onConflict: "code-wins" to write the files' values, "figma-wins" to keep Figma's, or "skip" to leave those tokens and apply the rest. Only an export updates the recorded values, so a value an earlier import wrote counts as a Figma change: when a conflict's figma value came from an import, "code-wins" is the right choice. Don't export to clear this unless the token files hold no edits you haven't imported: export replaces their values with Figma's.`;
 const KEPT = (n: number) =>
-  `Left ${n} value(s) as Figma has them: they changed in Figma since the last export and not in the token files (a value an earlier import wrote counts as a Figma change until the next export).`;
+  `Left ${n} value(s) as Figma has them: they changed in Figma since the last export and not in the token files (a value an earlier import wrote counts as a Figma change until the next export). To use a file's value anyway, set it with figma_update_variable.`;
 const REPLACE_WARNING = "replace writes the token files' values over any Figma edits made since the last export.";
 
 function deepFreeze<T>(value: T): T {

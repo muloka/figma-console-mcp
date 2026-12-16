@@ -67,6 +67,7 @@ export {
 } from "./formatters/index.js";
 
 export {
+  ambiguousAliasWarnings,
   buildTokenIndex,
   buildTokenLookup,
   type TokenLookupEntry,

@@ -82,7 +82,50 @@ export function buildTokenLookup(
   warnings?: string[],
   ambiguous?: Set<string>,
 ): Map<string, TokenLookupEntry> {
+  const { index, ambiguities } = indexTokens(doc);
+  for (const { key, message } of ambiguities) {
+    ambiguous?.add(key);
+    warnings?.push(message);
+  }
+  return index;
+}
+
+/**
+ * One warning for each key that a token's alias reference in `doc` uses and
+ * that two sets could answer (a bare path in several sets, or a
+ * `<slug>.<path>` two same-slug sets both define). The import resolver leaves
+ * those references unresolved, so this says why. A shared path nothing
+ * references gets no warning: per-brand and per-theme collections share
+ * every path, and that alone is fine.
+ */
+export function ambiguousAliasWarnings(doc: TokenDocument): string[] {
+  const referenced = new Set<string>();
+  for (const set of doc.sets) {
+    for (const token of set.tokens) {
+      for (const value of Object.values(token.values)) {
+        if (value.reference) referenced.add(value.reference.replace(/^\{|\}$/g, ""));
+      }
+    }
+  }
+  // One warning per key, even when a key is ambiguous both ways.
+  const byKey = new Map<string, string[]>();
+  for (const { key, message } of indexTokens(doc).ambiguities) {
+    if (!referenced.has(key)) continue;
+    byKey.set(key, [...(byKey.get(key) ?? []), message]);
+  }
+  return [...byKey.values()].map((messages) => messages.join(" "));
+}
+
+/**
+ * The lookup buildTokenLookup returns, and every key it leaves out because
+ * two sets could answer it, each with the warning that explains it.
+ */
+function indexTokens(doc: TokenDocument): {
+  index: Map<string, TokenLookupEntry>;
+  ambiguities: Array<{ key: string; message: string }>;
+} {
   const index = new Map<string, TokenLookupEntry>();
+  const ambiguities: Array<{ key: string; message: string }> = [];
   // barePath → owning entries, used to detect cross-set ambiguity.
   const bareOwners = new Map<string, TokenLookupEntry[]>();
 
@@ -118,17 +161,15 @@ export function buildTokenLookup(
       continue;
     }
     clashingKeys.add(key);
-    ambiguous?.add(key);
-    if (warnings) {
-      const slug = slugifySetName(names[0]);
-      warnings.push(
-        `Collections ${names
-          .map((n) => `"${n}"`)
-          .join(", ")} all slugify to "${
-          slug === "" ? "(empty)" : slug
-        }" and each define "${owners[0].token.path.join(".")}" — the alias reference {${key}} is ambiguous and will not resolve. Rename one collection so its slug is unique.`,
-      );
-    }
+    const slug = slugifySetName(names[0]);
+    ambiguities.push({
+      key,
+      message: `Collections ${names
+        .map((n) => `"${n}"`)
+        .join(", ")} all slugify to "${
+        slug === "" ? "(empty)" : slug
+      }" and each define "${owners[0].token.path.join(".")}" — the alias reference {${key}} is ambiguous and will not resolve. Rename one collection so its slug is unique.`,
+    });
   }
 
   // Bare-path fallback: only when a path exists in exactly one set, and only
@@ -140,24 +181,22 @@ export function buildTokenLookup(
         index.set(bare, owners[0]);
       }
     } else {
-      ambiguous?.add(bare);
-      if (warnings) {
-        // If the suggested set-qualified key is itself a clash, suggesting it
-        // would be no better than the bare reference.
-        const suggestedKey = `${slugifySetName(owners[0].setName)}.${bare}`;
-        const suggestion = clashingKeys.has(suggestedKey)
-          ? "Rename the collections so their names slugify differently."
-          : `Use a set-qualified reference like {${suggestedKey}}.`;
-        warnings.push(
-          `Token path "${bare}" exists in multiple collections (${owners
-            .map((o) => `"${o.setName}"`)
-            .join(", ")}) — bare alias references to it are ambiguous and will not resolve. ${suggestion}`,
-        );
-      }
+      // If the suggested set-qualified key is itself a clash, suggesting it
+      // would be no better than the bare reference.
+      const suggestedKey = `${slugifySetName(owners[0].setName)}.${bare}`;
+      const suggestion = clashingKeys.has(suggestedKey)
+        ? "Rename the collections so their names slugify differently."
+        : `Use a set-qualified reference like {${suggestedKey}}.`;
+      ambiguities.push({
+        key: bare,
+        message: `Token path "${bare}" exists in multiple collections (${owners
+          .map((o) => `"${o.setName}"`)
+          .join(", ")}) — bare alias references to it are ambiguous and will not resolve. ${suggestion}`,
+      });
     }
   }
 
-  return index;
+  return { index, ambiguities };
 }
 
 /**

@@ -121,8 +121,9 @@ export interface TokenValue {
  *
  * `variableId` is what keeps a rename non-destructive: import matches a token
  * by path first, and a token with no path match is a rename of the variable
- * its recorded ID names. Import trusts the recorded IDs only when the token
- * file was exported from the file being written to (records.ts).
+ * its recorded ID names. Import trusts the recorded IDs only from a token
+ * file exported from the file being written to, or from a file that records
+ * none (records.ts).
  */
 export interface FigmaMcpExtensions {
   /** Figma variable ID (`VariableID:1234:5678`). Survives renames. */

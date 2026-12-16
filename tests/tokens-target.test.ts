@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PLUGIN_NAME } from "../src/core/plugin-name.js";
+import { FormatterNotImplementedError } from "../src/core/tokens/formatters/stubs.js";
 import { parseFigmaFileRef, tokenToolFileKey } from "../src/core/tokens/target.js";
 import {
   captureExportHandlerWith,
@@ -350,5 +351,36 @@ describe("figma_export_tokens target", () => {
     expect(b.conns.B.reads).toEqual(["B"]);
     untouched(b.conns.A);
     expect(body.file).toEqual({ fileKey: "B", fileName: "Test file", from: "figmaFile" });
+  });
+
+  it("refuses a named file that isn't connected without the format hint, like the other target refusals", async () => {
+    const b = bridge(undefined);
+    const handler = captureExportHandlerWith(b.factory);
+    const cases: Array<[Record<string, unknown>, RegExp]> = [
+      [{ fileKey: "C" }, /^File C is not connected to the .* plugin, so nothing was sent\.$/],
+      [{}, /^\[figma-console-mcp\] No Figma file is active, so nothing was read or written\./],
+      [{ fileKey: "not a key" }, /^\[figma-console-mcp\] fileKey "not a key" is neither a Figma file key nor a Figma file URL/],
+    ];
+    for (const [args, error] of cases) {
+      const { res, body } = await runImportRaw(handler, { format: "dtcg", ...args });
+      expect(res.isError).toBe(true);
+      expect(body.error).toMatch(error);
+      expect(body.hint).toBeUndefined();
+    }
+    untouched(b.conns.A);
+    untouched(b.conns.B);
+  });
+
+  it("keeps the format hint for a format that isn't implemented", async () => {
+    // Export turns a formatter's own error into a warning, so this one comes from the read.
+    const handler = captureExportHandlerWith(async () => ({
+      getTargetFile: () => ({ fileKey: "A" }),
+      readVariables: async () => {
+        throw new FormatterNotImplementedError("Less variables");
+      },
+    }));
+    const { res, body } = await runImportRaw(handler, { format: "dtcg", fileKey: "A" });
+    expect(res.isError).toBe(true);
+    expect(body.hint).toMatch(/This format isn't implemented/);
   });
 });

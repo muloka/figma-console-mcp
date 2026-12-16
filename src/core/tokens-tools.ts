@@ -42,6 +42,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 
 import { createChildLogger } from "./logger.js";
 import {
+  ambiguousAliasWarnings,
   buildTokenLookup,
   clamp01,
   convertFigmaVariablesToDocument,
@@ -66,6 +67,7 @@ import { reconcileWithLastExport } from "./tokens/reconcile.js";
 import { dropUntrustedRecords } from "./tokens/records.js";
 import { resolveTokenTarget } from "./tokens/target.js";
 import { deepEqual, modeValue, tokenValueEqual } from "./tokens/value-equality.js";
+import { FormatterNotImplementedError } from "./tokens/formatters/stubs.js";
 import { TokenFormatNotImplementedError } from "./tokens/parsers/stubs.js";
 import { fileKeyArg } from "./write-tools.js";
 
@@ -108,11 +110,11 @@ TARGET FILE: Reads and writes one Figma file per call, \`fileKey\` if given, els
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
-APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token file are permanently deleted (a loud warning lists the count); merge (default) preserves them and only reports. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[] without failing the batch; when nothing was written and something failed, the reply is an error.
+APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[] without failing the batch; when nothing was written and something failed, the reply is an error.
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
-CONFLICT HANDLING: A \`merge\` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the one the file recorded at its last export (\`lastSyncedValue\`), and Figma's. A token renamed in the file is compared with the variable its recorded variableId names, so the rename lands without writing an old value over a Figma edit. Changed only in Figma: kept, and listed in \`sync.figmaEditsKept\`. Changed only in the file: written. Changed the same way on both sides: nothing to write. Changed differently on both sides: a conflict, listed in \`sync.conflicts\` with all three values and settled by \`onConflict\` (the call's, else tokens.config.json's \`conflictResolution\`, else \`ask\`). \`ask\` writes nothing at all, creates included, and returns an error listing every conflict; \`figma-wins\` keeps Figma's value in each conflicting mode and applies the token's other changes; \`code-wins\` writes the file's value; \`skip\` leaves each conflicting token whole (values, rename, scopes, code syntax) and applies the rest. A dry-run lists the conflicts; its plan leaves them out under \`ask\` and \`figma-wins\`, leaves each conflicting token out whole under \`skip\`, and has the file's values under \`code-wins\`. A mode with no recorded value (a hand-written file, or one exported from another Figma file) follows the file, and \`sync.withoutRecord\` counts those tokens. A mode the file leaves out is left as Figma has it, and an update writes only the modes whose value differs from Figma's. The record changes only on export, so until the next export a value an import wrote counts as a Figma change: a Figma edit to it, or a new edit to it in the file, reads as a conflict, and a file reverted to its last-export value reads as a Figma edit and is kept. Export refreshes the records, but it replaces the token files' values with Figma's, so export first only when the files hold no edits you haven't imported. \`replace\` skips the compare and writes the files' values over any Figma edits.
+CONFLICT HANDLING: A \`merge\` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the one the file recorded at its last export (\`lastSyncedValue\`), and Figma's. A token renamed in the file is compared with the variable its recorded variableId names, so the rename lands without writing an old value over a Figma edit. Changed only in Figma: kept, and listed in \`sync.figmaEditsKept\`. Changed only in the file: written. Changed the same way on both sides: nothing to write. Changed differently on both sides: a conflict, listed in \`sync.conflicts\` with all three values and settled by \`onConflict\` (the call's, else tokens.config.json's \`conflictResolution\`, else \`ask\`). \`ask\` writes nothing at all, creates included, and returns an error listing every conflict; \`figma-wins\` keeps Figma's value in each conflicting mode and applies the token's other changes; \`code-wins\` writes the file's value; \`skip\` leaves each conflicting token whole (values, rename, scopes, code syntax) and applies the rest. A dry-run lists the conflicts; its plan leaves them out under \`ask\` and \`figma-wins\`, leaves each conflicting token out whole under \`skip\`, and has the file's values under \`code-wins\`. A mode with no recorded value (a hand-written file, or one exported from another Figma file) follows the file, and \`sync.withoutRecord\` counts those tokens. A mode the file leaves out is left as Figma has it, and an update writes only the modes whose value differs from Figma's. The record changes only on export, so until the next export a value an import wrote counts as a Figma change: a Figma edit to it, or a new edit to it in the file, reads as a conflict, and a file reverted to its last-export value reads as a Figma edit and is kept. To use a file's value anyway, set it with figma_update_variable. Export refreshes the records, but it replaces the token files' values with Figma's, so export first only when the files hold no edits you haven't imported. \`replace\` skips the compare and writes the files' values over any Figma edits.
 
 DRY-RUN: the default strategy, \`merge\`, writes. To preview, call with \`dryRun: true\` (or \`strategy: "dry-run"\`): the reply holds the diff plan and nothing is written. Then call again without it to apply.`;
 
@@ -172,12 +174,14 @@ export function registerExportTokensTool(
               type: "text" as const,
               text: JSON.stringify({
                 error: err instanceof Error ? err.message : String(err),
-                // Refusals and output-location errors already say what to do; the format hint would only mislead.
-                ...(EXPORT_REFUSAL_PATTERN.test(err instanceof Error ? err.message : String(err))
-                  ? {}
-                  : {
-                      hint: "If this is a TokenFormatNotImplementedError for a non-DTCG/non-CSS format, export to 'dtcg' or 'css-vars' instead — those are the fully-implemented formats. The canonical DTCG JSON can be consumed by Style Dictionary v4 or any other DTCG-aware tooling.",
-                    }),
+                // Only a format that isn't implemented gets the format hint;
+                // every other error (a refusal, a target that isn't connected,
+                // an output location) says what to do itself.
+                ...(err instanceof FormatterNotImplementedError || err instanceof TokenFormatNotImplementedError
+                  ? {
+                      hint: "This format isn't implemented: export to one of the formats the error lists instead, such as 'dtcg', the canonical format. DTCG JSON can be consumed by Style Dictionary v4 or any other DTCG-aware tooling.",
+                    }
+                  : {}),
               }),
             },
           ],
@@ -187,9 +191,6 @@ export function registerExportTokensTool(
     },
   );
 }
-
-/** Export errors that say what to do themselves: a refusal (nothing was written or exported) or an output-location error. */
-const EXPORT_REFUSAL_PATTERN = /outputPath|Cannot write|[Nn]othing was (written|exported)/;
 
 export function registerImportTokensTool(
   server: McpServer,
@@ -711,11 +712,11 @@ async function handleImport(
   //    variables; deletes run LAST (and only under strategy "replace").
   let applyResult: ApplyResult | null = null;
   let deleteWarning: string | undefined;
-  // The alias resolver reports ambiguous keys when it's built, which only
-  // happens on an apply. A dry-run, or an ask stop, builds the same lookup
-  // once for the warnings, so every reply carries them (and an apply
-  // reports them once).
-  if (dryRun || askStop) buildTokenLookup(codeDoc, parseWarnings);
+  // An alias two sets could answer is left unresolved (the resolver never
+  // falls back to Figma for it). Warn once per such key a token's alias
+  // uses, the same way in a dry-run, an ask stop and an apply. Paths that
+  // collections merely share, as per-brand collections do, aren't warned.
+  parseWarnings.push(...ambiguousAliasWarnings(codeDoc));
 
   // Slim the diff for the response: full entries blow past LLM context for
   // large design systems. Show counts + a sample of first N entries from
@@ -819,7 +820,6 @@ async function handleImport(
       codeDoc,
       toCreateKeys,
       createdIdByKey,
-      parseWarnings,
     );
 
     // 14a. CREATE phase — missing collections (with the token file's full
@@ -911,7 +911,7 @@ async function handleImport(
 
   const failedApply = applyResult !== null && nothingWritten(applyResult);
   const keptNote = sync?.figmaEditsKept.length
-    ? `Left ${sync.figmaEditsKept.length} value(s) as Figma has them: they changed in Figma since the last export and not in the token files (a value an earlier import wrote counts as a Figma change until the next export).`
+    ? `Left ${sync.figmaEditsKept.length} value(s) as Figma has them: they changed in Figma since the last export and not in the token files (a value an earlier import wrote counts as a Figma change until the next export). To use a file's value anyway, set it with figma_update_variable.`
     : null;
   // The note when nothing was written. "Already in sync" only when the
   // compare kept no Figma edit, found no conflict and skipped no token.
@@ -2190,14 +2190,14 @@ export function makeAliasIdResolver(
   codeDoc: TokenDocument,
   toCreateKeys: Set<string>,
   createdIdByKey: Map<string, string>,
-  warnings?: string[],
 ): (reference: string) => AliasIdResolution {
   // Keys the code document can't answer because two sets could (a bare path
   // in several sets, or a `<slug>.<path>` two same-slug sets both define).
   // Such a reference never falls back to the live Figma lookup: that could
   // find one unique match and bind the alias to the wrong collection.
+  // handleImport warns about the ones a token uses (ambiguousAliasWarnings).
   const ambiguous = new Set<string>();
-  const codeLookup = buildTokenLookup(codeDoc, warnings, ambiguous);
+  const codeLookup = buildTokenLookup(codeDoc, undefined, ambiguous);
   const figmaLookup = buildTokenLookup(figmaDoc);
   // "SetName::dot.path" → live Figma variable ID.
   const figmaIdByKey = new Map<string, string>();

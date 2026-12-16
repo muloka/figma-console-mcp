@@ -152,4 +152,18 @@ describe("local.ts editor guards", () => {
 			expect(result.unguardedRan[transport]).toBe(true);
 		}
 	});
+
+	it("checks figma_import_tokens against the file its config names, not the active FigJam board", () => {
+		const out = execFileSync(
+			process.execPath,
+			["--import", "tsx", "tests/helpers/editor-guards.ts", testRunMarker()],
+			{ cwd: join(__dirname, ".."), env: childEnv(), encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] },
+		);
+		const { configTarget } = JSON.parse(out);
+		for (const transport of ["stdio", "http"]) {
+			// tokens.config.json names design file D while FigJam B is active: not refused, and the read went to D.
+			expect(configTarget[transport].error).not.toBe(REFUSAL("figma_import_tokens"));
+			expect(configTarget[transport].sentTo).toEqual(["D"]);
+		}
+	});
 });
