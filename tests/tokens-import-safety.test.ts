@@ -241,27 +241,13 @@ describe("replace deletes only inside the collections the files name", () => {
   });
 
   it("a renamed collection isn't held through its recorded id", async () => {
+    // Figma's "Theme" was renamed "Renamed". (When another collection has
+    // since taken the name "Theme" too, the import is refused before this
+    // point: tokens-import-records.test.ts.)
     const base = figmaState();
     const state: FigmaState = {
-      variableCollections: [
-        { ...base.variableCollections[0], name: "Renamed" },
-        {
-          id: "VariableCollectionId:4:1",
-          name: "Theme",
-          modes: [{ modeId: "m4", name: "Default" }],
-          variableIds: ["VariableID:4:10"],
-        },
-      ],
-      variables: [
-        ...base.variables,
-        {
-          id: "VariableID:4:10",
-          name: "color/fresh",
-          resolvedType: "COLOR" as const,
-          variableCollectionId: "VariableCollectionId:4:1",
-          valuesByMode: { m4: { r: 0, g: 0, b: 1, a: 1 } },
-        },
-      ],
+      variableCollections: [{ ...base.variableCollections[0], name: "Renamed" }],
+      variables: base.variables,
     };
     const { connector, handler } = harness(state);
     const body = await runImport(handler, {
@@ -274,8 +260,9 @@ describe("replace deletes only inside the collections the files name", () => {
         },
       }),
     });
-    // The file's "Theme" records the id of Figma's "Renamed", but only the
-    // collection named "Theme" is held, so nothing in "Renamed" is deleted.
+    // The file's "Theme" records the id of Figma's "Renamed", but only a
+    // collection named "Theme" would be held, so nothing in "Renamed" is
+    // deleted, though the file holds neither of its variables.
     expect(deletes(connector.calls)).toEqual([]);
     expect(body.warnings.join("\n")).toMatch(/Renamed/);
   });

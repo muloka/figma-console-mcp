@@ -419,11 +419,12 @@ figma_import_tokens({
 
 `merge` is the default strategy and it writes. To preview, pass `dryRun: true` (or `strategy: "dry-run"`).
 
-**Match priority** (how a code-side token gets paired to a Figma variable):
+**Match priority** (how a code-side token gets paired to a Figma variable): exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file.
 
-1. **Figma variable ID** stored in `$extensions["figma-console-mcp"].variableId`. Survives renames.
-2. **Token path** (e.g. `color.primary`). Used when metadata is absent (first sync, hand-authored DTCG).
-3. **Value fingerprint.** Used to detect no-op writes — same hash means no API call.
+1. **Token path** (e.g. `color.primary`, in the collection the token set is named after).
+2. **Recorded variable ID** in `$extensions["figma-console-mcp"].variableId`, for a token with no path match. It survives renames in code.
+
+A token file's recorded IDs and last-export values count only when its `figmaFileKey` is the file being written to, or when it records none (a hand-written file); a branch and its main file are different files. From any other file they're ignored, and the reply lists the file in `recordsIgnored` and warns. Such a file's aliases to library variables (`{__library:…}`) aren't written either, and the reply lists them. A token set whose recorded collection id names one collection while another collection has the set's name is refused before anything is written.
 
 **Conflict handling:** When both Figma and code changed the same token since the last sync, `onConflict: "ask"` (default) surfaces the conflict and writes nothing. Use `"figma-wins"` / `"code-wins"` to auto-resolve, or `"skip"` to leave conflicts alone and proceed with the rest.
 
@@ -431,7 +432,7 @@ figma_import_tokens({
 
 - ✅ `toUpdate` (value changes on existing variables): applied via the plugin bridge (`figma.variables.setValueForMode`). Multi-mode supported. Renames matched by round-trip variable ID apply as name changes on the existing variable — a token-path rename never becomes a create+delete pair. `scopes` and `codeSyntax` metadata changes apply too (a code-side absent field means "no opinion" and never resets Figma metadata).
 - ✅ `toCreate` (new variables and collections): missing collections are created with their full mode lists; missing variables are created with inferred or round-trip-recorded types, values set across all modes in dependency order — literal values first, alias values in a second pass so their targets exist. TIMING/EASING tokens are skipped with a clear warning (the Plugin API cannot create those types).
-- ✅ Alias updates (code-side `{color.primary}` references): written as real `{ type: "VARIABLE_ALIAS", id }` values. Resolver priority: just-created variable → live Figma snapshot → pending in this batch → recorded `$extensions` variable ID. Unresolvable references are skipped with a warning.
+- ✅ Alias updates (code-side `{color.primary}` references): written as real `{ type: "VARIABLE_ALIAS", id }` values. Resolver priority: just-created variable → live Figma snapshot → pending in this batch → recorded `$extensions` variable ID, only in a token file exported from this Figma file. Unresolvable references are skipped with a warning.
 - ✅ `toDelete` (Figma-only variables): applied **only** under `strategy: "replace"`, and announced loudly in the response. The default `merge` strategy reports them without deleting.
 
 Partial-success semantics throughout — per-variable errors don't fail the batch; results are returned in `applyResult.errors[]`. When nothing was written and something failed, the reply has `success: false` and the tool result is flagged `isError: true`. `applyResult.newCollections` lists the collections the import created, with their ids. `applyResult.timedOut` is `true` when the plugin timed out; its writes may still land, so run a dry run to see what's left. A value that failed on a variable the import created is listed in `applyResult.errors` too, after the failures that are counted. If the plugin doesn't answer before the server's time-out, the tool result is an error whose hint says writes may still land; run a dry run to see what's left.

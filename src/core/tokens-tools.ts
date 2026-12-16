@@ -56,9 +56,12 @@ import {
   resolveOutputTargets,
   slugifySetName,
   stripRawColorFromValues,
+  type FigmaMcpExtensions,
   type Token,
   type TokenDocument,
+  type TokenSet,
 } from "./tokens/index.js";
+import { dropUntrustedRecords } from "./tokens/records.js";
 import { resolveTokenTarget } from "./tokens/target.js";
 import { TokenFormatNotImplementedError } from "./tokens/parsers/stubs.js";
 import { fileKeyArg } from "./write-tools.js";
@@ -104,7 +107,7 @@ ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata pre
 
 APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token file are permanently deleted (a loud warning lists the count); merge (default) preserves them and only reports. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[] without failing the batch; when nothing was written and something failed, the reply is an error.
 
-DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: Figma variable ID (in \`$extensions["figma-console-mcp"].variableId\`), then exact token path, then value fingerprint.
+DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file.
 
 CONFLICT HANDLING: When BOTH Figma and code changed the same token since the last sync, \`onConflict: "ask"\` (default) surfaces the conflict and writes nothing. Use \`figma-wins\` / \`code-wins\` to auto-resolve, or \`skip\` to leave conflicts alone and proceed with the rest.
 
@@ -533,22 +536,18 @@ async function handleImport(
   const inputFiles = collectInputFiles(args, loaded);
 
   // 4. Parse each input file to a TokenDocument.
-  const documents: TokenDocument[] = [];
+  const parsed: TokenDocument[] = [];
   const parseWarnings: string[] = [];
   for (const file of inputFiles) {
     const parseResult = parseTokenPayload(args.format ?? "auto", {
       payload: file.content,
       sourcePath: file.path,
     });
-    documents.push(parseResult.document);
+    parsed.push(parseResult.document);
     parseWarnings.push(...parseResult.warnings);
   }
 
-  // 5. Merge documents into a single TokenDocument (sets are concatenated;
-  //    tokens within sets are combined by path).
-  const merged = mergeDocuments(documents);
-
-  // 6. Resolve the one file this call reads and writes (#67). Everything
+  // 5. Resolve the one file this call reads and writes (#67). Everything
   //    above is synchronous, so the active file is read in the tick the
   //    editor guard checked it in (decision 13). From here on, every command
   //    goes through target.connector, which is bound to that file.
@@ -560,7 +559,44 @@ async function handleImport(
   const connector = target.connector;
   const fileKey = target.fileKey;
 
-  // 7. Refuse an import that holds no tokens, before reading Figma: diffing
+  // 6. Trust what each file recorded only when it was exported from the
+  //    target (#86), checked file by file before the merge, which keeps
+  //    only the first file's meta. Every later use of a recorded ID (rename
+  //    pairing, the alias fallback, the create plan's collection) then sees
+  //    trusted ones only.
+  const recordsIgnored: Array<{ file: string; exportedFrom: string }> = [];
+  const droppedLibraryAliases: string[] = [];
+  // Tokens a file names whose every value was a dropped library alias.
+  const unwritableKeys = new Set<string>();
+  const documents = parsed.map((doc, i) => {
+    const result = dropUntrustedRecords(doc, fileKey);
+    if (!result.trusted) {
+      recordsIgnored.push({ file: inputFiles[i].path, exportedFrom: result.recordedFileKey ?? "" });
+      droppedLibraryAliases.push(...result.droppedLibraryAliases);
+      const kept = diffKeysOf(result.document);
+      for (const key of diffKeysOf(doc)) if (!kept.has(key)) unwritableKeys.add(key);
+    }
+    return result.document;
+  });
+  if (recordsIgnored.length > 0) {
+    const keys = [...new Set(recordsIgnored.map((r) => r.exportedFrom))];
+    parseWarnings.push(
+      `${recordsIgnored.length} token file(s) were exported from another Figma file (${keys.join(", ")}), so their recorded variable and collection IDs and last-export values were ignored. Tokens were matched by collection and path.`,
+    );
+  }
+  if (droppedLibraryAliases.length > 0) {
+    const shown = droppedLibraryAliases.slice(0, 10).join(", ");
+    const more = droppedLibraryAliases.length - 10;
+    parseWarnings.push(
+      `Skipped ${shown}${more > 0 ? `, and ${more} more` : ""}: aliases to library variables recorded in another file can't be checked here and weren't written; set them in Figma.`,
+    );
+  }
+
+  // 7. Merge documents into a single TokenDocument (sets are concatenated;
+  //    tokens within sets are combined by path).
+  const merged = mergeDocuments(documents);
+
+  // 8. Refuse an import that holds no tokens, before reading Figma: diffing
   //    nothing against Figma would plan every variable for deletion.
   const parsedTokenCount = merged.sets.reduce((n, set) => n + set.tokens.length, 0);
   if (parsedTokenCount === 0) {
@@ -568,11 +604,14 @@ async function handleImport(
       `[figma-console-mcp] Nothing was imported or changed: ${inputFiles.length} input file(s) produced 0 tokens. ` +
         (inputFiles.length === 0
           ? "No token files were found."
-          : `Files read: ${inputFiles.map((f) => f.path).slice(0, 5).join(", ")}. Check that they are token files in the expected format.`),
+          : `Files read: ${inputFiles.map((f) => f.path).slice(0, 5).join(", ")}. ` +
+            (droppedLibraryAliases.length > 0
+              ? `${droppedLibraryAliases.length} value(s) in them were aliases to library variables recorded in another Figma file, which can't be checked here; set those in Figma.`
+              : "Check that they are token files in the expected format.")),
     );
   }
 
-  // 8. Fetch the file's current state for diffing.
+  // 9. Fetch the file's current state for diffing.
   const variableData = await connector.readVariables(fileKey);
   const figmaPayload = normalizeFigmaPayload(variableData ?? { variables: [], variableCollections: [] });
   const { document: figmaDoc } = convertFigmaVariablesToDocument(figmaPayload, {
@@ -580,17 +619,25 @@ async function handleImport(
     mcpVersion: MCP_VERSION,
   });
 
-  // 9. Compute the diff plan.
+  // 10. Refuse a set whose trusted collection id and name point to two live
+  //     collections, dry-run included: the diff would pair its tokens by
+  //     name while creates went by id, splitting the set across both.
+  assertCollectionIdsMatchNames(merged, figmaPayload.collections);
+
+  // 11. Compute the diff plan.
   const diff = computeDiffPlan(figmaDoc, merged);
 
   const dryRun = args.dryRun === true || args.strategy === "dry-run";
   const strategy: "merge" | "replace" =
     args.strategy === "replace" ? "replace" : "merge";
 
-  // 10. Scope deletes to the collections the token files name (#50): a file
-  //     that holds "Theme" says nothing about "Spacing", so replace must not
-  //     read it as "delete every Spacing variable". Only replace deletes, so
-  //     only replace is told what was left out.
+  // 12. Scope deletes. A token left out only because its library aliases
+  //     were dropped is still named by its file, so it's never one. And the
+  //     collections the token files name (#50): a file that holds "Theme"
+  //     says nothing about "Spacing", so replace must not read it as "delete
+  //     every Spacing variable". Only replace deletes, so only replace is
+  //     told what was left out.
+  if (unwritableKeys.size > 0) diff.toDelete = diff.toDelete.filter((e) => !unwritableKeys.has(e.path));
   const held = heldCollections(figmaDoc, merged);
   const setByDiffKey = new Map<string, string>();
   for (const set of figmaDoc.sets) {
@@ -627,7 +674,7 @@ async function handleImport(
     );
   }
 
-  // 11. Apply phase: when not dry-run, mutate Figma via the plugin bridge in
+  // 13. Apply phase: when not dry-run, mutate Figma via the plugin bridge in
   //    three ordered sub-phases. Order matters: creates run FIRST so that
   //    alias-target updates in the update phase can point at just-created
   //    variables; deletes run LAST (and only under strategy "replace").
@@ -664,7 +711,7 @@ async function handleImport(
       parseWarnings,
     );
 
-    // 7a. CREATE phase — missing collections (with the token file's full
+    // 13a. CREATE phase — missing collections (with the token file's full
     //     mode list) and missing variables. Literal values are set at
     //     creation; alias values apply in a second in-script pass after ALL
     //     variables exist, so aliases among created variables resolve.
@@ -695,7 +742,7 @@ async function handleImport(
       }
     }
 
-    // 7b. UPDATE phase — value updates including alias-target updates
+    // 13b. UPDATE phase — value updates including alias-target updates
     //     (references resolved to { type: "VARIABLE_ALIAS", id }) AND
     //     renames (ID-matched tokens whose path moved: variable.name is set
     //     to the new '/'-joined path instead of create+delete).
@@ -728,7 +775,7 @@ async function handleImport(
       }
     }
 
-    // 7c. DELETE phase — STRICTLY gated behind strategy "replace". Merge
+    // 13c. DELETE phase — STRICTLY gated behind strategy "replace". Merge
     //     (the default) never deletes; it only reports Figma-only tokens.
     if (strategy === "replace" && diff.toDelete.length > 0) {
       writes.started = true;
@@ -796,6 +843,7 @@ async function handleImport(
             success: !failedApply,
             mode: dryRun ? "dry-run" : applyResult ? "applied" : "no-changes",
             file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
+            recordsIgnored,
             applyNote: dryRun
               ? "Dry-run only — no Figma mutations performed."
               : applyResult
@@ -1602,28 +1650,79 @@ export function heldCollections(figmaDoc: TokenDocument, codeDoc: TokenDocument)
   return new Set(figmaDoc.sets.filter((set) => named.has(set.name)).map((set) => set.name));
 }
 
+/** The diff keys (`Set::dot.path`) of a document's tokens. */
+function diffKeysOf(doc: TokenDocument): Set<string> {
+  const keys = new Set<string>();
+  for (const set of doc.sets) for (const t of set.tokens) keys.add(`${set.name}::${t.path.join(".")}`);
+  return keys;
+}
+
+/**
+ * Refuses, before anything is written, a code set with tokens whose
+ * recorded figmaCollectionId names one live collection while a different
+ * live collection has the set's name (#86). The diff pairs tokens by set
+ * name, but buildCreatePlan puts new variables in the collection the id
+ * names, so the import would split the set across the two. Recorded IDs
+ * reach here only from files exported from the target (dropUntrustedRecords).
+ */
+function assertCollectionIdsMatchNames(
+  codeDoc: TokenDocument,
+  collections: Array<{ id: string; name: string }>,
+): void {
+  const clashes: string[] = [];
+  for (const set of codeDoc.sets) {
+    const id = set.meta?.figmaCollectionId;
+    if (set.tokens.length === 0 || id === undefined) continue;
+    const recorded = collections.find((c) => c.id === id);
+    const named = collections.find((c) => c.name === set.name && c.id !== id);
+    if (recorded && named) {
+      clashes.push(
+        `token set ${JSON.stringify(set.name)} records the id of the collection ${JSON.stringify(recorded.name)} (${recorded.id}), while the collection ${JSON.stringify(named.name)} (${named.id}) has the set's name.`,
+      );
+    }
+  }
+  if (clashes.length === 0) return;
+  throw new Error(
+    `[figma-console-mcp] Nothing was imported or changed: ${clashes.join(" ")} ` +
+      "Tokens are matched to a collection by its name, but new variables go into the collection the recorded id names, so the import would split the set across both. " +
+      "Rename one of the collections in Figma, or export the tokens again so the file records the collection it's named after.",
+  );
+}
+
 /**
  * Merge multiple TokenDocuments. Sets with the same name combine their
  * tokens; tokens with the same path within a set have their mode-values
  * merged (so splitByMode files reassemble cleanly into one multi-mode
  * representation). Modes are unioned. Document-level metadata uses the
- * first document's values.
+ * first document's values; a set's figmaCollectionId is the first any
+ * document gives for it, so a file whose IDs were dropped (records.ts)
+ * doesn't hide a trusted one behind it.
+ *
+ * Recorded values go mode by mode with the values they were recorded for
+ * (#86, Review Focus 2 and 3): a later document that supplies mode `m`
+ * supplies `m`'s record too, its own or none. So a record never stays with
+ * a value another file supplied. Never mutates its input.
+ *
+ * Exported for test coverage.
  */
-function mergeDocuments(docs: TokenDocument[]): TokenDocument {
+export function mergeDocuments(docs: TokenDocument[]): TokenDocument {
   if (docs.length === 0) {
     return { sets: [], meta: {} };
   }
   if (docs.length === 1) return docs[0];
 
-  const setsByName = new Map<string, TokenDocument["sets"][number]>();
+  const setsByName = new Map<string, TokenSet>();
   for (const doc of docs) {
     for (const set of doc.sets) {
       const existing = setsByName.get(set.name);
       if (!existing) {
-        setsByName.set(set.name, { ...set, tokens: [...set.tokens] });
+        setsByName.set(set.name, { ...set, modes: [...set.modes], tokens: set.tokens.map((t) => ({ ...t })) });
         continue;
       }
       existing.modes = [...new Set([...existing.modes, ...set.modes])];
+      if (existing.meta?.figmaCollectionId === undefined && set.meta?.figmaCollectionId !== undefined) {
+        existing.meta = { ...existing.meta, figmaCollectionId: set.meta.figmaCollectionId };
+      }
       // Dedupe by path: tokens with the same path merge their values.
       // Critical for splitByMode output where each file has the same tokens
       // with a different mode's value, and the import needs to reassemble
@@ -1635,24 +1734,14 @@ function mergeDocuments(docs: TokenDocument[]): TokenDocument {
         const key = incoming.path.join("/");
         const found = byPath.get(key);
         if (found) {
+          const extensions = mergedTokenExtensions(found, incoming);
           found.values = { ...found.values, ...incoming.values };
-          // Merge MCP extensions too — newer lastSyncedAt wins, lastSyncedValue
-          // unions across modes.
-          const aExt = found.extensions?.["figma-console-mcp"];
-          const bExt = incoming.extensions?.["figma-console-mcp"];
-          if (aExt || bExt) {
-            const merged = { ...(aExt ?? {}), ...(bExt ?? {}) };
-            if (aExt?.lastSyncedValue || bExt?.lastSyncedValue) {
-              merged.lastSyncedValue = {
-                ...(aExt?.lastSyncedValue ?? {}),
-                ...(bExt?.lastSyncedValue ?? {}),
-              };
-            }
-            found.extensions = { ...(found.extensions ?? {}), "figma-console-mcp": merged };
-          }
+          if (extensions) found.extensions = extensions;
+          else delete found.extensions;
         } else {
-          existing.tokens.push(incoming);
-          byPath.set(key, incoming);
+          const copy = { ...incoming };
+          existing.tokens.push(copy);
+          byPath.set(key, copy);
         }
       }
     }
@@ -1665,15 +1754,43 @@ function mergeDocuments(docs: TokenDocument[]): TokenDocument {
 }
 
 /**
+ * `found`'s extensions once `incoming` has supplied its modes. The MCP
+ * fields of the later document win, except the record: each mode
+ * `incoming` supplies takes `incoming`'s record for it, or loses the one it
+ * had, and the other modes keep theirs.
+ */
+function mergedTokenExtensions(found: Token, incoming: Token): Token["extensions"] {
+  const aExt = found.extensions?.[FIGMA_MCP_EXTENSION_KEY];
+  const bExt = incoming.extensions?.[FIGMA_MCP_EXTENSION_KEY];
+  if (!aExt && !bExt) return found.extensions;
+  const merged: FigmaMcpExtensions = { ...(aExt ?? {}), ...(bExt ?? {}) };
+  const record = new Map(Object.entries(aExt?.lastSyncedValue ?? {}));
+  const theirs = bExt?.lastSyncedValue;
+  for (const mode of Object.keys(incoming.values)) {
+    if (theirs && Object.prototype.hasOwnProperty.call(theirs, mode)) record.set(mode, theirs[mode]);
+    else record.delete(mode);
+  }
+  if (record.size > 0) merged.lastSyncedValue = Object.fromEntries(record);
+  else delete merged.lastSyncedValue;
+
+  const extensions: Record<string, unknown> = { ...(found.extensions ?? {}) };
+  if (Object.keys(merged).length > 0) extensions[FIGMA_MCP_EXTENSION_KEY] = merged;
+  else delete extensions[FIGMA_MCP_EXTENSION_KEY];
+  return Object.keys(extensions).length > 0 ? (extensions as Token["extensions"]) : undefined;
+}
+
+/**
  * Compute a diff plan between Figma's current state (left) and the code's
  * proposed state (right). Returns a structured diff plan; value-update
  * mutations are applied via the plugin bridge below.
  *
- * MATCH PRIORITY (as the tool description promises): Figma variable ID
- * first, then exact set::path. A code-side token whose path has no Figma
- * counterpart but whose $extensions["figma-console-mcp"].variableId matches
- * a live variable is a RENAME — routed to toRename (name change + any
- * value/meta changes), and its Figma-side counterpart is EXCLUDED from
+ * MATCH PRIORITY (as the tool description promises): exact set::path
+ * first. A code-side token whose path has no Figma counterpart but whose
+ * $extensions["figma-console-mcp"].variableId matches a live variable is a
+ * RENAME. The import drops recorded IDs from token files exported from
+ * another Figma file before this runs (dropUntrustedRecords), so only IDs
+ * from this file get here. A rename is routed to toRename (name change +
+ * any value/meta changes), and its Figma-side counterpart is EXCLUDED from
  * toDelete. Without this, a path rename in the code file would create a
  * duplicate variable under merge, and under replace would permanently
  * delete the original (detaching all its bindings).
@@ -2029,7 +2146,9 @@ type AliasIdResolution = { id: string } | { pending: string } | null;
  *      are visible to the later update phase)
  *   2. the live Figma snapshot's variable ID for the same set::path
  *   3. "pending" when the target is queued in this run's toCreate batch
- *   4. the token's own $extensions variableId (stale-but-recorded fallback)
+ *   4. the token's own $extensions variableId (stale-but-recorded fallback;
+ *      the import drops it from files exported from another Figma file,
+ *      along with their `{__library:…}` references, in dropUntrustedRecords)
  * References that don't match a code-side token fall back to the live Figma
  * snapshot lookup. Exported for test coverage.
  */
@@ -2777,7 +2896,10 @@ const WRITABLE_RESOLVED_TYPES = new Set(["COLOR", "FLOAT", "STRING", "BOOLEAN"])
  *
  *   - Sets with no matching Figma collection (matched by the round-trip
  *     figmaCollectionId first, then by name) become newCollections carrying
- *     the set's FULL mode list.
+ *     the set's FULL mode list. The import keeps a set's figmaCollectionId
+ *     only from a file exported from this Figma file, and refuses one that
+ *     names a different collection than the set's name does
+ *     (assertCollectionIdsMatchNames).
  *   - Variables missing from an existing collection go to that collection,
  *     with values pre-resolved to modeIds; values for modes the collection
  *     doesn't have are skipped with a warning.
