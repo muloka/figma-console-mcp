@@ -21,9 +21,8 @@
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import {
-  bareReference,
   buildTokenIndex,
-  isOpaqueReference,
+  opaqueLibraryId,
   referenceTargetPath,
 } from "../alias-resolver.js";
 import { skipReferencesToSkipped } from "../skip-references.js";
@@ -235,8 +234,8 @@ function emitTokenLines(
     // how to handle it (manual literal, library import, etc.). An alias to
     // such a token, directly or along a chain, arrives here with its chain's
     // root reference (skipReferencesToSkipped), so it's skipped the same way.
-    if (isOpaqueReference(value.reference)) {
-      const originalId = bareReference(value.reference).replace(/^__library:/, "") || "unknown";
+    const originalId = opaqueLibraryId(value.reference);
+    if (originalId !== null) {
       warnings.push(
         `Skipped ${token.path.join(".")} in CSS — references cross-library variable ${originalId}.`,
       );

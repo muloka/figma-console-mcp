@@ -40,7 +40,7 @@ import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import {
   bareReference,
   buildTokenIndex,
-  isOpaqueReference,
+  opaqueLibraryId,
   referenceTargetPath,
 } from "../alias-resolver.js";
 import { skipReferencesToSkipped } from "../skip-references.js";
@@ -207,8 +207,8 @@ function emitTailwindTokenLines(
   if (value.reference) {
     // Cross-library alias, or an alias that leads to one
     // (skipReferencesToSkipped): skip with a comment.
-    if (isOpaqueReference(value.reference)) {
-      const originalId = bareReference(value.reference).replace(/^__library:/, "") || "unknown";
+    const originalId = opaqueLibraryId(value.reference);
+    if (originalId !== null) {
       warnings.push(
         `Skipped ${token.path.join(".")} in Tailwind v4 — references cross-library variable ${originalId}.`,
       );

@@ -216,6 +216,16 @@ export function isOpaqueReference(reference: string | undefined): boolean {
 }
 
 /**
+ * The library variable ID an opaque reference names: `<id>` for
+ * "{__library:<id>}", and "unknown" for "{unknown}" or an empty ID. Null when
+ * the reference isn't opaque.
+ */
+export function opaqueLibraryId(reference: string | undefined): string | null {
+  if (!reference || !isOpaqueReference(reference)) return null;
+  return bareReference(reference).replace(/^__library:/, "") || "unknown";
+}
+
+/**
  * The mode a format writes as a set's main value (SCSS's `$token`, Style
  * Dictionary's one value per token): the first mode named Default, Light or
  * Value, in any case, else the first mode.

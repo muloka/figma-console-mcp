@@ -23,9 +23,9 @@
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import {
-  bareReference,
   buildTokenIndex,
   isOpaqueReference,
+  opaqueLibraryId,
   pickPrimaryMode,
   referenceTargetPath,
 } from "../alias-resolver.js";
@@ -199,8 +199,8 @@ function emitSassLines(
   if (value.reference) {
     // Cross-library alias, or an alias that leads to one
     // (skipReferencesToSkipped): skip with a comment.
-    if (isOpaqueReference(value.reference)) {
-      const originalId = bareReference(value.reference).replace(/^__library:/, "") || "unknown";
+    const originalId = opaqueLibraryId(value.reference);
+    if (originalId !== null) {
       warnings.push(
         `Skipped ${token.path.join(".")} in SCSS — cross-library variable ${originalId}.`,
       );

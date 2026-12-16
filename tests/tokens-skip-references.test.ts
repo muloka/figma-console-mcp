@@ -153,12 +153,18 @@ describe("a token that aliases a skipped token is skipped too (#51 item 5)", () 
     );
   });
 
-  it("CSS keeps a reference whose target the same mode defines, and SCSS skips one whose target's primary mode is skipped", () => {
+  it("CSS and Tailwind v4 keep a reference whose target the same mode defines, and SCSS skips one whose target's primary mode is skipped", () => {
     const css = file(run(LIGHT_DARK, "css-vars"), "tokens.css");
     expect(block(css, ".dark")).toContain("--link: var(--fg);");
     const light = block(css, ":root");
     expect(light).toContain(`/* --link: skipped — cross-library alias to ${ROOT} */`);
     expect(light).not.toContain("var(--fg)");
+
+    const tw = file(run(LIGHT_DARK, "tailwind-v4"), "tailwind.theme.css");
+    expect(block(tw, ".dark")).toContain("--color-link: var(--color-fg);");
+    const twLight = block(tw, "@theme inline");
+    expect(twLight).toContain(`/* --color-link: skipped — cross-library alias to ${ROOT} */`);
+    expect(twLight).not.toContain("var(--color-fg)");
 
     const scss = file(run(LIGHT_DARK, "scss"), "_tokens.scss");
     expect(scss).not.toContain("$link: $fg;");
@@ -208,6 +214,38 @@ describe("a token that aliases a skipped token is skipped too (#51 item 5)", () 
         expect({ fmt, path: f.path, missing }).toEqual({ fmt, path: f.path, missing: [] });
       }
     }
+  });
+
+  it("a loop through a skipped value ends, and each format skips what it writes from it", () => {
+    // x's Dark value is a library alias. y has no Light or Dark value, so y depends on any of
+    // x's modes, and is skipped; x's Light value then depends on y's only value, and is skipped
+    // too. x is checked first, before y is marked, so that last step comes from the worklist.
+    const doc: TokenDocument = {
+      sets: [
+        { name: "a", modes: ["Light", "Dark"], tokens: [color("x", { Light: ref("{b.y}"), Dark: ref(OPAQUE) })] },
+        { name: "b", modes: ["Default"], tokens: [color("y", { Default: ref("{a.x}") })] },
+      ],
+    };
+    const skippedNames = (r: FormatResult) => skipWarnings(r).map((w) => w.split(" ")[1]);
+    const expected: Record<Fmt, string[]> = {
+      // One block (or file) per mode: x in Light and in Dark, y in Default.
+      "css-vars": ["x", "x", "y"],
+      "tailwind-v4": ["x", "x", "y"],
+      "tokens-studio": ["x", "x", "y"],
+      // $x (Light) and $y; x's Dark map entry is left out, without a warning.
+      scss: ["x", "y"],
+      // Style Dictionary writes x's Light value and y's Default value, and neither leads to
+      // x's Dark value, so nothing it writes is skipped.
+      "style-dictionary-v3": [],
+    };
+    for (const fmt of FIVE) expect({ fmt, skipped: skippedNames(run(doc, fmt)) }).toEqual({ fmt, skipped: expected[fmt] });
+
+    const css = file(run(doc, "css-vars"), "tokens.css");
+    expect(css).toContain(`/* --x: skipped — cross-library alias to ${ROOT} */`);
+    expect(css).toContain(`/* --y: skipped — cross-library alias to ${ROOT} */`);
+    expect(css).not.toContain("var(");
+    const sd = JSON.parse(file(run(doc, "style-dictionary-v3"), "tokens.sd.json"));
+    expect(sd).toEqual({ x: { value: "{y}", type: "color" }, y: { value: "{x}", type: "color" } });
   });
 
   it("returns the document itself when nothing is rewritten, and counts what it rewrites", () => {
@@ -270,6 +308,41 @@ describe("a token that aliases a skipped token is skipped too (#51 item 5)", () 
   });
 
   describe("what must survive (decision 14: the fuzz test can't catch skipping too much)", () => {
+    it("CSS split by mode keeps a secondary mode's alias whose target that mode defines", () => {
+      const r = run(LIGHT_DARK, "css-vars", { splitByMode: true });
+      expect(file(r, "dark.css")).toContain("--link: var(--fg);");
+      const light = file(r, "light.css");
+      expect(light).toContain(`/* --link: skipped — cross-library alias to ${ROOT} */`);
+      expect(light).not.toContain("var(--fg)");
+    });
+
+    it("SCSS not split by mode keeps $link: $fg; when fg is opaque only outside its primary mode", () => {
+      // Light is the primary mode though Dark is listed first. $fg holds Light's colour, so
+      // $link (Light) keeps referring to it; link's Dark entry would stand for fg's Dark value,
+      // which is skipped, so it's left out of the map.
+      const doc: TokenDocument = {
+        sets: [
+          {
+            name: "theme",
+            modes: ["Dark", "Light"],
+            tokens: [
+              color("fg", { Dark: ref(OPAQUE), Light: lit("#000000") }),
+              color("link", { Dark: ref("{theme.fg}"), Light: ref("{theme.fg}") }),
+            ],
+          },
+        ],
+      };
+      for (const opts of [{}, { splitByCollection: true }]) {
+        const r = run(doc, "scss", opts);
+        const scss = r.files[0].content;
+        expect(scss).toContain("$fg: #000000;");
+        expect(scss).toContain("$link: $fg;");
+        expect(scss).not.toContain('"Dark": $fg');
+        expect(undefinedScssVars(scss)).toEqual([]);
+        expect(skipWarnings(r)).toEqual([]);
+      }
+    });
+
     it("SCSS split by mode keeps a secondary mode's alias whose target that mode defines", () => {
       const r = run(LIGHT_DARK, "scss", { splitByMode: true });
       expect(file(r, "_dark.scss")).toContain("$link: $fg;");
@@ -351,6 +424,18 @@ describe("a token that aliases a skipped token is skipped too (#51 item 5)", () 
       expect(fb.a.value).toBe("{t}");
       expect(fb.u).toBeUndefined();
       expect(fb.b).toBeUndefined();
+    });
+
+    it("Style Dictionary split by mode keeps each mode file's aliases whose target that mode defines", () => {
+      const r = run(LIGHT_DARK, "style-dictionary-v3", { splitByMode: true });
+      const dark = JSON.parse(file(r, "dark.sd.json"));
+      expect(dark.fg.value).toBe("#FFFFFF");
+      expect(dark.link.value).toBe("{fg}");
+      expect(JSON.parse(file(r, "light.sd.json"))).toEqual({});
+      expect(skipWarnings(r)).toEqual([
+        "Skipped fg in Style Dictionary v3 — cross-library alias unresolved.",
+        "Skipped link in Style Dictionary v3 — cross-library alias unresolved.",
+      ]);
     });
 
     it("Tokens Studio's mode files each keep the aliases their own mode can resolve", () => {
