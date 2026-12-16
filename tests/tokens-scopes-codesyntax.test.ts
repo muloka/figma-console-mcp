@@ -14,6 +14,8 @@
  *     ({ set, remove }) writes; newly-created variables carry them too.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { asRegisterTool } from "./helpers/as-register-tool";
 import {
   convertFigmaVariablesToDocument,
@@ -25,6 +27,7 @@ import {
   buildCreatePlan,
   computeDiffPlan,
   makeAliasIdResolver,
+  registerExportTokensTool,
   registerImportTokensTool,
 } from "../src/core/tokens-tools.js";
 
@@ -183,6 +186,27 @@ async function runImport(handler: any, args: Record<string, unknown>) {
 // ============================================================================
 // Converter — export-side stash
 // ============================================================================
+
+describe("DTCG export metadata", () => {
+  it("stamps the running server package version", async () => {
+    const handlers: Record<string, any> = {};
+    const fakeServer = {
+      registerTool: asRegisterTool((name: string, _desc: string, _schema: any, cb: any) => {
+        handlers[name] = cb;
+      }),
+    } as any;
+    registerExportTokensTool(fakeServer, async () => ({
+      readVariables: async () => figmaState(),
+    }), { isRemoteMode: true });
+
+    const result = await handlers["figma_export_tokens"]({ format: "dtcg" });
+    expect(result.isError).toBeUndefined();
+    const { outputs } = JSON.parse(result.content[0].text);
+    const exported = JSON.parse(outputs[0].content);
+    const pkg = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf8"));
+    expect(exported.$extensions["figma-console-mcp"].mcpVersion).toBe(pkg.version);
+  });
+});
 
 describe("scopes/codeSyntax — converter stash", () => {
   it("stashes non-default scopes and non-empty codeSyntax in $extensions", () => {

@@ -57,14 +57,12 @@ import {
   type TokenDocument,
 } from "./tokens/index.js";
 
+import { readServerPackageVersion } from "./package-version.js";
+
 const logger = createChildLogger({ component: "tokens-tools" });
 
-/**
- * MCP version stamp embedded in DTCG `$extensions["figma-console-mcp"].mcpVersion`
- * on every exported token document. Kept in sync with package.json by
- * scripts/release.sh — see step 3 of the release flow.
- */
-const MCP_VERSION = "1.36.0";
+/** Installed server version stamped into exported DTCG metadata. */
+const MCP_VERSION = readServerPackageVersion();
 
 const EXPORT_TOOL_DESCRIPTION = `Export Figma variables to design token files in your codebase. Bidirectional with figma_import_tokens — together they replace Style Dictionary and Tokens Studio's export pipeline for the popular styling methods.
 
