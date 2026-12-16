@@ -528,6 +528,26 @@ export function composedSkipWarnings(
 }
 
 /**
+ * A token's scopes as the apply phase writes them, or undefined to write
+ * none. No scopes array is no opinion. An array whose entries aren't all
+ * scope names is left out too, with a warning naming the token: create
+ * would otherwise make the variable at [], shown in no picker, and Figma
+ * refuses it on an update.
+ */
+function writableScopes(
+  raw: unknown,
+  tokenKey: string,
+  warnings: string[],
+): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  if (raw.every((s) => typeof s === "string")) return raw as string[];
+  warnings.push(
+    `Skipped the scopes of ${tokenKey} — ${JSON.stringify(raw)} isn't a list of scope names, so none were written.`,
+  );
+  return undefined;
+}
+
+/**
  * Walk the toUpdate diff entries and translate each into a VariableUpdate,
  * with only the modes whose value differs from Figma's (decision 11). An
  * entry left with no values, metadata or rename isn't sent. Tokens that
@@ -673,13 +693,13 @@ export function buildUpdatePayloads(
     // flags scopes only when the token has a scopes array.
     let scopes: string[] | undefined;
     if (entry.changes?.scopes) {
-      const codeScopes =
-        codeToken.extensions?.["figma-console-mcp"]?.scopes;
-      if (Array.isArray(codeScopes)) {
-        // Written as given: ["ALL_SCOPES"] resets to the default, and []
-        // shows the variable in no picker (#72), which a BOOLEAN refuses.
-        scopes = codeScopes;
-      }
+      // Written as given: ["ALL_SCOPES"] resets to the default, and []
+      // shows the variable in no picker (#72), which a BOOLEAN refuses.
+      scopes = writableScopes(
+        codeToken.extensions?.["figma-console-mcp"]?.scopes,
+        entry.codePath ?? entry.path,
+        warnings,
+      );
     }
 
     let codeSyntaxOps: VariableUpdate["codeSyntax"];
@@ -1101,10 +1121,10 @@ export function buildCreatePlan(
     // included, which shows it in no picker (#72) and which a BOOLEAN
     // refuses. codeSyntax: only non-empty maps.
     const ext = token.extensions?.["figma-console-mcp"] ?? {};
+    const tokenScopes = writableScopes(ext.scopes, entry.path, warnings);
     const createScopes =
-      Array.isArray(ext.scopes) &&
-      !(ext.scopes.length === 1 && ext.scopes[0] === "ALL_SCOPES")
-        ? ext.scopes.filter((s: unknown): s is string => typeof s === "string")
+      tokenScopes && !(tokenScopes.length === 1 && tokenScopes[0] === "ALL_SCOPES")
+        ? [...tokenScopes]
         : undefined;
     const createCodeSyntax =
       ext.codeSyntax &&

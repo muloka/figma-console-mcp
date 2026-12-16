@@ -583,6 +583,47 @@ describe("empty scopes (#72)", () => {
     expect(fresh.valuesByMode).toEqual({ m1: blue });
   });
 
+  // A scopes array with an entry that isn't a scope name: create would have
+  // filtered it to [] (shown in no picker), and update would send it for
+  // Figma to refuse. Both leave it out, and a warning names the token.
+  it("a token whose scopes aren't all scope names is created with Figma's default scopes, and a warning names it", async () => {
+    const payload = tokenFile((doc) => {
+      doc.theme.color.fresh = {
+        $type: "color",
+        $value: "#0000FF",
+        $extensions: { "figma-console-mcp": { scopes: [1] } },
+      };
+    });
+
+    const { res, body, fake, connector } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    const plan = connector.calls.find((c) => c.type === "create")!.detail;
+    expect(plan.existingCollections[0].variables[0]).not.toHaveProperty("scopes");
+    expect(body.applyResult).toEqual(expect.objectContaining({ created: 1, failed: 0, errors: [] }));
+    expect(body.warnings).toContain(
+      "Skipped the scopes of Theme::color.fresh — [1] isn't a list of scope names, so none were written.",
+    );
+    const fresh = variableIn(fake, { name: "color/fresh" });
+    expect(fresh.scopes).toEqual(["ALL_SCOPES"]);
+    expect(fresh.valuesByMode).toEqual({ m1: blue });
+  });
+
+  it("a token whose scopes aren't all scope names leaves the variable's scopes alone, and a warning names it", async () => {
+    const payload = tokenFile((doc) => {
+      ext(doc.theme.color.restricted).scopes = ["TEXT_FILL", null];
+    });
+
+    const { res, body, fake, connector } = await importInto(payload);
+    expect(res.isError).toBeUndefined();
+    // Its scopes were the only change, so nothing is sent.
+    expect(connector.calls).toEqual([]);
+    expect(fake.calls).toEqual([]);
+    expect(body.warnings).toContain(
+      'Skipped the scopes of Theme::color.restricted — ["TEXT_FILL",null] isn\'t a list of scope names, so none were written.',
+    );
+    expect(variableIn(fake, { id: "VariableID:1:12" }).scopes).toEqual(["TEXT_FILL", "STROKE_COLOR"]);
+  });
+
   // Review Focus 1: an export from before 0.6.11 left scopes out for [].
   it("a token with no scopes field leaves a variable at [] alone", async () => {
     const payload = tokenFile((doc) => {
