@@ -1673,7 +1673,7 @@ return {
 					const hint = leftBehind
 						? `Collection ${r.collectionId} may still be in the file, with no variables. Delete it with figma_delete_variable_collection, in the same file (pass the same fileKey, if you gave one), before running setup again, or the retry makes a second collection with the same name.`
 						: typeof r.planModeLimit === "number"
-							? "The file's plan limits how many modes a collection can have — see planModeLimit if present."
+							? "The file's plan limits how many modes a collection can have — see planModeLimit."
 							: undefined;
 					return {
 						content: [
