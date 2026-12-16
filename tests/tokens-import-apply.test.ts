@@ -27,6 +27,7 @@ import {
   registerImportTokensTool,
   tokenValueToFigma,
 } from "../src/core/tokens-tools.js";
+import { buildCreateScript, buildUpdateScript } from "../src/core/tokens/apply.js";
 import {
   captureImportHandler,
   figmaState,
@@ -350,6 +351,15 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
         alias: { $type: "color", $value: "{brand.color.base}" }, // within-batch alias
       },
     },
+  });
+
+  it("sends exactly the scripts buildCreateScript and buildUpdateScript build", async () => {
+    const connector = makeMockConnector(figmaState());
+    await runImport(captureImportHandler(connector), { payload: createAndUpdatePayload, dryRun: false });
+    const create = connector.calls.find((c) => c.type === "create")!;
+    const update = connector.calls.find((c) => c.type === "update")!;
+    expect(create.script).toBe(buildCreateScript(create.detail));
+    expect(update.script).toBe(buildUpdateScript(update.detail));
   });
 
   it("runs create BEFORE update, never deletes under merge, and reports aggregate counts", async () => {

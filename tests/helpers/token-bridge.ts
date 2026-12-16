@@ -142,7 +142,7 @@ export function makeMockConnector(
         if (script.includes("const plan = ")) {
           calls.push({ type: "create", detail: extractJson(script, "const plan = "), script });
         } else {
-          calls.push({ type: "update", detail: extractJson(script, "const updates = ") });
+          calls.push({ type: "update", detail: extractJson(script, "const updates = "), script });
         }
         throw new Error(rejection);
       }
@@ -151,7 +151,7 @@ export function makeMockConnector(
         if (script.includes("const plan = ")) {
           calls.push({ type: "create", detail: extractJson(script, "const plan = "), script });
         } else {
-          calls.push({ type: "update", detail: extractJson(script, "const updates = ") });
+          calls.push({ type: "update", detail: extractJson(script, "const updates = "), script });
         }
         return { success: false, error: failure };
       }
@@ -200,7 +200,7 @@ export function makeMockConnector(
         };
       }
       const updates = extractJson(script, "const updates = ");
-      calls.push({ type: "update", detail: updates });
+      calls.push({ type: "update", detail: updates, script });
       const results = updates.map((u: any) =>
         opts.failUpdateIds?.includes(u.variableId)
           ? { id: u.variableId, success: false, error: "boom-update" }
