@@ -36,7 +36,7 @@ import {
   readdirSync,
   statSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 
 import type { McpServer } from "@modelcontextprotocol/server";
 
@@ -161,7 +161,12 @@ export function registerExportTokensTool(
               type: "text" as const,
               text: JSON.stringify({
                 error: err instanceof Error ? err.message : String(err),
-                hint: "If this is a TokenFormatNotImplementedError for a non-DTCG/non-CSS format, export to 'dtcg' or 'css-vars' instead — those are the fully-implemented formats. The canonical DTCG JSON can be consumed by Style Dictionary v4 or any other DTCG-aware tooling.",
+                // Refusals and output-location errors already say what to do; the format hint would only mislead.
+                ...(EXPORT_REFUSAL_PATTERN.test(err instanceof Error ? err.message : String(err))
+                  ? {}
+                  : {
+                      hint: "If this is a TokenFormatNotImplementedError for a non-DTCG/non-CSS format, export to 'dtcg' or 'css-vars' instead — those are the fully-implemented formats. The canonical DTCG JSON can be consumed by Style Dictionary v4 or any other DTCG-aware tooling.",
+                    }),
               }),
             },
           ],
@@ -171,6 +176,9 @@ export function registerExportTokensTool(
     },
   );
 }
+
+/** Export errors that say what to do themselves: a refusal (nothing was written or exported) or an output-location error. */
+const EXPORT_REFUSAL_PATTERN = /outputPath|Cannot write|[Nn]othing was (written|exported)/;
 
 export function registerImportTokensTool(
   server: McpServer,
@@ -262,6 +270,16 @@ async function handleExport(
     if (args.outputPath) {
       throw cloudModeFsError("`outputPath` (writing token files to disk)");
     }
+  }
+
+  // scope "collection" names its collections: refuse before Figma is read.
+  if (
+    args.scope === "collection" &&
+    !(Array.isArray(args.collectionIds) && args.collectionIds.length > 0)
+  ) {
+    throw new Error(
+      '[figma-console-mcp] scope is "collection", but collectionIds is missing or empty, so nothing was exported. Pass collectionIds (figma_get_variables lists them), or leave scope out to export every collection.',
+    );
   }
 
   // 1. Load config (autodiscover or explicit). Skip entirely in Cloud Mode
@@ -923,13 +941,36 @@ export interface PlannedExportWrite {
   content: string;
   /** True when this file holds one collection (a splitByCollection target). */
   splitByCollection?: boolean;
+  /** True when outputPath itself is this file's path. */
+  fileTarget?: boolean;
 }
 
 /**
- * Decide where every formatted file lands, before anything is written: joined
- * onto outputPath when it's given, else onto the config's source.dir (the
- * canonical format) or generated.dir (every other format). A file with
- * neither isn't planned, and the caller returns it inline.
+ * Extensions the formatters emit. An `outputPath` ending in one of these is a
+ * file target, not a folder: nobody wants a folder named
+ * `typography.tokens.json`.
+ */
+const EXPORT_FILE_EXTENSIONS = new Set([
+  ".json",
+  ".css",
+  ".scss",
+  ".less",
+  ".ts",
+  ".js",
+  ".mjs",
+  ".cjs",
+]);
+
+/**
+ * Decide where every formatted file lands, before anything is written.
+ * outputPath is a folder when it exists as one, ends in a path separator, or
+ * has no token-file extension: file names are joined onto it. It is the file
+ * to write when it exists as a regular file or ends in a token-file
+ * extension; the export must then produce exactly one file, which lands at
+ * that path (a multi-file export is refused). Without outputPath the files go
+ * to the config's source.dir (the canonical format) or generated.dir (every
+ * other format). A file with neither isn't planned, and the caller returns it
+ * inline.
  */
 export function planExportWrites(
   files: Array<{ format: string; path: string; content: string; splitByCollection?: boolean }>,
@@ -937,6 +978,48 @@ export function planExportWrites(
   loaded: ReturnType<typeof loadTokensConfig>,
 ): { writes: PlannedExportWrite[]; warnings: string[] } {
   const warnings: string[] = [];
+
+  if (outputPath) {
+    const target = resolveOutputBaseForFormat(outputPath, loaded, "")!;
+    const stat = statSync(target, { throwIfNoEntry: false });
+    const isFileTarget =
+      !/[\\/]$/.test(outputPath) &&
+      !stat?.isDirectory() &&
+      (stat?.isFile() === true || EXPORT_FILE_EXTENSIONS.has(extname(target).toLowerCase()));
+
+    if (isFileTarget) {
+      if (files.length > 1) {
+        const names = files.map((f) => f.path);
+        throw new Error(
+          `[figma-console-mcp] Nothing was written. outputPath "${outputPath}" ${stat?.isFile() ? "is an existing file" : "looks like a file path"}, but this export produces ${files.length} files (${names.slice(0, 6).join(", ")}${names.length > 6 ? ", …" : ""}). ` +
+            "Pass a DIRECTORY as outputPath (each file is written inside it), or narrow the export to one file: one `format`, `collectionIds` for the collection you want, and no splitByMode or splitByCollection.",
+        );
+      }
+      if (files.length === 0) return { writes: [], warnings };
+      const file = files[0];
+      const wantExt = extname(file.path).toLowerCase();
+      const gotExt = extname(target).toLowerCase();
+      if (wantExt && gotExt && wantExt !== gotExt) {
+        warnings.push(
+          `outputPath "${basename(target)}" ends in ${gotExt} but the ${file.format} format produces ${wantExt} content. It is written as requested; double-check the file name.`,
+        );
+      }
+      return {
+        writes: [
+          {
+            format: file.format,
+            sourcePath: file.path,
+            fullPath: target,
+            content: file.content,
+            splitByCollection: file.splitByCollection,
+            fileTarget: true,
+          },
+        ],
+        warnings,
+      };
+    }
+  }
+
   const writes: PlannedExportWrite[] = [];
   for (const file of files) {
     const base = resolveOutputBaseForFormat(outputPath, loaded, file.format);
@@ -1165,6 +1248,7 @@ function describeOutputOrigin(
   outputPath: string | undefined,
   loaded: ReturnType<typeof loadTokensConfig>,
 ): string {
+  if (write.fileTarget && outputPath) return `outputPath ("${outputPath}")`;
   if (isAbsolute(write.sourcePath)) return `the ${write.format} filename in tokens.config.json`;
   if (outputPath) return `outputPath ("${outputPath}")`;
   if (loaded && write.format === loaded.config.source.canonical) {

@@ -1,0 +1,188 @@
+/**
+ * figma_export_tokens: an outputPath that names a file (#51 item 6).
+ *
+ * Before, outputPath was always a folder, so an existing `typography.tokens.json`
+ * failed with EEXIST and a fresh one became a folder holding `tokens.tokens.json`.
+ * Now an existing file, or a path with a token-file extension, is the file to
+ * write when the export produces one file, and Task 3's write checks apply to it.
+ */
+
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { convertFigmaVariablesToDocument } from "../src/core/tokens/figma-converter.js";
+import { formatDtcg } from "../src/core/tokens/formatters/dtcg.js";
+import { planExportWrites } from "../src/core/tokens-tools.js";
+import { captureExportHandlerWith, figmaState, makeMockConnector, type FigmaState } from "./helpers/token-bridge";
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+function folder(): string {
+  const dir = mkdtempSync(join(tmpdir(), "tokens-export-output-path-"));
+  dirs.push(dir);
+  return dir;
+}
+
+const one = [{ format: "dtcg", path: "tokens.tokens.json", content: '{"a":1}' }];
+const many = [
+  { format: "dtcg", path: "typography.tokens.json", content: "{}" },
+  { format: "dtcg", path: "colors.tokens.json", content: "{}" },
+];
+
+describe("planExportWrites with an outputPath that names a file", () => {
+  it("writes a single-file export at exactly an existing file's path", () => {
+    const target = join(folder(), "typography.tokens.json");
+    writeFileSync(target, "old");
+    const plan = planExportWrites(one, target, null);
+    expect(plan.writes.map((w) => w.fullPath)).toEqual([target]);
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it("treats a fresh path with a token-file extension as a file, not a folder", () => {
+    const target = join(folder(), "typography-fresh.tokens.json");
+    expect(planExportWrites(one, target, null).writes[0].fullPath).toBe(target);
+  });
+
+  it("refuses a file target for a multi-file export, before writing", () => {
+    const tmp = folder();
+    const target = join(tmp, "typography.tokens.json");
+    writeFileSync(target, "old");
+    expect(() => planExportWrites(many, target, null)).toThrow(/Nothing was written.*is an existing file, but this export produces 2 files/);
+    expect(() => planExportWrites(many, target, null)).toThrow(/DIRECTORY/);
+    expect(() => planExportWrites(many, join(tmp, "new.tokens.json"), null)).toThrow(/looks like a file path/);
+    expect(readFileSync(target, "utf-8")).toBe("old");
+  });
+
+  it("keeps folders, extension-less paths and trailing slashes as folders", () => {
+    const tmp = folder();
+    const dir = join(tmp, "out");
+    expect(planExportWrites(many, dir, null).writes.map((w) => w.fullPath)).toEqual([
+      join(dir, "typography.tokens.json"),
+      join(dir, "colors.tokens.json"),
+    ]);
+    const oddDir = join(tmp, "legacy.json");
+    mkdirSync(oddDir);
+    expect(planExportWrites(one, oddDir, null).writes[0].fullPath).toBe(join(oddDir, "tokens.tokens.json"));
+    const forced = join(tmp, "forced.json");
+    expect(planExportWrites(one, `${forced}/`, null).writes[0].fullPath).toBe(join(forced, "tokens.tokens.json"));
+  });
+
+  it("warns when the extension doesn't match the format", () => {
+    const css = [{ format: "css-vars", path: "tokens.css", content: ":root{}" }];
+    const plan = planExportWrites(css, join(folder(), "typography.tokens.json"), null);
+    expect(plan.warnings[0]).toMatch(/ends in \.json but the css-vars format produces \.css/);
+  });
+
+  it("plans no writes without an outputPath or a config", () => {
+    expect(planExportWrites(one, undefined, null).writes).toEqual([]);
+  });
+});
+
+describe("figma_export_tokens with an outputPath that names a file, end to end", () => {
+  function harness(state: FigmaState = figmaState()) {
+    const connector = makeMockConnector(state, { fileKey: "A" });
+    return { connector, handler: captureExportHandlerWith(async () => connector, {}) };
+  }
+  const run = async (handler: any, args: Record<string, unknown>) => {
+    const res = await handler(args);
+    return { res, body: JSON.parse(res.content[0].text) };
+  };
+  const ids = ["VariableCollectionId:1:1"];
+
+  it("re-exports a collection into an existing per-topic token file", async () => {
+    const target = join(folder(), "typography.tokens.json");
+    writeFileSync(target, "");
+    const { handler } = harness();
+    const { res, body } = await run(handler, { scope: "collection", collectionIds: ids, format: "dtcg", outputPath: target });
+    expect(res.isError).toBeUndefined();
+    expect(body.outputs).toEqual([{ writtenTo: target }]);
+    expect(statSync(target).isFile()).toBe(true);
+    expect(readFileSync(target, "utf-8")).toContain("primary");
+  });
+
+  it("never turns a fresh *.tokens.json path into a folder", async () => {
+    const target = join(folder(), "fresh.tokens.json");
+    const { handler } = harness();
+    await run(handler, { scope: "collection", collectionIds: ids, format: "dtcg", outputPath: target });
+    expect(statSync(target).isFile()).toBe(true);
+    expect(existsSync(join(target, "tokens.tokens.json"))).toBe(false);
+  });
+
+  it("previews the destination on a dry-run without writing", async () => {
+    const target = join(folder(), "typography.tokens.json");
+    const { handler } = harness();
+    const { body } = await run(handler, { format: "dtcg", outputPath: target, strategy: "dry-run" });
+    expect(body.outputs[0].wouldWriteTo).toBe(target);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it("an existing file named by outputPath gets Task 3's checks", async () => {
+    const target = join(folder(), "theme.tokens.json");
+    const state = figmaState();
+    const { document } = convertFigmaVariablesToDocument(
+      { collections: state.variableCollections, variables: state.variables },
+      { figmaFileKey: "A", mcpVersion: "1.36.0" },
+    );
+    const doc = JSON.parse(formatDtcg(document, { target: { format: "dtcg" } }).files[0].content);
+    const set = doc[Object.keys(doc).find((k) => !k.startsWith("$"))!];
+    set.handAdded = { $type: "color", $value: "#123456" };
+    const content = JSON.stringify(doc, null, 2) + "\n";
+    writeFileSync(target, content);
+
+    const { handler } = harness();
+    const { res, body } = await run(handler, { format: "dtcg", outputPath: target });
+    expect(res.isError).toBe(true);
+    expect(body.error).toMatch(/Nothing was written/);
+    expect(body.error).toContain("handAdded");
+    expect(readFileSync(target, "utf-8")).toBe(content);
+  });
+
+  it("names outputPath, and leaves the format hint off, when something blocks the file target", async () => {
+    const tmp = folder();
+    writeFileSync(join(tmp, "notafolder"), "x");
+    const { handler } = harness();
+    const { res, body } = await run(handler, { format: "dtcg", outputPath: join(tmp, "notafolder", "t.tokens.json") });
+    expect(res.isError).toBe(true);
+    expect(body.error).toMatch(/Nothing was written/);
+    expect(body.error).toContain("which comes from outputPath");
+    expect(body.hint).toBeUndefined();
+  });
+
+  it("refuses a file target for a split export in the handler, without the format hint", async () => {
+    const tmp = folder();
+    const state = figmaState();
+    const two: FigmaState = {
+      variableCollections: [
+        ...state.variableCollections,
+        { id: "VariableCollectionId:2:1", name: "Spacing", modes: [{ modeId: "m2", name: "Default" }], variableIds: ["VariableID:2:10"] },
+      ],
+      variables: [
+        ...state.variables,
+        { id: "VariableID:2:10", name: "space/s", resolvedType: "FLOAT" as const, variableCollectionId: "VariableCollectionId:2:1", valuesByMode: { m2: 4 } },
+      ],
+    };
+    const target = join(tmp, "all.tokens.json");
+    const { handler } = harness(two);
+    const { res, body } = await run(handler, { format: "dtcg", splitByCollection: true, outputPath: target });
+    expect(res.isError).toBe(true);
+    expect(body.error).toMatch(/Nothing was written.*produces 2 files/);
+    expect(body.hint).toBeUndefined();
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it("refuses scope 'collection' without collectionIds, before reading Figma", async () => {
+    const { connector, handler } = harness();
+    for (const extra of [{}, { collectionIds: [] }]) {
+      const { res, body } = await run(handler, { scope: "collection", format: "dtcg", ...extra });
+      expect(res.isError).toBe(true);
+      expect(body.error).toBe(
+        '[figma-console-mcp] scope is "collection", but collectionIds is missing or empty, so nothing was exported. Pass collectionIds (figma_get_variables lists them), or leave scope out to export every collection.',
+      );
+      expect(body.hint).toBeUndefined();
+    }
+    expect(connector.reads).toEqual([]);
+  });
+});
