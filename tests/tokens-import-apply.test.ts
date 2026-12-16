@@ -10,8 +10,9 @@
  *   - TIMING/EASING create skip (Plugin API hard constraint).
  *   - Per-item error isolation (partial-success semantics).
  *
- * The Desktop Bridge connector is mocked; scripts sent to executeCodeViaUI
- * are parsed to inspect the embedded plan/update payloads.
+ * The Desktop Bridge connector is mocked: scripts sent to executeCodeViaUI
+ * run against a fake figma (./helpers/fake-figma), and their embedded
+ * plan/update payloads are parsed for inspection.
  */
 
 import { asRegisterTool } from "./helpers/as-register-tool";
@@ -28,8 +29,10 @@ import {
   tokenValueToFigma,
 } from "../src/core/tokens-tools.js";
 import { buildCreateScript, buildUpdateScript } from "../src/core/tokens/apply.js";
+import type { FakeCall } from "./helpers/fake-figma";
 import {
   captureImportHandler,
+  edit,
   figmaState,
   makeMockConnector,
   normalizedFigmaPayload,
@@ -514,27 +517,30 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       expect(body.hint).toContain("NotImplementedError");
     });
 
+    // brandnew, created with a literal value and scopes, whose scopes write fails.
+    const scopedBrandnew = edit(createAndUpdatePayload, (doc) => {
+      doc.Theme.color.brandnew.$extensions = { "figma-console-mcp": { scopes: ["TEXT_FILL"] } };
+    });
+    const refuseBrandnewScopes = (call: FakeCall) =>
+      call.method === "setScopes" && call.variableName === "color/brandnew" ? "Invalid scope" : undefined;
+
     it("counted failures come before created variables' value errors", async () => {
       const handler = captureImportHandler(
         makeMockConnector(figmaState(), {
-          valueErrorsByKey: {
-            "Theme::color.brandnew": Array.from({ length: 11 }, (_, i) => `scopes: bad ${i + 1}`),
-          },
+          throwOn: refuseBrandnewScopes,
           failUpdateIds: ["VariableID:1:10"],
         }),
       );
-      const { body } = await runImportRaw(handler, args());
+      const { body } = await runImportRaw(handler, args({ payload: scopedBrandnew }));
       expect(body.applyResult.failed).toBe(1);
       expect(body.applyResult.errors[0].variableId).toBe("VariableID:1:10");
     });
 
     it("a value that failed on a created variable shows in errors", async () => {
       const handler = captureImportHandler(
-        makeMockConnector(figmaState(), {
-          valueErrorsByKey: { "Theme::color.brandnew": ["scopes: Invalid scope"] },
-        }),
+        makeMockConnector(figmaState(), { throwOn: refuseBrandnewScopes }),
       );
-      const { res, body } = await runImportRaw(handler, args());
+      const { res, body } = await runImportRaw(handler, args({ payload: scopedBrandnew }));
       expect(res.isError).toBeUndefined();
       expect(body.applyResult.created).toBe(3);
       expect(body.applyResult.failed).toBe(0);

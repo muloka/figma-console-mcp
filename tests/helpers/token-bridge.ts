@@ -1,10 +1,12 @@
 /**
  * Shared fixtures for the token tools' handler tests: a live-Figma variable
- * state, a mocked Desktop Bridge connector that parses the create and update
- * scripts it is sent, and fake-server captures of the registered handlers.
+ * state, a mocked Desktop Bridge connector that runs the create and update
+ * scripts it is sent against a fake figma, and fake-server captures of the
+ * registered handlers.
  */
 
 import { asRegisterTool } from "./as-register-tool";
+import { createFakeFigma, figmaConnector, type FakeCall, type FigmaState } from "./fake-figma";
 import { convertFigmaVariablesToDocument } from "../../src/core/tokens/index.js";
 import { formatDtcg } from "../../src/core/tokens/formatters/dtcg.js";
 import {
@@ -14,10 +16,7 @@ import {
 } from "../../src/core/tokens-tools.js";
 
 /** The variable state a mocked plugin answers REFRESH_VARIABLES with. */
-export interface FigmaState {
-  variableCollections: any[];
-  variables: any[];
-}
+export type { FigmaState };
 
 /**
  * Live-Figma fixture: one "Theme" collection with two color variables.
@@ -82,19 +81,31 @@ export function edit(content: string, change: (doc: any) => void): string {
   return JSON.stringify(doc, null, 2);
 }
 
-/** Extract the JSON payload embedded in a bridge script after `marker`. */
-export function extractJson(script: string, marker: string): any {
-  const idx = script.indexOf(marker);
-  if (idx === -1) throw new Error(`marker not found: ${marker}`);
-  const start = idx + marker.length;
-  const end = script.indexOf(";\n", start);
-  return JSON.parse(script.slice(start, end));
+/** A variable call's import key: `<collection name>::<variable name with / as .>`. */
+function keyOf(call: FakeCall): string | undefined {
+  if (call.collectionName === undefined || call.variableName === undefined) return undefined;
+  return `${call.collectionName}::${call.variableName.replace(/\//g, ".")}`;
 }
 
+/** The fake's calls that write to an existing variable. */
+const VARIABLE_WRITES = new Set<FakeCall["method"]>([
+  "setName",
+  "setDescription",
+  "setValueForMode",
+  "setScopes",
+  "setVariableCodeSyntax",
+  "removeVariableCodeSyntax",
+  "removeVariable",
+]);
+
+const isAliasValue = (value: unknown) =>
+  !!value && typeof value === "object" && (value as { type?: unknown }).type === "VARIABLE_ALIAS";
+
 /**
- * Mock Desktop Bridge connector. Parses create/update scripts and simulates
- * plugin-side behavior (created IDs, per-item failures) so the server-side
- * orchestration can be asserted end-to-end.
+ * Mock Desktop Bridge connector. Each script it is sent runs against a fresh
+ * fake figma over `state` (./fake-figma), so nothing written persists and
+ * `state` stays the caller's to change between calls. Use figmaConnector to
+ * keep what's written.
  *
  * `calls` records every write; `reads` records each readVariables call's
  * fileKey argument separately, so assertions that count `calls` don't change.
@@ -104,12 +115,11 @@ export function makeMockConnector(
   opts: {
     /** The file this connector is bound to, as getTargetFile reports it. Default "FILE". */
     fileKey?: string;
+    /** createVariable of these keys (`<collection name>::<variable name with / as .>`) throws "boom-create". */
     failCreateKeys?: string[];
+    /** Any write to these variables throws "boom-update". */
     failUpdateIds?: string[];
-    /**
-     * Keys whose variable CREATE succeeds but whose second-pass alias
-     * value application fails (plugin-side aliasFailures entries).
-     */
+    /** Setting an alias value on these keys' variables throws "boom-alias". */
     aliasFailKeys?: string[];
     /** When it returns a message, executeCodeViaUI resolves a failure for that script. */
     failExec?: (script: string) => string | undefined;
@@ -117,8 +127,8 @@ export function makeMockConnector(
     rejectExec?: (script: string) => string | undefined;
     /** Variable IDs whose deleteVariable resolves a failure. */
     failDeleteIds?: string[];
-    /** Per-key valueErrors added to the create simulation's successful result. */
-    valueErrorsByKey?: Record<string, string[]>;
+    /** Asked after the options above: a message makes that fake call throw it. */
+    throwOn?: (call: FakeCall) => string | undefined;
   } = {},
 ) {
   const fileKey = opts.fileKey ?? "FILE";
@@ -128,6 +138,24 @@ export function makeMockConnector(
     script?: string;
   }> = [];
   const reads: Array<string | undefined> = [];
+  const throwOn = (call: FakeCall): string | undefined => {
+    const key = keyOf(call);
+    if (call.method === "createVariable" && key !== undefined && opts.failCreateKeys?.includes(key)) {
+      return "boom-create";
+    }
+    if (VARIABLE_WRITES.has(call.method) && call.variableId !== undefined && opts.failUpdateIds?.includes(call.variableId)) {
+      return "boom-update";
+    }
+    if (
+      call.method === "setValueForMode" &&
+      isAliasValue(call.value) &&
+      key !== undefined &&
+      opts.aliasFailKeys?.includes(key)
+    ) {
+      return "boom-alias";
+    }
+    return opts.throwOn?.(call);
+  };
   return {
     calls,
     reads,
@@ -136,84 +164,16 @@ export function makeMockConnector(
       reads.push(readKey);
       return { success: true, timestamp: 0, fileKey: null, ...state };
     },
-    executeCodeViaUI: async (script: string) => {
-      const rejection = opts.rejectExec?.(script);
-      if (rejection !== undefined) {
-        if (script.includes("const plan = ")) {
-          calls.push({ type: "create", detail: extractJson(script, "const plan = "), script });
-        } else {
-          calls.push({ type: "update", detail: extractJson(script, "const updates = "), script });
-        }
-        throw new Error(rejection);
+    executeCodeViaUI: async (script: string, timeoutMs?: number) => {
+      const run = figmaConnector(createFakeFigma(state, { throwOn }), {
+        failExec: opts.failExec,
+        rejectExec: opts.rejectExec,
+      });
+      try {
+        return await run.executeCodeViaUI(script, timeoutMs);
+      } finally {
+        calls.push(...run.calls);
       }
-      const failure = opts.failExec?.(script);
-      if (failure !== undefined) {
-        if (script.includes("const plan = ")) {
-          calls.push({ type: "create", detail: extractJson(script, "const plan = "), script });
-        } else {
-          calls.push({ type: "update", detail: extractJson(script, "const updates = "), script });
-        }
-        return { success: false, error: failure };
-      }
-      if (script.includes("const plan = ")) {
-        const plan = extractJson(script, "const plan = ");
-        calls.push({ type: "create", detail: plan, script });
-        const allVars = [
-          ...plan.newCollections.flatMap((c: any) => c.variables),
-          ...plan.existingCollections.flatMap((c: any) => c.variables),
-        ];
-        const results: any[] = [];
-        const createdIds: Record<string, string> = {};
-        for (const v of allVars) {
-          if (opts.failCreateKeys?.includes(v.key)) {
-            results.push({ key: v.key, name: v.name, success: false, error: "boom-create" });
-          } else {
-            const id = `VariableID:new:${results.length}`;
-            createdIds[v.key] = id;
-            results.push({
-              key: v.key,
-              name: v.name,
-              id,
-              success: true,
-              ...(opts.valueErrorsByKey?.[v.key]
-                ? { valueErrors: opts.valueErrorsByKey[v.key] }
-                : {}),
-            });
-          }
-        }
-        const aliasFailures = (opts.aliasFailKeys ?? [])
-          .filter((k) => createdIds[k] !== undefined)
-          .map((k) => ({ key: k, error: "alias: boom-alias" }));
-        return {
-          success: true,
-          result: {
-            createdCollections: plan.newCollections.map((c: any, i: number) => ({
-              name: c.setName,
-              id: `VariableCollectionId:new:${i}`,
-            })),
-            created: results.filter((r) => r.success).length,
-            failed: results.filter((r) => !r.success).length,
-            results,
-            aliasFailures,
-            createdIds,
-          },
-        };
-      }
-      const updates = extractJson(script, "const updates = ");
-      calls.push({ type: "update", detail: updates, script });
-      const results = updates.map((u: any) =>
-        opts.failUpdateIds?.includes(u.variableId)
-          ? { id: u.variableId, success: false, error: "boom-update" }
-          : { id: u.variableId, success: true },
-      );
-      return {
-        success: true,
-        result: {
-          applied: results.filter((r: any) => r.success).length,
-          failed: results.filter((r: any) => !r.success).length,
-          results,
-        },
-      };
     },
     deleteVariable: async (variableId: string) => {
       calls.push({ type: "delete", detail: variableId });

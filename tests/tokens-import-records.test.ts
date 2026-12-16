@@ -13,6 +13,7 @@ import { convertFigmaVariablesToDocument, type TokenDocument } from "../src/core
 import { parseDtcg } from "../src/core/tokens/parsers/dtcg.js";
 import { dropUntrustedRecords } from "../src/core/tokens/records.js";
 import { makeAliasIdResolver, mergeDocuments } from "../src/core/tokens-tools.js";
+import { createFakeFigma, figmaConnector } from "./helpers/fake-figma";
 import {
   captureImportHandler,
   captureImportHandlerWith,
@@ -325,12 +326,18 @@ describe("figma_import_tokens trusts recorded IDs only from the target file", ()
     const resolve = makeAliasIdResolver(figmaDoc, document, new Set(), new Map());
     expect(resolve("{theme.color.gone}")).toBeNull();
 
-    // End to end, color.gone is created and the alias points at the new variable.
-    const connector = makeMockConnector(fileState());
+    // End to end, color.gone is created and the alias points at the new
+    // variable. The fake keeps the create's variable, so the update's alias lands.
+    const fake = createFakeFigma(fileState());
+    const connector = figmaConnector(fake);
     await runImport(captureImportHandler(connector), { payload: aliasExport("OTHER") });
     const primary = updatesOf(connector.calls).find((u: any) => u.variableId === "VariableID:1:10");
     expect(primary.valuesByMode.m1).toEqual({ type: "VARIABLE_ALIAS", id: "VariableID:new:0" });
     expect(JSON.stringify(connector.calls.map((c) => c.detail))).not.toContain("VariableID:1:12");
+    expect(fake.snapshot().variables.find((v) => v.id === "VariableID:1:10").valuesByMode.m1).toEqual({
+      type: "VARIABLE_ALIAS",
+      id: "VariableID:new:0",
+    });
   });
 
   it("a file from the target keeps the recorded-ID alias fallback", async () => {

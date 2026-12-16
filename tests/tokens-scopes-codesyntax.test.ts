@@ -27,6 +27,7 @@ import {
   makeAliasIdResolver,
   registerImportTokensTool,
 } from "../src/core/tokens-tools.js";
+import { makeMockConnector } from "./helpers/token-bridge";
 
 // ============================================================================
 // Fixtures & helpers
@@ -97,69 +98,6 @@ function roundTrip(doc: TokenDocument, dialect: "legacy" | "2025") {
   });
   expect(formatted.files).toHaveLength(1);
   return parseDtcg({ payload: formatted.files[0].content }).document;
-}
-
-/** Extract the JSON payload embedded in a bridge script after `marker`. */
-function extractJson(script: string, marker: string): any {
-  const idx = script.indexOf(marker);
-  if (idx === -1) throw new Error(`marker not found: ${marker}`);
-  const start = idx + marker.length;
-  const end = script.indexOf(";\n", start);
-  return JSON.parse(script.slice(start, end));
-}
-
-/** Minimal mocked Desktop Bridge connector (same pattern as tokens-import-apply). */
-function makeMockConnector(state: ReturnType<typeof figmaState>) {
-  const calls: Array<{ type: "create" | "update" | "delete"; detail: any }> =
-    [];
-  return {
-    calls,
-    getTargetFile: () => ({ fileKey: "FILE", fileName: "Test file" }),
-    readVariables: async () => ({ success: true, timestamp: 0, fileKey: null, ...state }),
-    executeCodeViaUI: async (script: string) => {
-      if (script.includes("const plan = ")) {
-        const plan = extractJson(script, "const plan = ");
-        calls.push({ type: "create", detail: plan });
-        const allVars = [
-          ...plan.newCollections.flatMap((c: any) => c.variables),
-          ...plan.existingCollections.flatMap((c: any) => c.variables),
-        ];
-        const createdIds: Record<string, string> = {};
-        const results = allVars.map((v: any, i: number) => {
-          createdIds[v.key] = `VariableID:new:${i}`;
-          return { key: v.key, name: v.name, id: createdIds[v.key], success: true };
-        });
-        return {
-          success: true,
-          result: {
-            createdCollections: plan.newCollections.map((c: any, i: number) => ({
-              name: c.setName,
-              id: `VariableCollectionId:new:${i}`,
-            })),
-            created: results.length,
-            failed: 0,
-            results,
-            aliasFailures: [],
-            createdIds,
-          },
-        };
-      }
-      const updates = extractJson(script, "const updates = ");
-      calls.push({ type: "update", detail: updates });
-      return {
-        success: true,
-        result: {
-          applied: updates.length,
-          failed: 0,
-          results: updates.map((u: any) => ({ id: u.variableId, success: true })),
-        },
-      };
-    },
-    deleteVariable: async (variableId: string) => {
-      calls.push({ type: "delete", detail: variableId });
-      return { success: true, deleted: { id: variableId } };
-    },
-  };
 }
 
 function captureImportHandler(connector: any) {
@@ -466,7 +404,7 @@ describe("scopes/codeSyntax — apply phase", () => {
             $value: "#112233",
             $extensions: {
               "figma-console-mcp": {
-                scopes: ["FILL_COLOR"],
+                scopes: ["TEXT_FILL"],
                 codeSyntax: { WEB: "var(--scoped)" },
               },
             },
@@ -483,7 +421,7 @@ describe("scopes/codeSyntax — apply phase", () => {
 
     const plan = connector.calls.find((c) => c.type === "create")!.detail;
     const def = plan.newCollections[0].variables[0];
-    expect(def.scopes).toEqual(["FILL_COLOR"]);
+    expect(def.scopes).toEqual(["TEXT_FILL"]);
     expect(def.codeSyntax).toEqual({ WEB: "var(--scoped)" });
     expect(res.applyResult.created).toBe(1);
   });
