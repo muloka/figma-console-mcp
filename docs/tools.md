@@ -402,8 +402,17 @@ figma_import_tokens({
 | Strategy | Behavior |
 |---|---|
 | `merge` | Default. Apply only changed values. Preserve Figma-only and code-only tokens unless the conflict-resolution rule says otherwise. |
-| `replace` | Wipe and rewrite. Destructive — requires explicit `replace`, never the default. |
+| `replace` | Also deletes Figma variables the token files don't contain, but only inside the collections the token files name (a set with at least one token). Variables in other collections are left alone, and the reply warns which. Destructive — requires explicit `replace`, never the default. |
 | `dry-run` | Compute the diff plan, return it, do not mutate Figma. |
+
+**Refusals:** each is an error that says nothing was imported, written or changed, before Figma is read.
+
+- `collectionMapping` or `modeMapping` is given. Neither is supported yet; name the token sets and modes after Figma's.
+- A `payload` that's empty or only whitespace, or `files: []`. A source that's given but empty never falls back to the config's source folder.
+- The config's source folder has no file matching `source.pattern`. The error names up to five JSON files found there.
+- The files produce 0 tokens.
+
+`merge` is the default strategy and it writes. To preview, pass `dryRun: true` (or `strategy: "dry-run"`).
 
 **Match priority** (how a code-side token gets paired to a Figma variable):
 

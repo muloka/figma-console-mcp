@@ -57,6 +57,7 @@ import {
   type TokenDocument,
 } from "./tokens/index.js";
 import { resolveTokenTarget } from "./tokens/target.js";
+import { TokenFormatNotImplementedError } from "./tokens/parsers/stubs.js";
 import { fileKeyArg } from "./write-tools.js";
 
 const logger = createChildLogger({ component: "tokens-tools" });
@@ -104,7 +105,7 @@ DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and 
 
 CONFLICT HANDLING: When BOTH Figma and code changed the same token since the last sync, \`onConflict: "ask"\` (default) surfaces the conflict and writes nothing. Use \`figma-wins\` / \`code-wins\` to auto-resolve, or \`skip\` to leave conflicts alone and proceed with the rest.
 
-DRY-RUN: Default first call after detecting changes is dry-run for safety. The response includes the full diff plan; user confirms, then call again with \`dryRun: false\` (or \`strategy\` other than dry-run) to apply.`;
+DRY-RUN: the default strategy, \`merge\`, writes. To preview, call with \`dryRun: true\` (or \`strategy: "dry-run"\`): the reply holds the diff plan and nothing is written. Then call again without it to apply.`;
 
 /** The token tools' `fileKey` input: the shared fileKeyArg, described for these tools. */
 const tokenFileKeyArg = (verb: "read" | "read and write") =>
@@ -193,9 +194,17 @@ export function registerImportTokensTool(
               type: "text" as const,
               text: JSON.stringify({
                 error: err instanceof Error ? err.message : String(err),
-                hint: writes.started
-                  ? "The import stopped after it started writing, so some writes may have landed or may still land. Run it again with dryRun: true to see what's left."
-                  : "If this is a NotImplementedError for a non-DTCG format, convert the source to DTCG first (e.g. via figma_export_tokens then edit the JSON).",
+                // Only a format that isn't parsed yet gets the convert-to-DTCG
+                // hint; a refusal says what to change itself.
+                ...(writes.started
+                  ? {
+                      hint: "The import stopped after it started writing, so some writes may have landed or may still land. Run it again with dryRun: true to see what's left.",
+                    }
+                  : err instanceof TokenFormatNotImplementedError
+                    ? {
+                        hint: "This is a NotImplementedError for a non-DTCG format: convert the source to DTCG first (e.g. via figma_export_tokens then edit the JSON).",
+                      }
+                    : {}),
               }),
             },
           ],
@@ -416,13 +425,33 @@ async function handleImport(
   opts: RegisterTokensToolsOptions,
   writes: { started: boolean } = { started: false },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
+  // 1. Refuse the inputs that aren't supported, before anything is read.
+  const mappingsGiven = [
+    args.collectionMapping !== undefined ? "collectionMapping" : null,
+    args.modeMapping !== undefined ? "modeMapping" : null,
+  ].filter((n): n is string => n !== null);
+  if (mappingsGiven.length > 0) {
+    throw new Error(
+      mappingsGiven
+        .map(
+          (n) =>
+            `[figma-console-mcp] ${n} is not supported yet, so nothing was imported. ${
+              n === "collectionMapping"
+                ? "Name the token sets after their Figma collections instead."
+                : "Name the modes after Figma's modes instead."
+            }`,
+        )
+        .join(" "),
+    );
+  }
+
   // Cloud Mode guard: filesystem operations are unavailable. Inline
   // `payload` / `files` arguments still work and are the supported path.
   if (opts.isRemoteMode) {
     if (args.configPath) {
       throw cloudModeFsError("`configPath` (tokens.config.json autodiscovery)");
     }
-    if (!args.payload && !args.files) {
+    if (args.payload === undefined && args.files === undefined) {
       throw cloudModeFsError(
         "Implicit source-dir reads (when neither `payload` nor `files` is provided)",
       );
@@ -453,11 +482,10 @@ async function handleImport(
   //    tokens within sets are combined by path).
   const merged = mergeDocuments(documents);
 
-  // 5. Resolve the one file this call reads and writes (#67), then fetch its
-  //    current state for diffing. Everything above is synchronous, so the
-  //    active file is read in the tick the editor guard checked it in
-  //    (decision 13). From here on, every command goes through
-  //    target.connector, which is bound to that file.
+  // 5. Resolve the one file this call reads and writes (#67). Everything
+  //    above is synchronous, so the active file is read in the tick the
+  //    editor guard checked it in (decision 13). From here on, every command
+  //    goes through target.connector, which is bound to that file.
   const target = await resolveTokenTarget({
     fileKey: args.fileKey,
     figmaFile: loaded?.config?.figmaFile,
@@ -465,6 +493,21 @@ async function handleImport(
   });
   const connector = target.connector;
   const fileKey = target.fileKey;
+
+  // 6. Refuse an import that holds no tokens, before reading Figma: diffing
+  //    nothing against Figma would plan every variable for deletion.
+  const parsedTokenCount = merged.sets.reduce((n, set) => n + set.tokens.length, 0);
+  if (parsedTokenCount === 0) {
+    throw new Error(
+      `[figma-console-mcp] Nothing was imported or changed: ${inputFiles.length} input file(s) produced 0 tokens. ` +
+        (inputFiles.length === 0
+          ? "No token files were found."
+          : `Files read: ${inputFiles.map((f) => f.path).slice(0, 5).join(", ")}. Check that they are token files in the expected format.`),
+    );
+  }
+
+  // 7. Fetch the file's current state for diffing.
+
   const variableData = await connector.readVariables(fileKey);
   const figmaPayload = normalizeFigmaPayload(variableData ?? { variables: [], variableCollections: [] });
   const { document: figmaDoc } = convertFigmaVariablesToDocument(figmaPayload, {
@@ -474,6 +517,23 @@ async function handleImport(
 
   // 6. Compute the diff plan.
   const diff = computeDiffPlan(figmaDoc, merged);
+
+  // Scope deletes to the collections the token files name (#50): a file that
+  // holds "Theme" says nothing about "Spacing", so replace must not read it
+  // as "delete every Spacing variable".
+  const held = heldCollections(figmaDoc, merged);
+  const setByDiffKey = new Map<string, string>();
+  for (const set of figmaDoc.sets) {
+    for (const t of set.tokens) setByDiffKey.set(`${set.name}::${t.path.join(".")}`, set.name);
+  }
+  const outOfScope = diff.toDelete.filter((e) => !held.has(setByDiffKey.get(e.path) ?? ""));
+  if (outOfScope.length > 0) {
+    diff.toDelete = diff.toDelete.filter((e) => held.has(setByDiffKey.get(e.path) ?? ""));
+    const skippedSets = [...new Set(outOfScope.map((e) => setByDiffKey.get(e.path) ?? e.path))];
+    parseWarnings.push(
+      `${outOfScope.length} Figma variable(s) in collection(s) the token files don't name were left alone and are not candidates for deletion: ${skippedSets.slice(0, 10).join(", ")}${skippedSets.length > 10 ? ", …" : ""}. To remove them, include those collections in the import or delete them in Figma.`,
+    );
+  }
 
   const dryRun = args.dryRun === true || args.strategy === "dry-run";
   const strategy: "merge" | "replace" =
@@ -713,7 +773,7 @@ async function handleImport(
                 : undefined,
             inputFileCount: inputFiles.length,
             parsedSetCount: merged.sets.length,
-            parsedTokenCount: merged.sets.reduce((n, s) => n + s.tokens.length, 0),
+            parsedTokenCount,
             diff: slimDiff,
             applyResult: applyResult
               ? {
@@ -804,10 +864,22 @@ function collectInputFiles(
   args: any,
   loaded: ReturnType<typeof loadTokensConfig>,
 ): Array<{ path: string; content: string }> {
-  if (args.payload) {
+  // A source that's given but empty is refused, never swapped for the
+  // config's source folder: the caller named something, and it holds nothing.
+  if (args.payload !== undefined) {
+    if (args.payload.trim() === "") {
+      throw new Error(
+        "[figma-console-mcp] The payload is empty, so nothing was imported. Pass the token file's content, or leave payload out to read the config's source folder.",
+      );
+    }
     return [{ path: "<inline>", content: args.payload }];
   }
-  if (args.files?.length) {
+  if (args.files !== undefined) {
+    if (args.files.length === 0) {
+      throw new Error(
+        "[figma-console-mcp] files is empty, so nothing was imported. Pass at least one file, or leave files out to read the config's source folder.",
+      );
+    }
     return args.files;
   }
   if (!loaded) {
@@ -827,12 +899,32 @@ function collectInputFiles(
   const pattern = loaded.config.source.pattern ?? "*.tokens.json";
   const suffix = pattern.replace(/^\*/, "");
   const entries = readdirSync(sourceDir);
-  return entries
-    .filter((e: string) => e.endsWith(suffix))
-    .map((name: string) => {
-      const full = join(sourceDir, name);
-      return { path: full, content: readFileSync(full, "utf-8") };
-    });
+  const matched = entries.filter((e: string) => e.endsWith(suffix));
+  if (matched.length === 0) {
+    const jsonFiles = entries.filter((e: string) => e.endsWith(".json"));
+    throw new Error(
+      `[figma-console-mcp] Nothing was imported or changed: no files in ${sourceDir} match source.pattern "${pattern}"` +
+        (jsonFiles.length > 0
+          ? ` (JSON files there: ${jsonFiles.slice(0, 5).join(", ")}). Rename them to end in "${suffix}", or set "source": { "pattern": "*.json" } in tokens.config.json.`
+          : "."),
+    );
+  }
+  return matched.map((name: string) => {
+    const full = join(sourceDir, name);
+    return { path: full, content: readFileSync(full, "utf-8") };
+  });
+}
+
+/**
+ * The names of the Figma sets a `replace` import may delete from: those a
+ * code set with at least one token names exactly. Recorded collection IDs
+ * don't count (a set that records a renamed collection's ID would otherwise
+ * hold it and a new collection of the same name), and a set with no tokens
+ * holds nothing.
+ */
+export function heldCollections(figmaDoc: TokenDocument, codeDoc: TokenDocument): Set<string> {
+  const named = new Set(codeDoc.sets.filter((set) => set.tokens.length > 0).map((set) => set.name));
+  return new Set(figmaDoc.sets.filter((set) => named.has(set.name)).map((set) => set.name));
 }
 
 /**

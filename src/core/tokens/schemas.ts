@@ -180,13 +180,13 @@ export const ImportTokensInputSchema = z
       .record(z.string(), z.string())
       .optional()
       .describe(
-        "Map input token set names to Figma collection names. Example: {'primitives': 'Primitive Tokens'}. When omitted, set names map 1:1 to collection names.",
+        "Not supported yet: a call that gives it is refused. Name the token sets after their Figma collections instead.",
       ),
     modeMapping: z
       .record(z.string(), z.string())
       .optional()
       .describe(
-        "Map input mode names to Figma mode names. Useful when source uses 'light'/'dark' and Figma uses 'Light'/'Dark'. Defaults to 1:1 mapping with case preservation.",
+        "Not supported yet: a call that gives it is refused. Name the modes after Figma's modes instead.",
       ),
     prefix: z
       .string()
