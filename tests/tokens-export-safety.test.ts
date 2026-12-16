@@ -2,14 +2,15 @@
  * Export write checks (#50 item 3): figma_export_tokens builds its whole write
  * plan and checks it before writing anything, for dry-runs too. It refuses a
  * requested collection the file doesn't have, an empty export, a collection
- * with no values in the requested modes and two outputs with one destination
- * under any strategy; unless `strategy: "replace"`, it also refuses to
- * overwrite a file it can't read or parse, a DTCG file exported from another
- * Figma file, and tokens the export doesn't manage. A refusal leaves every
- * file on disk as it was.
+ * with no values in the requested modes, two outputs with one destination and
+ * an output location something is in the way of under any strategy; unless
+ * `strategy: "replace"`, it also refuses to overwrite a file it can't read or
+ * parse, a DTCG file exported from another Figma file or about to be replaced
+ * by another format, and tokens the export doesn't manage. A refusal leaves
+ * every file on disk as it was.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -182,6 +183,9 @@ function expectWritten(r: { res: any; body: any }): void {
   expect(r.res.isError).toBeUndefined();
   expect(r.body.success).toBe(true);
 }
+
+// Root reads and writes past file modes, so the mode-based cases can't run as root.
+const itUnlessRoot = process.getuid?.() === 0 ? it.skip : it;
 
 // ============================================================================
 // Refused under any strategy
@@ -429,7 +433,7 @@ describe("overwrite checks", () => {
   it("refuses the other-file overwrite when the existing file starts with a UTF-8 BOM", async () => {
     const dir = folder();
     const [file] = exported(figmaState(), { fileKey: "OTHER" });
-    writeAll(dir, [{ path: file.path, content: "﻿" + file.content }]);
+    writeAll(dir, [{ path: file.path, content: "\uFEFF" + file.content }]);
     const before = snapshot(dir);
     const { handler } = harness();
 
@@ -450,17 +454,34 @@ describe("overwrite checks", () => {
     expect(readRecordedFileKey(readFileSync(join(dir, file.path), "utf-8"))).toBe("A");
   });
 
-  it("refuses to overwrite a destination it can't read", async () => {
+  itUnlessRoot("refuses to overwrite a file it can't read, and replace overrides it", async () => {
     const dir = folder();
-    // A folder where the file should be: it exists, and reading it fails.
-    mkdirSync(join(dir, "tokens.tokens.json"));
+    writeAll(dir, exported(figmaState()));
+    const path = join(dir, "tokens.tokens.json");
     const before = snapshot(dir);
     const { handler } = harness();
 
-    const error = expectRefused(await run(handler, { format: "dtcg", outputPath: dir }));
-    expect(error).toContain(`"${join(dir, "tokens.tokens.json")}" exists but couldn't be read`);
+    chmodSync(path, 0o200); // writable, not readable
+    let error: string;
+    try {
+      error = expectRefused(await run(handler, { format: "dtcg", outputPath: dir }));
+    } finally {
+      chmodSync(path, 0o644);
+    }
+    expect(error).toContain(`"${path}" exists but couldn't be read`);
     expect(error).toContain('strategy: "replace"');
     expect(snapshot(dir)).toEqual(before);
+
+    chmodSync(path, 0o200);
+    let forced: { res: any; body: any };
+    try {
+      forced = await run(handler, { format: "dtcg", outputPath: dir, strategy: "replace" });
+    } finally {
+      chmodSync(path, 0o644);
+    }
+    expectWritten(forced);
+    expect(readFileSync(path)).not.toEqual(before[path]);
+    expect(readRecordedFileKey(readFileSync(path, "utf-8"))).toBe("A");
   });
 
   it("refuses to overwrite an unparseable DTCG file", async () => {
@@ -474,6 +495,11 @@ describe("overwrite checks", () => {
     const error = expectRefused(await run(handler, { format: "dtcg", outputPath: dir }));
     expect(error).toContain(`"${path}" isn't valid JSON`);
     expect(snapshot(dir)).toEqual(before);
+
+    // replace overrides it.
+    expectWritten(await run(handler, { format: "dtcg", outputPath: dir, strategy: "replace" }));
+    expect(readFileSync(path, "utf-8")).not.toContain("<<<<<<<");
+    expect(readRecordedFileKey(readFileSync(path, "utf-8"))).toBe("A");
 
     // An empty placeholder file is fine to fill.
     writeFileSync(path, "");
@@ -495,6 +521,36 @@ describe("overwrite checks", () => {
     expect(error).toContain(`"${join(root, "tokens", "tokens.tokens.json")}" is a DTCG token file (2 tokens)`);
     expect(error).toContain("css-vars output");
     expect(snapshot(root)).toEqual(before);
+
+    expectWritten(await run(handler, { configPath, strategy: "replace" }));
+    expect(readFileSync(join(root, "tokens", "tokens.tokens.json"), "utf-8")).toContain(":root");
+  });
+
+  it("refuses to replace a DTCG token file with output in another JSON format", async () => {
+    // No other format writes $value leaves, so every recorded token would read as deleted in Figma.
+    for (const format of ["json-nested", "json-flat", "style-dictionary-v3"]) {
+      const root = folder();
+      writeAll(join(root, "tokens"), exported(figmaState()));
+      const configPath = config(root, {
+        source: { dir: "tokens", canonical: "dtcg" },
+        generated: { dir: "tokens", formats: [{ format, filename: "tokens.tokens.json" }] },
+      });
+      const before = snapshot(root);
+      const { handler } = harness();
+
+      for (const strategy of [undefined, "merge", "dry-run"]) {
+        const error = expectRefused(await run(handler, { configPath, ...(strategy ? { strategy } : {}) }));
+        expect(error).toContain(`"${join(root, "tokens", "tokens.tokens.json")}" is a DTCG token file (2 tokens)`);
+        expect(error).toContain(`${format} output`);
+        expect(snapshot(root)).toEqual(before);
+      }
+
+      // replace overrides it: the file is converted.
+      expectWritten(await run(handler, { configPath, strategy: "replace" }));
+      const after = readFileSync(join(root, "tokens", "tokens.tokens.json"), "utf-8");
+      expect(after).not.toContain("$value");
+      expect(readRecordedFileKey(after)).toBeNull();
+    }
   });
 
   it("a refusal on the second file leaves the first file unwritten", async () => {
@@ -615,15 +671,83 @@ describe("export write plan", () => {
     expect(existsSync(join(dir, "tokens.tokens.json"))).toBe(false);
   });
 
-  it("says what it couldn't write when a regular file sits where a folder is needed", async () => {
+  it("refuses a generated.dir blocked by a regular file, so the DTCG file isn't written either", async () => {
+    const root = folder();
+    const configPath = config(root, {
+      source: { dir: "tokens", canonical: "dtcg" },
+      generated: { dir: "gen", formats: [{ format: "dtcg" }, { format: "css-vars" }] },
+    });
+    writeAll(join(root, "tokens"), exported(figmaState()));
+    writeFileSync(join(root, "gen"), "not a folder");
+    const before = snapshot(root);
+    const { handler } = harness();
+
+    for (const strategy of ["merge", "replace", "dry-run"]) {
+      const error = expectRefused(await run(handler, { configPath, strategy }));
+      expect(error).toContain(`Can't write "${join(root, "gen", "tokens.css")}"`);
+      expect(error).toContain(`"${join(root, "gen")}" is a file, not a folder`);
+      expect(error).toContain(`tokens.config.json's generated.dir ("gen")`);
+      expect(snapshot(root)).toEqual(before);
+    }
+  });
+
+  it("refuses an outputPath through a regular file, or a folder where a file goes, whatever the strategy", async () => {
     const root = folder();
     writeFileSync(join(root, "blocker"), "not a folder");
+    mkdirSync(join(root, "out", "tokens.tokens.json"), { recursive: true });
+    const before = snapshot(root);
     const { handler } = harness();
-    const r = await run(handler, { format: "dtcg", outputPath: join(root, "blocker", "out") });
+
+    for (const strategy of ["merge", "replace"]) {
+      const through = expectRefused(await run(handler, { format: "dtcg", outputPath: join(root, "blocker", "out"), strategy }));
+      expect(through).toContain(`"${join(root, "blocker")}" is a file, not a folder`);
+      expect(through).toContain(`outputPath ("${join(root, "blocker", "out")}")`);
+
+      const folderInTheWay = expectRefused(await run(handler, { format: "dtcg", outputPath: join(root, "out"), strategy }));
+      expect(folderInTheWay).toContain(`Can't write "${join(root, "out", "tokens.tokens.json")}"`);
+      expect(folderInTheWay).toContain("a folder already exists at that path");
+      expect(snapshot(root)).toEqual(before);
+      expect(existsSync(join(root, "out", "tokens.tokens.json", "tokens.tokens.json"))).toBe(false);
+    }
+  });
+
+  itUnlessRoot("says what it had written when a later write fails", async () => {
+    // css-vars lands in gen/ first; the source folder is read-only, so the DTCG write fails.
+    const root = folder();
+    const configPath = config(root, {
+      source: { dir: "tokens", canonical: "dtcg" },
+      generated: { dir: "gen", formats: [{ format: "css-vars" }, { format: "dtcg" }] },
+    });
+    mkdirSync(join(root, "tokens"));
+    chmodSync(join(root, "tokens"), 0o555);
+    const { handler } = harness();
+    let r: { res: any; body: any };
+    try {
+      r = await run(handler, { configPath });
+    } finally {
+      chmodSync(join(root, "tokens"), 0o755);
+    }
     expect(r.res.isError).toBe(true);
-    expect(r.body.error).toContain(`Cannot write "${join(root, "blocker", "out", "tokens.tokens.json")}"`);
-    expect(r.body.error).toContain("already exists as a regular file");
-    expect(readFileSync(join(root, "blocker"), "utf-8")).toBe("not a folder");
+    expect(r.body.error).toMatch(/^\[figma-console-mcp\] Cannot write "/);
+    expect(r.body.error).toContain(`"${join(root, "tokens", "tokens.tokens.json")}"`);
+    expect(r.body.error).toContain(`It had already written 1 file(s): "${join(root, "gen", "tokens.css")}"`);
+    expect(existsSync(join(root, "gen", "tokens.css"))).toBe(true);
+  });
+
+  itUnlessRoot("says nothing else was written when the first write fails", async () => {
+    const root = folder();
+    chmodSync(root, 0o555);
+    const { handler } = harness();
+    let r: { res: any; body: any };
+    try {
+      r = await run(handler, { format: "dtcg", outputPath: root });
+    } finally {
+      chmodSync(root, 0o755);
+    }
+    expect(r.res.isError).toBe(true);
+    expect(r.body.error).toMatch(/^\[figma-console-mcp\] Cannot write "/);
+    expect(r.body.error).toContain("No other file was written");
+    expect(existsSync(join(root, "tokens.tokens.json"))).toBe(false);
   });
 
   it("routes each format to outputPath, else the config's source or generated folder, else inline", () => {
@@ -693,7 +817,7 @@ describe("readRecordedFileKey", () => {
 
   it("reads a DTCG file's figmaFileKey, after a BOM too", () => {
     expect(readRecordedFileKey(dtcg("k1"))).toBe("k1");
-    expect(readRecordedFileKey("﻿" + dtcg("k1"))).toBe("k1");
+    expect(readRecordedFileKey("\uFEFF" + dtcg("k1"))).toBe("k1");
   });
 
   it("is null for anything else", () => {
@@ -734,6 +858,6 @@ describe("findUnmanagedTokenLoss", () => {
   it("keeps a preserved token out of the loss list, after a BOM too", () => {
     const before = J({ g: { mine: tok() } });
     expect(findUnmanagedTokenLoss(before, before, new Set())).toBeNull();
-    expect(findUnmanagedTokenLoss("﻿" + before, J({}), new Set())).toEqual({ codeOnly: ["g.mine"], otherCollections: [] });
+    expect(findUnmanagedTokenLoss("\uFEFF" + before, J({}), new Set())).toEqual({ codeOnly: ["g.mine"], otherCollections: [] });
   });
 });

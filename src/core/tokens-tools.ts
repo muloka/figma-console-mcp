@@ -34,6 +34,7 @@ import {
   existsSync,
   readFileSync,
   readdirSync,
+  statSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -88,7 +89,7 @@ ZERO-ARG USAGE: With a tokens.config.json at your project root, just call the to
 
 TARGET FILE: Reads one Figma file per call, \`fileKey\` if given, else tokens.config.json's \`figmaFile\` (a file key or figma.com URL; a branch URL names the branch), else the file active when the call starts, and fails if the plugin isn't connected in that file rather than falling back to another file.
 
-WRITE SAFETY: Export replaces each target file's contents with what it read from Figma; it doesn't merge into them. Every check runs before the first write, for \`dry-run\` too, and a refusal writes nothing. Under any strategy it refuses a requested collectionId the file doesn't have; an export with no tokens, or a collection with no values in the requested \`modes\` (returned inline, these two are warnings); and two outputs with the same destination. Unless \`strategy\` is \`replace\`, it also refuses to overwrite an existing file it can't read; a DTCG file that isn't valid JSON, or that would be replaced by non-JSON output; a DTCG file exported from a different Figma file (a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export (a split-by-collection file speaks only for its own collection). A variable deleted in Figma drops out of the file as normal. Only DTCG files record their source Figma file (\`figmaFileKey\`), so text formats aren't checked for it.
+WRITE SAFETY: Export replaces each target file's contents with what it read from Figma; it doesn't merge into them. Every check runs before the first write, for \`dry-run\` too, and a refusal writes nothing. Under any strategy it refuses a requested collectionId the file doesn't have; an export with no tokens, or a collection with no values in the requested \`modes\` (returned inline, these two are warnings); two outputs with the same destination; and a destination something is in the way of (a regular file where a folder should be, or a folder where the file goes). Unless \`strategy\` is \`replace\`, which overrides these checks on existing files, it also refuses to overwrite an existing file it can't read; a DTCG file that isn't valid JSON, or that output in another format would replace; a DTCG file exported from a different Figma file (a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export (a split-by-collection file speaks only for its own collection). A variable deleted in Figma drops out of the file as normal. Only DTCG files record their source Figma file (\`figmaFileKey\`), so text formats aren't checked for it.
 
 DTCG DIALECT (\`dtcgDialect\`, applies to dtcg/json-flat/json-nested outputs): legacy (default): hex-string colors, maximum compatibility (Style Dictionary v4, Tokens Studio). 2025: DTCG 2025.10 object colors/dimensions (Style Dictionary v5+). figma_import_tokens accepts BOTH dialects regardless of this setting.
 
@@ -371,6 +372,8 @@ async function handleExport(
     file,
     strategy: args.strategy,
     modes: args.modes,
+    outputPath: args.outputPath,
+    loaded,
     warnings: allWarnings,
   });
 
@@ -381,7 +384,12 @@ async function handleExport(
         mkdirSync(dirname(write.fullPath), { recursive: true });
         writeFileSync(write.fullPath, write.content, "utf-8");
       } catch (err) {
-        throw describeExportWriteError(err, write.fullPath, writtenPaths);
+        throw describeExportWriteError(
+          err,
+          write.fullPath,
+          describeOutputOrigin(write, args.outputPath, loaded),
+          writtenPaths,
+        );
       }
       writtenPaths.push(write.fullPath);
     }
@@ -1148,14 +1156,58 @@ function describeProducers(producers: string[]): string {
 }
 
 /**
+ * Where a planned write's destination comes from, for messages: the config
+ * filename when it's absolute, else outputPath, else the config's source.dir
+ * (the canonical format) or generated.dir.
+ */
+function describeOutputOrigin(
+  write: PlannedExportWrite,
+  outputPath: string | undefined,
+  loaded: ReturnType<typeof loadTokensConfig>,
+): string {
+  if (isAbsolute(write.sourcePath)) return `the ${write.format} filename in tokens.config.json`;
+  if (outputPath) return `outputPath ("${outputPath}")`;
+  if (loaded && write.format === loaded.config.source.canonical) {
+    return `tokens.config.json's source.dir ("${loaded.config.source.dir}")`;
+  }
+  return `tokens.config.json's generated.dir ("${loaded?.config.generated?.dir ?? ""}")`;
+}
+
+/**
+ * Why a planned destination can't be written, or null when nothing is in the
+ * way: a folder at the path itself, or a regular file where one of its
+ * folders should be. Reads only; a path it can't stat counts as absent, and
+ * the write reports it.
+ */
+function blockedOutputLocation(fullPath: string): string | null {
+  const stat = (p: string) => {
+    try {
+      return statSync(p, { throwIfNoEntry: false });
+    } catch {
+      return undefined;
+    }
+  };
+  if (stat(fullPath)?.isDirectory()) return "a folder already exists at that path";
+  let dir = dirname(fullPath);
+  for (;;) {
+    const found = stat(dir);
+    if (found) return found.isDirectory() ? null : `"${dir}" is a file, not a folder`;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/**
  * Check a whole export plan before anything is written; throws on the first
  * refusal. Dry-runs run it too. Refused whatever the strategy (decisions 1 and
  * 12): an export with no tokens, or a collection with no values in the
- * requested modes, when it would write a file (inline, both are warnings),
- * and two outputs with one destination. Refused unless `replace`: overwriting
- * an existing file that can't be read, a DTCG file that isn't valid JSON or
- * would be replaced by non-JSON output, a DTCG file exported from another
- * Figma file, and tokens the export doesn't manage.
+ * requested modes, when it would write a file (inline, both are warnings);
+ * two outputs with one destination; and a destination something is in the
+ * way of. Refused unless `replace`, the checks on existing files: one that
+ * can't be read, a DTCG file that isn't valid JSON or would be replaced by
+ * output in another format, a DTCG file exported from another Figma file, and
+ * tokens the export doesn't manage.
  */
 function checkExportPlan(opts: {
   document: TokenDocument;
@@ -1165,6 +1217,8 @@ function checkExportPlan(opts: {
   file: ReadTokenFile;
   strategy: string | undefined;
   modes: string[] | "all" | undefined;
+  outputPath: string | undefined;
+  loaded: ReturnType<typeof loadTokensConfig>;
   warnings: string[];
 }): void {
   const { document, writes } = opts;
@@ -1239,6 +1293,18 @@ function checkExportPlan(opts: {
     );
   }
 
+  // A destination something is in the way of: caught here, so it can't stop
+  // the writes partway.
+  for (const write of writes) {
+    const blocked = blockedOutputLocation(write.fullPath);
+    if (blocked) {
+      throw new Error(
+        `[figma-console-mcp] Nothing was written. Can't write "${write.fullPath}", which comes from ${describeOutputOrigin(write, opts.outputPath, opts.loaded)}: ${blocked} (this export read ${read}). ` +
+          "Change that setting, or move what's in the way.",
+      );
+    }
+  }
+
   if (opts.strategy === "replace") return;
 
   // The collections a file speaks for. A split-by-collection file holds one
@@ -1285,12 +1351,13 @@ function checkExportPlan(opts: {
       );
     }
 
-    // A DTCG token file must never be replaced by another kind of output:
-    // the new side isn't JSON, so the token comparison below sees no loss.
+    // A DTCG token file must never be replaced by output in another format.
+    // No other formatter writes $value leaves, so the token comparison below
+    // would read every recorded token as deleted in Figma and see no loss.
     const existingTokens = dtcgTokenCount(existing);
-    if (existingTokens > 0 && !parseJsonContent(write.content)) {
+    if (existingTokens > 0 && write.format !== "dtcg") {
       throw new Error(
-        `[figma-console-mcp] Nothing was written. "${write.fullPath}" is a DTCG token file (${existingTokens} tokens), and this export from ${read} would replace it with ${write.format} output, deleting every token in it. ` +
+        `[figma-console-mcp] Nothing was written. "${write.fullPath}" is a DTCG token file (${existingTokens} tokens), and this export from ${read} would replace it with ${write.format} output, deleting every token in it with its Figma records. ` +
           `Write the ${write.format} output to another file, or pass strategy: "replace" to convert this one.`,
       );
     }
@@ -1309,29 +1376,34 @@ function checkExportPlan(opts: {
 }
 
 /**
- * Translate the raw fs errors a bad output location produces (a regular file
- * where a folder is needed) into something the caller can act on, and say
- * which files were already written before it.
+ * Turn an fs error from a write into something the caller can act on: what
+ * failed, where its path came from, and which files were already written.
+ * The plan check catches a blocked location first, so here it's a race or a
+ * permission or disk error.
  */
-function describeExportWriteError(err: unknown, fullPath: string, written: string[]): Error {
+function describeExportWriteError(
+  err: unknown,
+  fullPath: string,
+  origin: string,
+  written: string[],
+): Error {
   const code = (err as NodeJS.ErrnoException)?.code;
-  const before =
+  const already =
     written.length > 0
-      ? ` It had already written ${written.length} file(s): ${written.map((p) => `"${p}"`).join(", ")}.`
-      : "";
-  if (code === "EEXIST" || code === "ENOTDIR") {
+      ? `It had already written ${written.length} file(s): ${written.map((p) => `"${p}"`).join(", ")}; nothing after it was written.`
+      : undefined;
+  if (code === "EEXIST" || code === "ENOTDIR" || code === "EISDIR") {
+    const what =
+      code === "EISDIR"
+        ? "a folder already exists at that path"
+        : "part of that path already exists as a regular file, so the folder can't be created";
     return new Error(
-      `[figma-console-mcp] Cannot write "${fullPath}": part of that path already exists as a regular file, so the folder can't be created. Point outputPath at a folder.${before || " Nothing was written."}`,
+      `[figma-console-mcp] Cannot write "${fullPath}", which comes from ${origin}: ${what}. Change that setting, or move what's in the way. ${already ?? "Nothing was written."}`,
     );
   }
-  if (code === "EISDIR") {
-    return new Error(
-      `[figma-console-mcp] Cannot write "${fullPath}": a folder already exists at that path.${before || " Nothing was written."}`,
-    );
-  }
-  if (!before) return err instanceof Error ? err : new Error(String(err));
   return new Error(
-    `[figma-console-mcp] Cannot write "${fullPath}" (${err instanceof Error ? err.message : String(err)}).${before}`,
+    `[figma-console-mcp] Cannot write "${fullPath}", which comes from ${origin} (${err instanceof Error ? err.message : String(err)}). ` +
+      `That file may be left incomplete. ${already ?? "No other file was written."}`,
   );
 }
 
