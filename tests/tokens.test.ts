@@ -581,7 +581,6 @@ describe("token sync engine", () => {
       expect(errors[0]).toMatch(/Unresolvable/i);
     });
 
-
     it("does not let set-name slug collisions misresolve aliases (regression)", () => {
       // FIX: two collection names that slugify to the same key (CJK names
       // "Set 一" and "Set 二" both slugify to "set") shared every
@@ -644,7 +643,6 @@ describe("token sync engine", () => {
       expect(errors.length).toBeGreaterThan(0);
       expect(errors[0]).toMatch(/Unresolvable/i);
     });
-
 
     it("keeps resolving non-clashing paths under a shared slug", () => {
       // "Brand/Light" and "Brand Light" both slugify to "brand-light" but

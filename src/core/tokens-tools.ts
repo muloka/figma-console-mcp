@@ -43,7 +43,6 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { createChildLogger } from "./logger.js";
 import {
   buildTokenLookup,
-  slugifySetName,
   canonicalizeTokenValueForComparison,
   clamp01,
   convertFigmaVariablesToDocument,
@@ -55,6 +54,7 @@ import {
   loadTokensConfig,
   parse as parseTokenPayload,
   resolveOutputTargets,
+  slugifySetName,
   stripRawColorFromValues,
   type Token,
   type TokenDocument,
@@ -1294,15 +1294,8 @@ function blockedOutputLocation(fullPath: string): string | null {
 }
 
 /**
- * Check a whole export plan before anything is written; throws on the first
- * refusal. Dry-runs run it too. Refused whatever the strategy (decisions 1 and
- * 12): an export with no tokens, or a collection with no values in the
- * requested modes, when it would write a file (inline, both are warnings);
- * two outputs with one destination; and a destination something is in the
- * way of. Refused unless `replace`, the checks on existing files: one that
- * can't be read, a DTCG file that isn't valid JSON or would be replaced by
- * output in another format, a DTCG file exported from another Figma file, and
- * tokens the export doesn't manage.
+ * Refuse two sets whose names slugify alike (decision 12): they would share
+ * one top-level group in a token file and merge into one collection.
  */
 function assertDistinctSetSlugs(document: TokenDocument): void {
   const bySlug = new Map<string, Array<{ name: string; id: string }>>();
@@ -1327,6 +1320,17 @@ function assertDistinctSetSlugs(document: TokenDocument): void {
   }
 }
 
+/**
+ * Check a whole export plan before anything is written; throws on the first
+ * refusal. Dry-runs run it too. Refused whatever the strategy (decisions 1 and
+ * 12): an export with no tokens, or a collection with no values in the
+ * requested modes, when it would write a file (inline, both are warnings);
+ * two outputs with one destination; and a destination something is in the
+ * way of. Refused unless `replace`, the checks on existing files: one that
+ * can't be read, a DTCG file that isn't valid JSON or would be replaced by
+ * output in another format, a DTCG file exported from another Figma file, and
+ * tokens the export doesn't manage.
+ */
 function checkExportPlan(opts: {
   document: TokenDocument;
   collections: Array<{ id: string; name?: string; modes?: Array<{ name: string }> }>;
