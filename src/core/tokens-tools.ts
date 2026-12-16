@@ -43,7 +43,6 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { createChildLogger } from "./logger.js";
 import {
   buildTokenLookup,
-  canonicalizeTokenValueForComparison,
   clamp01,
   convertFigmaVariablesToDocument,
   ExportTokensInputSchema,
@@ -53,6 +52,7 @@ import {
   hexToRawRgba,
   loadTokensConfig,
   parse as parseTokenPayload,
+  resolveConflictStrategy,
   resolveOutputTargets,
   slugifySetName,
   stripRawColorFromValues,
@@ -61,8 +61,11 @@ import {
   type TokenDocument,
   type TokenSet,
 } from "./tokens/index.js";
+import { pairCodeTokens, tokensByDiffKey } from "./tokens/pairing.js";
+import { reconcileWithLastExport } from "./tokens/reconcile.js";
 import { dropUntrustedRecords } from "./tokens/records.js";
 import { resolveTokenTarget } from "./tokens/target.js";
+import { deepEqual, modeValue, tokenValueEqual } from "./tokens/value-equality.js";
 import { TokenFormatNotImplementedError } from "./tokens/parsers/stubs.js";
 import { fileKeyArg } from "./write-tools.js";
 
@@ -109,9 +112,13 @@ APPLY PHASE (full bidirectional sync): toCreate entries create missing collectio
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
-CONFLICT HANDLING: When BOTH Figma and code changed the same token since the last sync, \`onConflict: "ask"\` (default) surfaces the conflict and writes nothing. Use \`figma-wins\` / \`code-wins\` to auto-resolve, or \`skip\` to leave conflicts alone and proceed with the rest.
+CONFLICT HANDLING: A \`merge\` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the one the file recorded at its last export (\`lastSyncedValue\`), and Figma's. A token renamed in the file is compared with the variable its recorded variableId names, so the rename lands without writing an old value over a Figma edit. Changed only in Figma: kept, and listed in \`sync.figmaEditsKept\`. Changed only in the file: written. Changed the same way on both sides: nothing to write. Changed differently on both sides: a conflict, listed in \`sync.conflicts\` with all three values and settled by \`onConflict\` (the call's, else tokens.config.json's \`conflictResolution\`, else \`ask\`). \`ask\` writes nothing at all, creates included, and returns an error listing every conflict; \`figma-wins\` keeps Figma's value in each conflicting mode and applies the token's other changes; \`code-wins\` writes the file's value; \`skip\` leaves each conflicting token whole (values, rename, scopes, code syntax) and applies the rest. A dry-run lists the conflicts and leaves them out of its plan. A mode with no recorded value (a hand-written file, or one exported from another Figma file) follows the file, and \`sync.withoutRecord\` counts those tokens. A mode the file leaves out is left as Figma has it, and an update writes only the modes whose value differs from Figma's. The record changes only on export: after an import writes a token, a Figma edit to it reads as a conflict until the next export, so export first to refresh the records. \`replace\` skips the compare and writes the files' values over any Figma edits.
 
 DRY-RUN: the default strategy, \`merge\`, writes. To preview, call with \`dryRun: true\` (or \`strategy: "dry-run"\`): the reply holds the diff plan and nothing is written. Then call again without it to apply.`;
+
+/** Every `replace` import's warning: it skips the three-way compare (decision 10). */
+const REPLACE_OVERWRITES_FIGMA_EDITS =
+  "replace writes the token files' values over any Figma edits made since the last export.";
 
 /** The token tools' `fileKey` input: the shared fileKeyArg, described for these tools. */
 const tokenFileKeyArg = (verb: "read" | "read and write") =>
@@ -624,14 +631,37 @@ async function handleImport(
   //     name while creates went by id, splitting the set across both.
   assertCollectionIdsMatchNames(merged, figmaPayload.collections);
 
-  // 11. Compute the diff plan.
-  const diff = computeDiffPlan(figmaDoc, merged);
-
   const dryRun = args.dryRun === true || args.strategy === "dry-run";
   const strategy: "merge" | "replace" =
     args.strategy === "replace" ? "replace" : "merge";
 
-  // 12. Scope deletes. A token left out only because its library aliases
+  // 11. Compare each token with its last export (#86): Figma edits the
+  //     files didn't make are kept, and a value changed on both sides is a
+  //     conflict that onConflict settles. Renames are compared with the
+  //     variable they pair with (decision 8). From here on the reconciled
+  //     document stands in for the merged one. replace means the files
+  //     win, so it skips the compare and says so (decision 10).
+  const onConflict = resolveConflictStrategy(loaded?.config ?? null, args.onConflict);
+  const reconciliation =
+    strategy === "replace"
+      ? null
+      : reconcileWithLastExport(figmaDoc, merged, pairCodeTokens(figmaDoc, merged), onConflict);
+  const codeDoc = reconciliation?.document ?? merged;
+  if (strategy === "replace") parseWarnings.push(REPLACE_OVERWRITES_FIGMA_EDITS);
+
+  // 12. Compute the diff plan. Under skip, a conflicting token leaves the
+  //     plan whole: no values, rename, scopes or code syntax (decision 6).
+  const diff = computeDiffPlan(figmaDoc, codeDoc);
+  if (reconciliation && reconciliation.skippedTokens.length > 0) {
+    const skipped = new Set(reconciliation.skippedTokens);
+    diff.toUpdate = diff.toUpdate.filter((e) => !skipped.has(e.path));
+    diff.toRename = diff.toRename.filter((r) => !skipped.has(r.path));
+  }
+  // ask writes nothing while there's a conflict, creates and deletes
+  // included (decision 7). A dry-run lists them without stopping.
+  const askStop = !dryRun && onConflict === "ask" && (reconciliation?.conflicts.length ?? 0) > 0;
+
+  // 13. Scope deletes. A token left out only because its library aliases
   //     were dropped is still named by its file, so it's never one. And the
   //     collections the token files name (#50): a file that holds "Theme"
   //     says nothing about "Spacing", so replace must not read it as "delete
@@ -666,137 +696,26 @@ async function handleImport(
     ...diff.toUpdate,
   ];
 
-  // The dry-run plan carries the composed-colour skips the apply phase
-  // would make (buildUpdatePayloads pushes the same messages on apply).
-  if (dryRun) {
+  // The dry-run plan, and an ask stop's, carry the composed-colour skips
+  // the apply phase would make (buildUpdatePayloads pushes the same
+  // messages on apply).
+  if (dryRun || askStop) {
     parseWarnings.push(
-      ...composedSkipWarnings(updateEntries, figmaDoc, merged).map((s) => s.message),
+      ...composedSkipWarnings(updateEntries, figmaDoc, codeDoc).map((s) => s.message),
     );
   }
 
-  // 13. Apply phase: when not dry-run, mutate Figma via the plugin bridge in
+  // 14. Apply phase: when not dry-run, mutate Figma via the plugin bridge in
   //    three ordered sub-phases. Order matters: creates run FIRST so that
   //    alias-target updates in the update phase can point at just-created
   //    variables; deletes run LAST (and only under strategy "replace").
   let applyResult: ApplyResult | null = null;
   let deleteWarning: string | undefined;
   // The alias resolver reports ambiguous keys when it's built, which only
-  // happens on an apply. A dry-run builds the same lookup once for the
-  // warnings, so both replies carry them (and an apply reports them once).
-  if (dryRun) buildTokenLookup(merged, parseWarnings);
-  if (!dryRun) {
-    const acc: ApplyResult = {
-      applied: 0,
-      created: 0,
-      createdCollections: 0,
-      renamed: 0,
-      deleted: 0,
-      failed: 0,
-      errors: [],
-      newCollections: [],
-      timedOut: false,
-    };
-
-    const createValueErrors: Array<{ variableId: string; error: string }> = [];
-    const collectionModeMap = buildCollectionModeMap(figmaPayload);
-    const toCreateKeys = new Set(diff.toCreate.map((e) => e.path));
-    // Mutable map the alias resolver closes over — populated by the create
-    // phase so later alias resolutions see freshly-created variable IDs.
-    const createdIdByKey = new Map<string, string>();
-    const resolveAliasId = makeAliasIdResolver(
-      figmaDoc,
-      merged,
-      toCreateKeys,
-      createdIdByKey,
-      parseWarnings,
-    );
-
-    // 13a. CREATE phase — missing collections (with the token file's full
-    //     mode list) and missing variables. Literal values are set at
-    //     creation; alias values apply in a second in-script pass after ALL
-    //     variables exist, so aliases among created variables resolve.
-    if (diff.toCreate.length > 0) {
-      const createPlan = buildCreatePlan(
-        diff.toCreate,
-        merged,
-        figmaPayload,
-        resolveAliasId,
-        parseWarnings,
-      );
-      if (
-        createPlan.newCollections.length > 0 ||
-        createPlan.existingCollections.length > 0
-      ) {
-        writes.started = true;
-        const createResult = await applyCreates(connector, createPlan);
-        acc.created += createResult.created;
-        acc.createdCollections += createResult.createdCollections;
-        acc.failed += createResult.failed;
-        acc.errors.push(...createResult.errors);
-        createValueErrors.push(...createResult.valueErrors);
-        acc.newCollections.push(...createResult.newCollections);
-        acc.timedOut ||= createResult.timedOut;
-        for (const [key, id] of createResult.createdIdByKey) {
-          createdIdByKey.set(key, id);
-        }
-      }
-    }
-
-    // 13b. UPDATE phase — value updates including alias-target updates
-    //     (references resolved to { type: "VARIABLE_ALIAS", id }) AND
-    //     renames (ID-matched tokens whose path moved: variable.name is set
-    //     to the new '/'-joined path instead of create+delete).
-    if (updateEntries.length > 0) {
-      const updates = buildUpdatePayloads(
-        updateEntries,
-        figmaDoc,
-        merged,
-        collectionModeMap,
-        parseWarnings,
-        resolveAliasId,
-      );
-      if (updates.length > 0) {
-        writes.started = true;
-        const renameIds = new Set(
-          updates.filter((u) => u.newName !== undefined).map((u) => u.variableId),
-        );
-        const updateResult = await applyUpdates(connector, updates);
-        const renamedOk = updateResult.succeededIds.filter((id) =>
-          renameIds.has(id),
-        ).length;
-        acc.renamed += renamedOk;
-        // `applied` counts successful non-rename update entries; a rename
-        // entry (even one that also carried value changes) counts once,
-        // under `renamed`.
-        acc.applied += updateResult.applied - renamedOk;
-        acc.failed += updateResult.failed;
-        acc.errors.push(...updateResult.errors);
-        acc.timedOut ||= updateResult.timedOut;
-      }
-    }
-
-    // 13c. DELETE phase — STRICTLY gated behind strategy "replace". Merge
-    //     (the default) never deletes; it only reports Figma-only tokens.
-    if (strategy === "replace" && diff.toDelete.length > 0) {
-      writes.started = true;
-      const deleteResult = await applyDeletes(
-        connector,
-        diff.toDelete,
-        figmaDoc,
-      );
-      acc.deleted += deleteResult.deleted;
-      acc.failed += deleteResult.failed;
-      acc.errors.push(...deleteResult.errors);
-      if (deleteResult.deleted > 0) {
-        deleteWarning = `⚠️ REPLACE STRATEGY: permanently deleted ${deleteResult.deleted} Figma variable(s) that were not present in the token file. Recover via Figma's version history / Edit > Undo if this was unintended.`;
-        parseWarnings.push(deleteWarning);
-      }
-    }
-
-    // Counted failures come first; created variables' value errors last.
-    acc.errors.push(...createValueErrors);
-    if (writes.started) applyResult = acc;
-  }
+  // happens on an apply. A dry-run, or an ask stop, builds the same lookup
+  // once for the warnings, so every reply carries them (and an apply
+  // reports them once).
+  if (dryRun || askStop) buildTokenLookup(codeDoc, parseWarnings);
 
   // Slim the diff for the response: full entries blow past LLM context for
   // large design systems. Show counts + a sample of first N entries from
@@ -832,7 +751,176 @@ async function handleImport(
     },
   };
 
+  // What the compare found, on every merge reply. replace doesn't compare.
+  const sync = reconciliation && {
+    onConflict,
+    figmaEditsKept: reconciliation.figmaEdits,
+    conflicts: reconciliation.conflicts,
+    resolved:
+      reconciliation.conflicts.length > 0 && (onConflict === "figma-wins" || onConflict === "code-wins")
+        ? onConflict
+        : null,
+    skippedTokens: reconciliation.skippedTokens,
+    withoutRecord: reconciliation.withoutRecord.length,
+  };
+
+  if (askStop) {
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: JSON.stringify(
+            {
+              success: false,
+              mode: "conflicts",
+              error:
+                `[figma-console-mcp] Nothing was written: ${reconciliation!.conflicts.length} token value(s) were changed both in Figma and in the token files since the last export. ` +
+                'Call again with onConflict: "code-wins" to write the files\' values, "figma-wins" to keep Figma\'s, or "skip" to leave those tokens and apply the rest. ' +
+                "If you imported these tokens since the last export, a Figma edit made after that import shows up here too: export first to refresh the records, then import.",
+              file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
+              recordsIgnored,
+              sync,
+              diff: slimDiff,
+              warnings: parseWarnings,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  if (!dryRun) {
+    const acc: ApplyResult = {
+      applied: 0,
+      created: 0,
+      createdCollections: 0,
+      renamed: 0,
+      deleted: 0,
+      failed: 0,
+      errors: [],
+      newCollections: [],
+      timedOut: false,
+    };
+
+    const createValueErrors: Array<{ variableId: string; error: string }> = [];
+    const collectionModeMap = buildCollectionModeMap(figmaPayload);
+    const toCreateKeys = new Set(diff.toCreate.map((e) => e.path));
+    // Mutable map the alias resolver closes over — populated by the create
+    // phase so later alias resolutions see freshly-created variable IDs.
+    const createdIdByKey = new Map<string, string>();
+    const resolveAliasId = makeAliasIdResolver(
+      figmaDoc,
+      codeDoc,
+      toCreateKeys,
+      createdIdByKey,
+      parseWarnings,
+    );
+
+    // 14a. CREATE phase — missing collections (with the token file's full
+    //     mode list) and missing variables. Literal values are set at
+    //     creation; alias values apply in a second in-script pass after ALL
+    //     variables exist, so aliases among created variables resolve.
+    if (diff.toCreate.length > 0) {
+      const createPlan = buildCreatePlan(
+        diff.toCreate,
+        codeDoc,
+        figmaPayload,
+        resolveAliasId,
+        parseWarnings,
+      );
+      if (
+        createPlan.newCollections.length > 0 ||
+        createPlan.existingCollections.length > 0
+      ) {
+        writes.started = true;
+        const createResult = await applyCreates(connector, createPlan);
+        acc.created += createResult.created;
+        acc.createdCollections += createResult.createdCollections;
+        acc.failed += createResult.failed;
+        acc.errors.push(...createResult.errors);
+        createValueErrors.push(...createResult.valueErrors);
+        acc.newCollections.push(...createResult.newCollections);
+        acc.timedOut ||= createResult.timedOut;
+        for (const [key, id] of createResult.createdIdByKey) {
+          createdIdByKey.set(key, id);
+        }
+      }
+    }
+
+    // 14b. UPDATE phase — value updates including alias-target updates
+    //     (references resolved to { type: "VARIABLE_ALIAS", id }) AND
+    //     renames (ID-matched tokens whose path moved: variable.name is set
+    //     to the new '/'-joined path instead of create+delete).
+    if (updateEntries.length > 0) {
+      const updates = buildUpdatePayloads(
+        updateEntries,
+        figmaDoc,
+        codeDoc,
+        collectionModeMap,
+        parseWarnings,
+        resolveAliasId,
+      );
+      if (updates.length > 0) {
+        writes.started = true;
+        const renameIds = new Set(
+          updates.filter((u) => u.newName !== undefined).map((u) => u.variableId),
+        );
+        const updateResult = await applyUpdates(connector, updates);
+        const renamedOk = updateResult.succeededIds.filter((id) =>
+          renameIds.has(id),
+        ).length;
+        acc.renamed += renamedOk;
+        // `applied` counts successful non-rename update entries; a rename
+        // entry (even one that also carried value changes) counts once,
+        // under `renamed`.
+        acc.applied += updateResult.applied - renamedOk;
+        acc.failed += updateResult.failed;
+        acc.errors.push(...updateResult.errors);
+        acc.timedOut ||= updateResult.timedOut;
+      }
+    }
+
+    // 14c. DELETE phase — STRICTLY gated behind strategy "replace". Merge
+    //     (the default) never deletes; it only reports Figma-only tokens.
+    if (strategy === "replace" && diff.toDelete.length > 0) {
+      writes.started = true;
+      const deleteResult = await applyDeletes(
+        connector,
+        diff.toDelete,
+        figmaDoc,
+      );
+      acc.deleted += deleteResult.deleted;
+      acc.failed += deleteResult.failed;
+      acc.errors.push(...deleteResult.errors);
+      if (deleteResult.deleted > 0) {
+        deleteWarning = `⚠️ REPLACE STRATEGY: permanently deleted ${deleteResult.deleted} Figma variable(s) that were not present in the token file. Recover via Figma's version history / Edit > Undo if this was unintended.`;
+        parseWarnings.push(deleteWarning);
+      }
+    }
+
+    // Counted failures come first; created variables' value errors last.
+    acc.errors.push(...createValueErrors);
+    if (writes.started) applyResult = acc;
+  }
+
   const failedApply = applyResult !== null && nothingWritten(applyResult);
+  const keptNote = sync?.figmaEditsKept.length
+    ? `Kept ${sync.figmaEditsKept.length} Figma edit(s) the token files didn't make.`
+    : null;
+  // The note when nothing was written. "Already in sync" only when the
+  // compare kept no Figma edit and skipped no token.
+  let notAppliedNote: string;
+  if (diff.toUpdate.length > 0 || diff.toCreate.length > 0 || diff.toRename.length > 0) {
+    notAppliedNote =
+      "Changes were detected but skipped (likely all unresolvable aliases, composed colours, or non-writable TIMING/EASING types — see warnings).";
+  } else if (keptNote || (sync?.skippedTokens.length ?? 0) > 0) {
+    notAppliedNote = "Nothing to apply.";
+  } else {
+    notAppliedNote = "Nothing to apply — all tokens already in sync.";
+  }
 
   return {
     content: [
@@ -844,6 +932,7 @@ async function handleImport(
             mode: dryRun ? "dry-run" : applyResult ? "applied" : "no-changes",
             file: { fileKey: target.fileKey, fileName: target.fileName, from: target.from },
             recordsIgnored,
+            sync,
             applyNote: dryRun
               ? "Dry-run only — no Figma mutations performed."
               : applyResult
@@ -858,6 +947,7 @@ async function handleImport(
                       ? `Renamed ${applyResult.renamed} variable(s).`
                       : null,
                     `Applied ${applyResult.applied} value update(s).`,
+                    keptNote,
                     applyResult.deleted > 0
                       ? `Deleted ${applyResult.deleted} variable(s) (replace strategy).`
                       : null,
@@ -876,11 +966,7 @@ async function handleImport(
                   ]
                     .filter(Boolean)
                     .join(" ")
-                : diff.toUpdate.length === 0 &&
-                    diff.toCreate.length === 0 &&
-                    diff.toRename.length === 0
-                  ? "Nothing to apply — all tokens already in sync."
-                  : "Changes were detected but skipped (likely all unresolvable aliases, composed colours, or non-writable TIMING/EASING types — see warnings).",
+                : [notAppliedNote, keptNote].filter(Boolean).join(" "),
             deleteNote: deleteWarning
               ? deleteWarning
               : diff.toDelete.length > 0
@@ -1793,13 +1879,18 @@ function mergedTokenExtensions(found: Token, incoming: Token): Token["extensions
  * MATCH PRIORITY (as the tool description promises): exact set::path
  * first. A code-side token whose path has no Figma counterpart but whose
  * $extensions["figma-console-mcp"].variableId matches a live variable is a
- * RENAME. The import drops recorded IDs from token files exported from
- * another Figma file before this runs (dropUntrustedRecords), so only IDs
- * from this file get here. A rename is routed to toRename (name change +
- * any value/meta changes), and its Figma-side counterpart is EXCLUDED from
- * toDelete. Without this, a path rename in the code file would create a
- * duplicate variable under merge, and under replace would permanently
- * delete the original (detaching all its bindings).
+ * RENAME. Pairing is pairCodeTokens, which the three-way compare
+ * (reconcileWithLastExport) shares, so a rename is compared with the
+ * variable it renames. The import drops recorded IDs from token files
+ * exported from another Figma file before this runs (dropUntrustedRecords),
+ * so only IDs from this file get here. A rename is routed to toRename (name
+ * change + any value/meta changes), and its Figma-side counterpart is
+ * EXCLUDED from toDelete. Without this, a path rename in the code file would
+ * create a duplicate variable under merge, and under replace would
+ * permanently delete the original (detaching all its bindings).
+ *
+ * Values are compared only in the modes the code token has (decision 11):
+ * a mode the token file leaves out is no opinion.
  *
  * Exported for test coverage of the dialect-normalized comparison
  * (round-trip exports in both DTCG dialects must diff as unchanged) and
@@ -1836,25 +1927,9 @@ export function computeDiffPlan(
   toDelete: Array<{ path: string }>;
   unchanged: number;
 } {
-  // Build lookup maps by path for both sides.
-  const figmaTokens = new Map<string, any>();
-  for (const set of figmaDoc.sets) {
-    for (const t of set.tokens) {
-      figmaTokens.set(`${set.name}::${t.path.join(".")}`, t);
-    }
-  }
-  const codeTokens = new Map<string, any>();
-  for (const set of codeDoc.sets) {
-    for (const t of set.tokens) {
-      codeTokens.set(`${set.name}::${t.path.join(".")}`, t);
-    }
-  }
-  // ID-first index: live Figma variableId → its diff key + token.
-  const figmaByVariableId = new Map<string, { key: string; token: any }>();
-  for (const [key, token] of figmaTokens) {
-    const id = token.extensions?.["figma-console-mcp"]?.variableId;
-    if (typeof id === "string") figmaByVariableId.set(id, { key, token });
-  }
+  const figmaTokens = tokensByDiffKey(figmaDoc);
+  const codeTokens = tokensByDiffKey(codeDoc);
+  const pairs = pairCodeTokens(figmaDoc, codeDoc);
 
   const toCreate: Array<{ path: string; type: string; value: unknown }> = [];
   const toUpdate: Array<{
@@ -1870,45 +1945,14 @@ export function computeDiffPlan(
     newName: string;
     changes: { values: boolean; scopes: boolean; codeSyntax: boolean };
   }> = [];
-  // Figma-side keys consumed by a rename — excluded from toDelete.
-  const renamedFigmaKeys = new Set<string>();
+  // Figma-side keys a code token paired with, by path or by rename — never in toDelete.
+  const pairedFigmaKeys = new Set([...pairs.values()].map((p) => p.figmaKey));
   const toDelete: Array<{ path: string }> = [];
   let unchanged = 0;
 
   for (const [key, codeToken] of codeTokens) {
-    const figmaToken = figmaTokens.get(key);
-    if (!figmaToken) {
-      // No path match — try the ID-first match before classifying as a
-      // create. Guards: the matched Figma path must not ALSO exist in the
-      // code doc (then the ID was copy-pasted, not renamed), and each Figma
-      // variable can be claimed by at most one rename.
-      const extId = codeToken.extensions?.["figma-console-mcp"]?.variableId;
-      const idMatch =
-        typeof extId === "string" ? figmaByVariableId.get(extId) : undefined;
-      if (
-        idMatch &&
-        !codeTokens.has(idMatch.key) &&
-        !renamedFigmaKeys.has(idMatch.key)
-      ) {
-        renamedFigmaKeys.add(idMatch.key);
-        const valuesChanged = !valuesEqual(
-          idMatch.token.values,
-          codeToken.values,
-        );
-        const meta = diffVariableMeta(idMatch.token, codeToken);
-        toRename.push({
-          path: key,
-          from: idMatch.key,
-          variableId: extId as string,
-          newName: codeToken.path.join("/"),
-          changes: {
-            values: valuesChanged,
-            scopes: meta.scopesChanged,
-            codeSyntax: meta.codeSyntaxChanged,
-          },
-        });
-        continue;
-      }
+    const pair = pairs.get(key);
+    if (!pair) {
       toCreate.push({
         path: key,
         type: codeToken.type,
@@ -1916,8 +1960,25 @@ export function computeDiffPlan(
       });
       continue;
     }
+    const figmaToken = figmaTokens.get(pair.figmaKey)!;
 
-    const valuesChanged = !valuesEqual(figmaToken.values, codeToken.values);
+    if (pair.rename) {
+      const meta = diffVariableMeta(figmaToken, codeToken);
+      toRename.push({
+        path: key,
+        from: pair.figmaKey,
+        variableId: codeToken.extensions?.[FIGMA_MCP_EXTENSION_KEY]?.variableId as string,
+        newName: codeToken.path.join("/"),
+        changes: {
+          values: !codeModesMatchFigma(figmaToken.values, codeToken.values),
+          scopes: meta.scopesChanged,
+          codeSyntax: meta.codeSyntaxChanged,
+        },
+      });
+      continue;
+    }
+
+    const valuesChanged = !codeModesMatchFigma(figmaToken.values, codeToken.values);
     const meta = diffVariableMeta(figmaToken, codeToken);
 
     if (valuesChanged || meta.scopesChanged || meta.codeSyntaxChanged) {
@@ -1951,7 +2012,7 @@ export function computeDiffPlan(
   }
 
   for (const key of figmaTokens.keys()) {
-    if (!codeTokens.has(key) && !renamedFigmaKeys.has(key)) {
+    if (!pairedFigmaKeys.has(key)) {
       // Reports as "would delete if strategy=replace" but defaults to
       // preserve under merge strategy. Keys consumed by a rename are NOT
       // deletions — the variable lives on under its new name.
@@ -1963,61 +2024,24 @@ export function computeDiffPlan(
 }
 
 /**
- * Structural equality for a token's mode-keyed values map. Order-independent
- * so two tokens that have the same modes with the same values produce a
- * match regardless of object insertion order.
+ * True when every mode the code token has holds Figma's value (decision 11).
+ * A mode the token file leaves out is no opinion, so a file with fewer modes
+ * than the variable isn't a change; a mode Figma has no value for is.
  *
- * Recursive for composite values (typography, shadow) — those have nested
- * objects too. Aliases are equal when both have the same `reference` string;
- * literals are equal by deep value comparison.
- *
- * Each side is canonicalized to a dialect-agnostic form before comparing
- * (see canonicalizeTokenValueForComparison): a DTCG 2025.10 color object
- * equals the same color's legacy hex string (both quantized to 1/255 per
- * channel), `{ value: 16, unit: "px" }` equals bare 16, and the transient
- * rawColor field is ignored. Without this, importing a 2025-dialect file
- * would report EVERY color as toUpdate on EVERY import, forever.
+ * Values compare with tokenValueEqual: an alias equals only the same
+ * reference, a DTCG 2025.10 colour object equals the same colour's legacy
+ * hex string (both quantized to 1/255 per channel), `{ value: 16, unit:
+ * "px" }` equals bare 16, and the transient rawColor field is ignored.
+ * Without that, importing a 2025-dialect file would report EVERY color as
+ * toUpdate on EVERY import, forever.
  */
-function valuesEqual(
-  a: Record<string, any>,
-  b: Record<string, any>,
+function codeModesMatchFigma(
+  figmaValues: Record<string, unknown>,
+  codeValues: Record<string, unknown>,
 ): boolean {
-  const aKeys = Object.keys(a).sort();
-  const bKeys = Object.keys(b).sort();
-  if (aKeys.length !== bKeys.length) return false;
-  for (let i = 0; i < aKeys.length; i++) {
-    if (aKeys[i] !== bKeys[i]) return false;
-    if (
-      !deepEqual(
-        canonicalizeTokenValueForComparison(a[aKeys[i]]),
-        canonicalizeTokenValueForComparison(b[bKeys[i]]),
-      )
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== typeof b) return false;
-  if (a === null || b === null) return a === b;
-  if (typeof a !== "object") return a === b;
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => deepEqual(v, (b as unknown[])[i]));
-  }
-  const aObj = a as Record<string, unknown>;
-  const bObj = b as Record<string, unknown>;
-  const aKeys = Object.keys(aObj).sort();
-  const bKeys = Object.keys(bObj).sort();
-  if (aKeys.length !== bKeys.length) return false;
-  for (let i = 0; i < aKeys.length; i++) {
-    if (aKeys[i] !== bKeys[i]) return false;
-    if (!deepEqual(aObj[aKeys[i]], bObj[bKeys[i]])) return false;
-  }
-  return true;
+  return Object.keys(codeValues).every((mode) =>
+    tokenValueEqual(codeValues[mode], modeValue(figmaValues, mode)),
+  );
 }
 
 /**
@@ -2478,25 +2502,15 @@ function hexToRgba(hex: string): {
   return rgba;
 }
 
-/** Each token of `doc` under its diff key, `<set name>::<dot.path>`. */
-function tokensByDiffKey(doc: TokenDocument): Map<string, Token> {
-  const lookup = new Map<string, Token>();
-  for (const set of doc.sets) {
-    for (const t of set.tokens) {
-      lookup.set(`${set.name}::${t.path.join(".")}`, t);
-    }
-  }
-  return lookup;
-}
-
 /**
  * The modes an update would write over a composed colour (a colour at an
  * opacity) in Figma, with a warning for each. A token file holds a flat
  * colour or a plain reference, and either would lose the composition, so
  * import skips these modes whatever the file holds there. An entry that
  * writes no values (a pure rename, or scopes / codeSyntax only) skips
- * nothing. An unchanged token isn't an update entry at all: its exported
- * flat colour matches Figma's.
+ * nothing, and neither does a mode whose value matches Figma's, which an
+ * update never writes (decision 11). An unchanged token isn't an update
+ * entry at all: its exported flat colour matches Figma's.
  */
 export function composedSkipWarnings(
   entries: Array<{
@@ -2512,12 +2526,13 @@ export function composedSkipWarnings(
   const skips: Array<{ path: string; modeName: string; message: string }> = [];
   for (const entry of entries) {
     if (entry.changes && !entry.changes.values) continue;
-    const composed =
-      figmaLookup.get(entry.path)?.extensions?.["figma-console-mcp"]?.composed;
+    const figmaToken = figmaLookup.get(entry.path);
+    const composed = figmaToken?.extensions?.["figma-console-mcp"]?.composed;
     const codeToken = codeLookup.get(entry.codePath ?? entry.path);
     if (!composed || !codeToken) continue;
     for (const modeName of Object.keys(codeToken.values)) {
-      if (!composed[modeName]) continue;
+      if (!modeValue(composed, modeName)) continue;
+      if (tokenValueEqual(codeToken.values[modeName], modeValue(figmaToken!.values, modeName))) continue;
       skips.push({
         path: entry.path,
         modeName,
@@ -2529,9 +2544,11 @@ export function composedSkipWarnings(
 }
 
 /**
- * Walk the toUpdate diff entries and translate each into a VariableUpdate.
- * Tokens that lack a Figma variable ID (never been synced) or have no
- * resolvable value for any mode get skipped with a warning.
+ * Walk the toUpdate diff entries and translate each into a VariableUpdate,
+ * with only the modes whose value differs from Figma's (decision 11). An
+ * entry left with no values, metadata or rename isn't sent. Tokens that
+ * lack a Figma variable ID (never been synced) or have no resolvable value
+ * for any mode get skipped with a warning.
  */
 function buildUpdatePayloads(
   toUpdate: Array<{
@@ -2623,6 +2640,12 @@ function buildUpdatePayloads(
       ? Object.entries(codeToken.values)
       : [];
     for (const [modeName, value] of valueEntries) {
+      // Only the modes whose value differs from Figma's are written
+      // (decision 11): rewriting an unchanged mode would round a colour
+      // through its hex again, or re-resolve an alias, and would write back
+      // a Figma edit the three-way compare kept. A rename compares the code
+      // token at its new path with the variable at its old one.
+      if (tokenValueEqual(value, modeValue(figmaToken.values, modeName))) continue;
       const composedSkip = composedSkips.find(
         (s) => s.path === entry.path && s.modeName === modeName,
       );

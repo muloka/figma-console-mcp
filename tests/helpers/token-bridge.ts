@@ -5,6 +5,8 @@
  */
 
 import { asRegisterTool } from "./as-register-tool";
+import { convertFigmaVariablesToDocument } from "../../src/core/tokens/index.js";
+import { formatDtcg } from "../../src/core/tokens/formatters/dtcg.js";
 import {
   registerExportTokensTool,
   registerImportTokensTool,
@@ -58,6 +60,26 @@ export function figmaState(override?: FigmaState): FigmaState {
 export function normalizedFigmaPayload() {
   const s = figmaState();
   return { collections: s.variableCollections, variables: s.variables };
+}
+
+/** The token files export writes for `state`, recording `figmaFileKey` (none when undefined). */
+export function exportFrom(
+  state: FigmaState,
+  figmaFileKey: string | undefined,
+  target: { splitByMode?: boolean } = {},
+): Array<{ path: string; content: string }> {
+  const { document } = convertFigmaVariablesToDocument(
+    { collections: state.variableCollections, variables: state.variables },
+    { figmaFileKey, mcpVersion: "1.36.0" },
+  );
+  return formatDtcg(document, { target: { format: "dtcg", ...target } }).files;
+}
+
+/** Edit a serialized token file. */
+export function edit(content: string, change: (doc: any) => void): string {
+  const doc = JSON.parse(content);
+  change(doc);
+  return JSON.stringify(doc, null, 2);
 }
 
 /** Extract the JSON payload embedded in a bridge script after `marker`. */

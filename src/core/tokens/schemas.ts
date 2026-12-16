@@ -174,7 +174,7 @@ export const ImportTokensInputSchema = z
         "Explicit path to tokens.config.json. When omitted, the tool autodiscovers and uses the config's source.dir to find files. Mutually exclusive with `payload` and `files`.",
       ),
     strategy: SyncStrategySchema.optional().describe(
-      "How to apply changes. 'merge' (default) diffs against current Figma state and applies only deltas, preserving Figma-only variables. 'replace' wipes the target collections and rewrites. 'dry-run' computes the diff and reports without touching Figma.",
+      "How to apply changes. 'merge' (default) diffs against current Figma state and applies only deltas, keeping Figma edits the token files didn't make (see onConflict) and preserving Figma-only variables. 'replace' also deletes Figma variables the token files don't contain, inside the collections they name, and writes the files' values over any Figma edits made since the last export, without comparing them. 'dry-run' computes the diff and reports without touching Figma.",
     ),
     collectionMapping: z
       .record(z.string(), z.string())
@@ -195,7 +195,7 @@ export const ImportTokensInputSchema = z
         "Prefix to strip from input token names on import. E.g. with prefix 'ds-', a token named '--ds-color-primary' becomes 'color/primary'.",
       ),
     onConflict: ConflictResolutionSchema.optional().describe(
-      "How to resolve true two-sided conflicts (both Figma and code changed the same token since last sync). 'ask' (default) surfaces the conflict and writes nothing. 'figma-wins' / 'code-wins' apply the corresponding side. 'skip' leaves conflicted tokens alone but proceeds with the rest.",
+      "What a merge import does with a token value changed differently in Figma and in the token file since the file's last export, renames included: 'ask' (the default, unless tokens.config.json's conflictResolution says otherwise) writes nothing and returns every conflict as an error, 'figma-wins' keeps Figma's value and applies the token's other changes, 'code-wins' writes the file's value, and 'skip' leaves those tokens untouched and applies the rest; a value changed only in Figma is kept whatever this says, and strategy 'replace' ignores it.",
     ),
     dryRun: z
       .boolean()

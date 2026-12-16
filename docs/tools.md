@@ -406,8 +406,8 @@ figma_import_tokens({
 
 | Strategy | Behavior |
 |---|---|
-| `merge` | Default. Apply only changed values. Preserve Figma-only and code-only tokens unless the conflict-resolution rule says otherwise. |
-| `replace` | Also deletes Figma variables the token files don't contain, but only inside the collections the token files name (a set with at least one token). Variables in other collections are left alone, and the reply warns which. Destructive — requires explicit `replace`, never the default. |
+| `merge` | Default. Apply only the values that changed, mode by mode, and keep the Figma edits the token files didn't make (see **Conflict handling**). Figma-only variables are preserved. |
+| `replace` | The token files win. Writes their values over any Figma edits made since the last export, without comparing with it (`onConflict` is ignored, `sync` is `null`, and the reply warns). Also deletes Figma variables the token files don't contain, but only inside the collections the token files name (a set with at least one token). Variables in other collections are left alone, and the reply warns which. Destructive — requires explicit `replace`, never the default. |
 | `dry-run` | Compute the diff plan, return it, do not mutate Figma. |
 
 **Refusals:** each is an error that says nothing was imported, written or changed, before Figma is read.
@@ -426,7 +426,19 @@ figma_import_tokens({
 
 A token file's recorded IDs and last-export values count only when its `figmaFileKey` is the file being written to, or when it records none (a hand-written file, or one exported before 0.6.11 without a pinned `figmaFile`); a branch and its main file are different files. From any other file they're ignored, and the reply lists the file in `recordsIgnored` and warns. Such a file's aliases to library variables (`{__library:…}`) aren't written either, and the reply lists them. A token set whose recorded collection id names one collection while another collection has the set's name is refused before anything is written.
 
-**Conflict handling:** When both Figma and code changed the same token since the last sync, `onConflict: "ask"` (default) surfaces the conflict and writes nothing. Use `"figma-wins"` / `"code-wins"` to auto-resolve, or `"skip"` to leave conflicts alone and proceed with the rest.
+**Conflict handling:** a `merge` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the value the file recorded at its last export (`lastSyncedValue`), and Figma's. A token renamed in the file is compared with the variable its recorded `variableId` names, so a rename lands without writing an old value over a Figma edit.
+
+- **Changed only in Figma** (the file's value is the recorded one): kept, and listed in `sync.figmaEditsKept`.
+- **Changed only in the file** (Figma's value is the recorded one): written. **Changed the same way on both sides:** nothing to write.
+- **Changed differently on both sides:** a conflict, listed in `sync.conflicts` with its `file`, `lastExport` and `figma` values. `onConflict` settles it: the call's value, else `tokens.config.json`'s `conflictResolution`, else `ask`.
+  - `ask` (default): nothing is written, creates included. The reply is an error (`success: false`, `mode: "conflicts"`) that lists every conflict and still carries the plan.
+  - `figma-wins`: Figma's value stays in each conflicting mode, and the token's other changes are applied. `sync.resolved` says `"figma-wins"`.
+  - `code-wins`: the file's value is written. `sync.resolved` says `"code-wins"`.
+  - `skip`: each conflicting token is left whole (values, rename, scopes, code syntax), listed in `sync.skippedTokens`, and the rest is applied.
+- **No recorded value** for a mode (a hand-written file, or one exported from another Figma file): the file wins, and `sync.withoutRecord` counts those tokens.
+- **A mode the file leaves out** is left as Figma has it, and an update writes only the modes whose value differs from Figma's.
+
+A dry-run lists the conflicts without stopping, and its plan leaves them out. The record changes only on export: after an import writes a token, a Figma edit to it reads as a conflict until the next export, so export first to refresh the records. `replace` doesn't compare: it writes the files' values over any Figma edits.
 
 **What the apply phase does:**
 

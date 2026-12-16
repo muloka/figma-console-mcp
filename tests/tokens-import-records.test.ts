@@ -10,13 +10,14 @@
  */
 
 import { convertFigmaVariablesToDocument, type TokenDocument } from "../src/core/tokens/index.js";
-import { formatDtcg } from "../src/core/tokens/formatters/dtcg.js";
 import { parseDtcg } from "../src/core/tokens/parsers/dtcg.js";
 import { dropUntrustedRecords } from "../src/core/tokens/records.js";
 import { makeAliasIdResolver, mergeDocuments } from "../src/core/tokens-tools.js";
 import {
   captureImportHandler,
   captureImportHandlerWith,
+  edit,
+  exportFrom,
   makeMockConnector,
   runImport,
   runImportRaw,
@@ -86,26 +87,6 @@ function themedState(dark = black): FigmaState {
       },
     ],
   };
-}
-
-/** The token files export writes for `state`, recording `figmaFileKey` (none when undefined). */
-function exportFrom(
-  state: FigmaState,
-  figmaFileKey: string | undefined,
-  target: { splitByMode?: boolean } = {},
-): Array<{ path: string; content: string }> {
-  const { document } = convertFigmaVariablesToDocument(
-    { collections: state.variableCollections, variables: state.variables },
-    { figmaFileKey, mcpVersion: "1.36.0" },
-  );
-  return formatDtcg(document, { target: { format: "dtcg", ...target } }).files;
-}
-
-/** Edit a serialized token file. */
-function edit(content: string, change: (doc: any) => void): string {
-  const doc = JSON.parse(content);
-  change(doc);
-  return JSON.stringify(doc, null, 2);
 }
 
 const parse = (content: string): TokenDocument => parseDtcg({ payload: content }).document;
