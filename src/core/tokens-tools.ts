@@ -432,16 +432,17 @@ async function handleImport(
   ].filter((n): n is string => n !== null);
   if (mappingsGiven.length > 0) {
     throw new Error(
-      mappingsGiven
-        .map(
-          (n) =>
-            `[figma-console-mcp] ${n} is not supported yet, so nothing was imported. ${
-              n === "collectionMapping"
-                ? "Name the token sets after their Figma collections instead."
-                : "Name the modes after Figma's modes instead."
-            }`,
-        )
-        .join(" "),
+      "[figma-console-mcp] " +
+        mappingsGiven
+          .map(
+            (n) =>
+              `${n} is not supported yet, so nothing was imported. ${
+                n === "collectionMapping"
+                  ? "Name the token sets after their Figma collections instead."
+                  : "Name the modes after Figma's modes instead."
+              }`,
+          )
+          .join(" "),
     );
   }
 
@@ -458,15 +459,15 @@ async function handleImport(
     }
   }
 
-  // 1. Load config + resolve where the source payload(s) live.
+  // 2. Load config + resolve where the source payload(s) live.
   const loaded = opts.isRemoteMode
     ? null
     : loadTokensConfig({ explicitPath: args.configPath });
 
-  // 2. Collect input payloads.
+  // 3. Collect input payloads.
   const inputFiles = collectInputFiles(args, loaded);
 
-  // 3. Parse each input file to a TokenDocument.
+  // 4. Parse each input file to a TokenDocument.
   const documents: TokenDocument[] = [];
   const parseWarnings: string[] = [];
   for (const file of inputFiles) {
@@ -478,11 +479,11 @@ async function handleImport(
     parseWarnings.push(...parseResult.warnings);
   }
 
-  // 4. Merge documents into a single TokenDocument (sets are concatenated;
+  // 5. Merge documents into a single TokenDocument (sets are concatenated;
   //    tokens within sets are combined by path).
   const merged = mergeDocuments(documents);
 
-  // 5. Resolve the one file this call reads and writes (#67). Everything
+  // 6. Resolve the one file this call reads and writes (#67). Everything
   //    above is synchronous, so the active file is read in the tick the
   //    editor guard checked it in (decision 13). From here on, every command
   //    goes through target.connector, which is bound to that file.
@@ -494,7 +495,7 @@ async function handleImport(
   const connector = target.connector;
   const fileKey = target.fileKey;
 
-  // 6. Refuse an import that holds no tokens, before reading Figma: diffing
+  // 7. Refuse an import that holds no tokens, before reading Figma: diffing
   //    nothing against Figma would plan every variable for deletion.
   const parsedTokenCount = merged.sets.reduce((n, set) => n + set.tokens.length, 0);
   if (parsedTokenCount === 0) {
@@ -506,8 +507,7 @@ async function handleImport(
     );
   }
 
-  // 7. Fetch the file's current state for diffing.
-
+  // 8. Fetch the file's current state for diffing.
   const variableData = await connector.readVariables(fileKey);
   const figmaPayload = normalizeFigmaPayload(variableData ?? { variables: [], variableCollections: [] });
   const { document: figmaDoc } = convertFigmaVariablesToDocument(figmaPayload, {
@@ -515,12 +515,17 @@ async function handleImport(
     mcpVersion: MCP_VERSION,
   });
 
-  // 6. Compute the diff plan.
+  // 9. Compute the diff plan.
   const diff = computeDiffPlan(figmaDoc, merged);
 
-  // Scope deletes to the collections the token files name (#50): a file that
-  // holds "Theme" says nothing about "Spacing", so replace must not read it
-  // as "delete every Spacing variable".
+  const dryRun = args.dryRun === true || args.strategy === "dry-run";
+  const strategy: "merge" | "replace" =
+    args.strategy === "replace" ? "replace" : "merge";
+
+  // 10. Scope deletes to the collections the token files name (#50): a file
+  //     that holds "Theme" says nothing about "Spacing", so replace must not
+  //     read it as "delete every Spacing variable". Only replace deletes, so
+  //     only replace is told what was left out.
   const held = heldCollections(figmaDoc, merged);
   const setByDiffKey = new Map<string, string>();
   for (const set of figmaDoc.sets) {
@@ -530,14 +535,10 @@ async function handleImport(
   if (outOfScope.length > 0) {
     diff.toDelete = diff.toDelete.filter((e) => held.has(setByDiffKey.get(e.path) ?? ""));
     const skippedSets = [...new Set(outOfScope.map((e) => setByDiffKey.get(e.path) ?? e.path))];
-    parseWarnings.push(
+    if (strategy === "replace") parseWarnings.push(
       `${outOfScope.length} Figma variable(s) in collection(s) the token files don't name were left alone and are not candidates for deletion: ${skippedSets.slice(0, 10).join(", ")}${skippedSets.length > 10 ? ", …" : ""}. To remove them, include those collections in the import or delete them in Figma.`,
     );
   }
-
-  const dryRun = args.dryRun === true || args.strategy === "dry-run";
-  const strategy: "merge" | "replace" =
-    args.strategy === "replace" ? "replace" : "merge";
 
   // Value and rename updates. A rename looks the Figma variable up at its
   // old path (`path`) and the code token at its new one (`codePath`).
@@ -561,7 +562,7 @@ async function handleImport(
     );
   }
 
-  // 7. Apply phase: when not dry-run, mutate Figma via the plugin bridge in
+  // 11. Apply phase: when not dry-run, mutate Figma via the plugin bridge in
   //    three ordered sub-phases. Order matters: creates run FIRST so that
   //    alias-target updates in the update phase can point at just-created
   //    variables; deletes run LAST (and only under strategy "replace").

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { heldCollections } from "../src/core/tokens-tools.js";
+import { heldCollections, registerImportTokensTool } from "../src/core/tokens-tools.js";
 import {
   captureImportHandlerWith,
   figmaState,
@@ -92,6 +92,7 @@ describe("import refusals", () => {
     expect(both.res.isError).toBe(true);
     expect(both.body.error).toMatch(/collectionMapping is not supported yet/);
     expect(both.body.error).toMatch(/modeMapping is not supported yet/);
+    expect(both.body.error.match(/\[figma-console-mcp\]/g)).toHaveLength(1);
     expect(connector.reads).toEqual([]);
     expect(connector.calls).toEqual([]);
   });
@@ -170,6 +171,17 @@ describe("replace deletes only inside the collections the files name", () => {
     expect(body.diff.summary.toDelete).toBe(1);
     expect(body.warnings.join("\n")).toMatch(/left alone[^]*Spacing/);
     expect(body.warnings.join("\n")).not.toMatch(/left alone[^]*Theme/);
+  });
+
+  it("merge, which never deletes, doesn't warn about the collections it left out", async () => {
+    const { connector, handler } = harness(twoCollections());
+    const body = await runImport(handler, {
+      format: "dtcg",
+      payload: JSON.stringify({ Theme: { color: { primary: color("#FF0000") } } }),
+    });
+    expect(deletes(connector.calls)).toEqual([]);
+    expect(body.warnings.join("\n")).not.toMatch(/left alone/);
+    expect(body.deleteNote).toMatch(/^1 Figma-only token\(s\) preserved/);
   });
 
   it("counts only held collections in the dry-run note", async () => {
@@ -285,7 +297,6 @@ describe("replace deletes only inside the collections the files name", () => {
 describe("the import description", () => {
   it("describes merge as the default that writes, and dryRun as the preview", async () => {
     const descriptions: string[] = [];
-    const { registerImportTokensTool } = await import("../src/core/tokens-tools.js");
     registerImportTokensTool(
       { registerTool: (_n: string, def: { description: string }) => void descriptions.push(def.description) } as any,
       async () => ({}),
