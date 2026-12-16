@@ -315,4 +315,72 @@ describe("figma_import_tokens after a plugin call that timed out or got no answe
     expect(body.applyNote).toContain("1 delete(s) weren't attempted: they're in applyResult.notRun.deletes.");
     expect(body.applyNote).toContain("dryRun: true");
   });
+
+  it("a create-phase rejection that isn't a time-out is an error reply that keeps its counts and stops the later phases", async () => {
+    const { res, body, fake, connector } = await importInto(allThree, allThreeFile, "replace", {
+      rejectExec: (s) => (isCreate(s) ? NOT_CONNECTED : undefined),
+    });
+
+    // The nothing-written error reply, not the outer one, which drops the counts.
+    expect(res.isError).toBe(true);
+    expect(body.success).toBe(false);
+    expect(body.mode).toBe("applied");
+    expect(body.hint).toBeUndefined();
+    expect(body.applyResult).toEqual(
+      expect.objectContaining({
+        created: 0,
+        failed: 1,
+        timedOut: false,
+        notRun: { phases: ["update", "delete"], deletes: [fgDelete] },
+      }),
+    );
+    expect(body.applyResult.errors).toEqual([{ phase: "create", error: NOT_CONNECTED }]);
+    // rejectExec rejects without running the script, and nothing after it is sent.
+    expect(connector.calls.map((c) => c.type)).toEqual(["create"]);
+    expect(collectionIn(fake, "Brand")).toBeUndefined();
+    expect(holds(fake, "VariableID:1:11")).toBe(true);
+    expect(body.applyNote).toContain(
+      "The plugin didn't answer, so the import stopped, and the write it was waiting on may or may not have landed.",
+    );
+    expect(body.applyNote).not.toContain("timed out");
+    expect(body.applyNote).toContain("The update and delete phases didn't run.");
+    expect(body.applyNote).toContain("dryRun: true");
+  });
+
+  it("a delete failure the plugin answered that isn't a time-out lets the remaining deletes run", async () => {
+    // Theme's a, b and c (1:11–1:13) are deleted, in that order, and the relay answers b's delete with a failure.
+    const state = themeState(["bg", "a", "b", "c"]);
+    const payload = tokenFile(state, (doc) => {
+      delete doc.theme.color.a;
+      delete doc.theme.color.b;
+      delete doc.theme.color.c;
+    });
+    const notFound = "Variable not found: VariableID:1:12";
+    const { res, body, fake, connector } = await importInto(state, payload, "replace", {
+      failDelete: (id) => (id === "VariableID:1:12" ? notFound : undefined),
+    });
+
+    expect(res.isError).toBeUndefined();
+    expect(body.applyResult).toEqual(
+      expect.objectContaining({
+        deleted: 2,
+        failed: 1,
+        timedOut: false,
+        notRun: { phases: [], deletes: [] },
+      }),
+    );
+    expect(body.applyResult.errors).toEqual([
+      { phase: "delete", key: "Theme::color.b", variableId: "VariableID:1:12", error: notFound },
+    ]);
+    expect(connector.calls.filter((c) => c.type === "delete").map((c) => c.detail)).toEqual([
+      "VariableID:1:11",
+      "VariableID:1:12",
+      "VariableID:1:13",
+    ]);
+    expect(holds(fake, "VariableID:1:11")).toBe(false);
+    expect(holds(fake, "VariableID:1:13")).toBe(false);
+    expect(body.applyNote).not.toContain("didn't answer");
+    expect(body.applyNote).not.toContain("timed out");
+    expect(body.applyNote).not.toContain("weren't attempted");
+  });
 });

@@ -1441,7 +1441,7 @@ export async function applyDeletes(
     let rejected = false;
     try {
       const result = await connector.deleteVariable(variableId);
-      if (result && result.success === false) error = result.error ?? "delete failed";
+      if (result && result.success === false) error = String(result.error ?? "delete failed");
     } catch (err) {
       error = rejectionMessage(err);
       rejected = true;
