@@ -119,9 +119,10 @@ export interface TokenValue {
  * any DTCG-compliant tool that preserves $extensions verbatim (Style
  * Dictionary v4, Tokens Studio, Figma's announced 2026 native export, etc).
  *
- * The presence of `variableId` is what makes diff-aware merge non-destructive:
- * renames on either side don't create duplicates because the ID is the
- * primary match key.
+ * `variableId` is what keeps a rename non-destructive: import matches a token
+ * by path first, and a token with no path match is a rename of the variable
+ * its recorded ID names. Import trusts the recorded IDs only when the token
+ * file was exported from the file being written to (records.ts).
  */
 export interface FigmaMcpExtensions {
   /** Figma variable ID (`VariableID:1234:5678`). Survives renames. */
@@ -241,7 +242,7 @@ export interface TokenSet {
   tokens: Token[];
   /** Set-level metadata. */
   meta?: {
-    /** Figma collection ID. Set on first sync, used as primary match key. */
+    /** Figma collection ID. Set on export; import uses it, when trusted, to pick the collection new variables go into. */
     figmaCollectionId?: string;
     /**
      * Source files that contributed tokens to this set. Used by formatters

@@ -107,7 +107,7 @@ ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata pre
 
 APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token file are permanently deleted (a loud warning lists the count); merge (default) preserves them and only reports. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[] without failing the batch; when nothing was written and something failed, the reply is an error.
 
-DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file.
+DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
 CONFLICT HANDLING: When BOTH Figma and code changed the same token since the last sync, \`onConflict: "ask"\` (default) surfaces the conflict and writes nothing. Use \`figma-wins\` / \`code-wins\` to auto-resolve, or \`skip\` to leave conflicts alone and proceed with the rest.
 
@@ -571,7 +571,7 @@ async function handleImport(
   const documents = parsed.map((doc, i) => {
     const result = dropUntrustedRecords(doc, fileKey);
     if (!result.trusted) {
-      recordsIgnored.push({ file: inputFiles[i].path, exportedFrom: result.recordedFileKey ?? "" });
+      recordsIgnored.push({ file: inputFiles[i].path, exportedFrom: result.recordedFileKey as string });
       droppedLibraryAliases.push(...result.droppedLibraryAliases);
       const kept = diffKeysOf(result.document);
       for (const key of diffKeysOf(doc)) if (!kept.has(key)) unwritableKeys.add(key);
@@ -1670,12 +1670,16 @@ function assertCollectionIdsMatchNames(
   collections: Array<{ id: string; name: string }>,
 ): void {
   const clashes: string[] = [];
+  // When both collections have the set's name, a fresh export can't record
+  // the right one (export refuses two collections that share a name).
+  let sameName = false;
   for (const set of codeDoc.sets) {
     const id = set.meta?.figmaCollectionId;
     if (set.tokens.length === 0 || id === undefined) continue;
     const recorded = collections.find((c) => c.id === id);
     const named = collections.find((c) => c.name === set.name && c.id !== id);
     if (recorded && named) {
+      if (recorded.name === set.name) sameName = true;
       clashes.push(
         `token set ${JSON.stringify(set.name)} records the id of the collection ${JSON.stringify(recorded.name)} (${recorded.id}), while the collection ${JSON.stringify(named.name)} (${named.id}) has the set's name.`,
       );
@@ -1685,7 +1689,9 @@ function assertCollectionIdsMatchNames(
   throw new Error(
     `[figma-console-mcp] Nothing was imported or changed: ${clashes.join(" ")} ` +
       "Tokens are matched to a collection by its name, but new variables go into the collection the recorded id names, so the import would split the set across both. " +
-      "Rename one of the collections in Figma, or export the tokens again so the file records the collection it's named after.",
+      (sameName
+        ? "Rename one of the collections in Figma."
+        : "Rename one of the collections in Figma, or export the tokens again so the file records the collection it's named after."),
   );
 }
 

@@ -474,6 +474,38 @@ describe("figma_import_tokens trusts recorded IDs only from the target file", ()
     ]);
   });
 
+  it("asks only for a rename when the recorded collection and another one both have the set's name", async () => {
+    // Exporting again can't help here: export refuses two collections that
+    // share a name, so the only way out is renaming one of them.
+    const before: FigmaState = {
+      variableCollections: [
+        { id: "VariableCollectionId:1:1", name: "Brand", modes: [{ modeId: "m1", name: "Default" }], variableIds: ["VariableID:1:20"] },
+      ],
+      variables: [
+        { id: "VariableID:1:20", name: "color/x", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:1:1", valuesByMode: { m1: red } },
+      ],
+    };
+    const now: FigmaState = {
+      variableCollections: [
+        ...before.variableCollections,
+        { id: "VariableCollectionId:2:1", name: "Brand", modes: [{ modeId: "m2", name: "Default" }], variableIds: ["VariableID:2:10"] },
+      ],
+      variables: [
+        ...before.variables,
+        { id: "VariableID:2:10", name: "color/y", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:2:1", valuesByMode: { m2: blue } },
+      ],
+    };
+    const connector = makeMockConnector(now);
+    const { res, body } = await runImportRaw(captureImportHandler(connector), {
+      payload: exportFrom(before, "FILE")[0].content,
+    });
+    expect(res.isError).toBe(true);
+    expect(body.error).toContain('"Brand" (VariableCollectionId:2:1)');
+    expect(body.error).toMatch(/Rename one of the collections in Figma\.$/);
+    expect(body.error).not.toMatch(/export the tokens again/);
+    expect(connector.calls).toEqual([]);
+  });
+
   it("lists the ignored files and warns once", async () => {
     const warning =
       "1 token file(s) were exported from another Figma file (OTHER), so their recorded variable and collection IDs and last-export values were ignored. Tokens were matched by collection and path.";

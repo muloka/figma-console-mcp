@@ -374,7 +374,7 @@ Import accepts **both** dialects unconditionally — no flag needed on `figma_im
 
 A variable deleted in Figma drops out of the file as normal. Only DTCG files record the Figma file they came from (`figmaFileKey` in the root `$extensions`), so CSS, SCSS and the other text formats aren't checked for it. A dry-run reply gives each output's `wouldWriteTo`.
 
-**Round-trip safety:** Every exported token carries its Figma `variableId` and `collectionId` in DTCG `$extensions["figma-console-mcp"]`. Renames on either side don't create duplicates — the ID is the primary match key. Also stamps `lastSyncedValue` (per-mode snapshot) and `lastSyncedAt` so two-sided conflicts can be detected on import, plus variable `scopes` (omitted when default) and per-platform `codeSyntax` so metadata survives the round-trip.
+**Round-trip safety:** Every exported token carries its Figma `variableId` and `collectionId` in DTCG `$extensions["figma-console-mcp"]`. A token renamed in the file is matched to its variable by that ID when it has no path match, so a rename doesn't create a duplicate; import trusts the IDs only in the Figma file the token file was exported from. Also stamps `lastSyncedValue` (per-mode snapshot) and `lastSyncedAt` so two-sided conflicts can be detected on import, plus variable `scopes` (omitted when default) and per-platform `codeSyntax` so metadata survives the round-trip.
 
 **Cross-library aliases:** Variables that reference targets in a published library (not in this file's local variable set) get stamped with `{__library:VariableID:...}` references — the original Figma ID is preserved for round-trip. CSS formatters emit a comment for skipped tokens with the original library variable ID, so you can see exactly what's missing and decide how to handle it.
 
@@ -419,12 +419,12 @@ figma_import_tokens({
 
 `merge` is the default strategy and it writes. To preview, pass `dryRun: true` (or `strategy: "dry-run"`).
 
-**Match priority** (how a code-side token gets paired to a Figma variable): exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file.
+**Match priority** (how a code-side token gets paired to a Figma variable): exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
 1. **Token path** (e.g. `color.primary`, in the collection the token set is named after).
 2. **Recorded variable ID** in `$extensions["figma-console-mcp"].variableId`, for a token with no path match. It survives renames in code.
 
-A token file's recorded IDs and last-export values count only when its `figmaFileKey` is the file being written to, or when it records none (a hand-written file); a branch and its main file are different files. From any other file they're ignored, and the reply lists the file in `recordsIgnored` and warns. Such a file's aliases to library variables (`{__library:…}`) aren't written either, and the reply lists them. A token set whose recorded collection id names one collection while another collection has the set's name is refused before anything is written.
+A token file's recorded IDs and last-export values count only when its `figmaFileKey` is the file being written to, or when it records none (a hand-written file, or one exported before 0.6.11 without a pinned `figmaFile`); a branch and its main file are different files. From any other file they're ignored, and the reply lists the file in `recordsIgnored` and warns. Such a file's aliases to library variables (`{__library:…}`) aren't written either, and the reply lists them. A token set whose recorded collection id names one collection while another collection has the set's name is refused before anything is written.
 
 **Conflict handling:** When both Figma and code changed the same token since the last sync, `onConflict: "ask"` (default) surfaces the conflict and writes nothing. Use `"figma-wins"` / `"code-wins"` to auto-resolve, or `"skip"` to leave conflicts alone and proceed with the rest.
 
