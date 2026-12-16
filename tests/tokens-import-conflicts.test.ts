@@ -153,13 +153,21 @@ const createsOf = (calls: Array<{ type: string; detail: any }>) =>
 const deletesOf = (calls: Array<{ type: string; detail: any }>) =>
   calls.filter((c) => c.type === "delete").map((c) => c.detail);
 
-/** The update payload entry for one variable, as the bridge receives it. */
-const update = (id: "VariableID:1:10" | "VariableID:1:11", rest: Record<string, unknown>) => ({
-  variableId: id,
-  variableName: id === "VariableID:1:10" ? "color/bg" : "color/fg",
-  resolvedType: "COLOR",
-  ...rest,
-});
+/**
+ * The update payload entry for one variable, as the bridge receives it. Its
+ * key is the token's diff key in the file: the new path, for a rename.
+ */
+const update = (id: "VariableID:1:10" | "VariableID:1:11", rest: Record<string, unknown>) => {
+  const variableName = id === "VariableID:1:10" ? "color/bg" : "color/fg";
+  const codeName = typeof rest.newName === "string" ? rest.newName : variableName;
+  return {
+    key: `Theme::${codeName.replace(/\//g, ".")}`,
+    variableId: id,
+    variableName,
+    resolvedType: "COLOR",
+    ...rest,
+  };
+};
 
 const ASK_STOP = (n: number) =>
   `[figma-console-mcp] Nothing was written: ${n} token value(s) were changed both in Figma and in the token files since the last export. Call again with onConflict: "code-wins" to write the files' values, "figma-wins" to keep Figma's, or "skip" to leave those tokens and apply the rest. Only an export updates the recorded values, so a value an earlier import wrote counts as a Figma change: when a conflict's figma value came from an import, "code-wins" is the right choice. Don't export to clear this unless the token files hold no edits you haven't imported: export replaces their values with Figma's.`;

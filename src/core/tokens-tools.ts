@@ -69,6 +69,7 @@ import {
   composedSkipWarnings,
   makeAliasIdResolver,
   nothingWritten,
+  type ApplyError,
   type ApplyResult,
 } from "./tokens/apply.js";
 import { pairCodeTokens, tokensByDiffKey } from "./tokens/pairing.js";
@@ -119,7 +120,7 @@ TARGET FILE: Reads and writes one Figma file per call, \`fileKey\` if given, els
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
-APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[] without failing the batch; when nothing was written and something failed, the reply is an error.
+APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error.
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
@@ -504,6 +505,9 @@ async function handleExport(
   };
 }
 
+/** The import reply lists this many of applyResult.errors, and its applyNote says when it cut. */
+const MAX_REPLY_ERRORS = 10;
+
 async function handleImport(
   args: any,
   getDesktopConnector: TokenConnectorFactory,
@@ -814,11 +818,12 @@ async function handleImport(
       deleted: 0,
       failed: 0,
       errors: [],
+      createdButFailed: [],
       newCollections: [],
       timedOut: false,
     };
 
-    const createValueErrors: Array<{ variableId: string; error: string }> = [];
+    const createValueErrors: ApplyError[] = [];
     const collectionModeMap = buildCollectionModeMap(figmaPayload);
     const toCreateKeys = new Set(diff.toCreate.map((e) => e.path));
     // Mutable map the alias resolver closes over — populated by the create
@@ -854,6 +859,7 @@ async function handleImport(
         acc.failed += createResult.failed;
         acc.errors.push(...createResult.errors);
         createValueErrors.push(...createResult.valueErrors);
+        acc.createdButFailed.push(...createResult.createdButFailed);
         acc.newCollections.push(...createResult.newCollections);
         acc.timedOut ||= createResult.timedOut;
         for (const [key, id] of createResult.createdIdByKey) {
@@ -964,6 +970,12 @@ async function handleImport(
                       ? `Deleted ${applyResult.deleted} variable(s) (replace strategy).`
                       : null,
                     `${applyResult.failed} failed.`,
+                    applyResult.createdButFailed.length > 0
+                      ? `${applyResult.createdButFailed.length} variable(s) were created, but none of their values could be set, so they hold Figma's defaults: their ids are in applyResult.createdButFailed, and applyResult.errors and warnings say why.`
+                      : null,
+                    applyResult.errors.length > MAX_REPLY_ERRORS
+                      ? `applyResult.errors shows the first ${MAX_REPLY_ERRORS} of ${applyResult.errors.length}.`
+                      : null,
                     failedApply && applyResult.newCollections.length > 0
                       ? `New collection(s) still in the file: ${applyResult.newCollections
                           .map((c) => JSON.stringify(c.name))
@@ -1000,7 +1012,8 @@ async function handleImport(
                   renamed: applyResult.renamed,
                   deleted: applyResult.deleted,
                   failed: applyResult.failed,
-                  errors: applyResult.errors.slice(0, 10),
+                  errors: applyResult.errors.slice(0, MAX_REPLY_ERRORS),
+                  createdButFailed: applyResult.createdButFailed,
                   newCollections: applyResult.newCollections,
                   timedOut: applyResult.timedOut,
                 }

@@ -523,6 +523,14 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
     });
     const refuseBrandnewScopes = (call: FakeCall) =>
       call.method === "setScopes" && call.variableName === "color/brandnew" ? "Invalid scope" : undefined;
+    // Each script's fake numbers its ids from 0, and the create script makes
+    // the new collection's two variables before brandnew.
+    const brandnewScopesError = {
+      phase: "create",
+      key: "Theme::color.brandnew",
+      variableId: "VariableID:new:2",
+      error: "scopes: Invalid scope",
+    };
 
     it("counted failures come before created variables' value errors", async () => {
       const handler = captureImportHandler(
@@ -535,10 +543,7 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       expect(body.applyResult.failed).toBe(1);
       expect(body.applyResult.errors[0].variableId).toBe("VariableID:1:10");
       expect(body.applyResult.errors).toHaveLength(2);
-      expect(body.applyResult.errors[1]).toEqual({
-        variableId: "Theme::color.brandnew",
-        error: "scopes: Invalid scope",
-      });
+      expect(body.applyResult.errors[1]).toEqual(brandnewScopesError);
     });
 
     it("a value that failed on a created variable shows in errors", async () => {
@@ -549,10 +554,7 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       expect(res.isError).toBeUndefined();
       expect(body.applyResult.created).toBe(3);
       expect(body.applyResult.failed).toBe(0);
-      expect(body.applyResult.errors).toContainEqual({
-        variableId: "Theme::color.brandnew",
-        error: "scopes: Invalid scope",
-      });
+      expect(body.applyResult.errors).toContainEqual(brandnewScopesError);
     });
   });
 
@@ -638,8 +640,11 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
     expect(res.applyResult.created).toBe(2);
     expect(res.applyResult.applied).toBe(1);
     expect(res.applyResult.failed).toBe(2);
-    const errorIds = res.applyResult.errors.map((e: any) => e.variableId).sort();
-    expect(errorIds).toEqual(["Brand::color.alias", "VariableID:1:10"]);
+    // The create failure names its token; the variable was never made, so it has no id.
+    expect(res.applyResult.errors).toEqual([
+      { phase: "create", key: "Brand::color.alias", error: "boom-create" },
+      { phase: "update", key: "Theme::color.primary", variableId: "VariableID:1:10", error: "boom-update" },
+    ]);
   });
 
   it("dry-run performs zero mutations", async () => {
@@ -655,7 +660,7 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
     expect(res.diff.summary.toUpdate).toBe(2);
   });
 
-  it("counts a created-but-alias-failed variable ONCE (as failed), and its script carries pass-0 rollback", async () => {
+  it("counts an alias-only variable whose alias failed once, as failed, with its id", async () => {
     const connector = makeMockConnector(figmaState(), {
       aliasFailKeys: ["Brand::color.alias"],
     });
@@ -666,17 +671,24 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       strategy: "merge",
     });
 
-    // 3 variables created plugin-side; one's alias pass failed → it counts
-    // once, as failed. created + failed must equal the total (3), never 4.
+    // 3 variables created plugin-side; alias's only value is its alias, and
+    // that failed, so it counts once, as failed. created + failed must equal
+    // the total (3), never 4.
     expect(res.applyResult.created).toBe(2);
     expect(res.applyResult.failed).toBe(1);
     expect(res.applyResult.created + res.applyResult.failed).toBe(3);
-    expect(
-      res.applyResult.errors.some(
-        (e: any) =>
-          e.variableId === "Brand::color.alias" && e.error.includes("boom-alias"),
-      ),
-    ).toBe(true);
+    // The fake numbers its ids and modes from 0: Brand's one mode is
+    // new-mode:0, and alias is new:1, made after base.
+    expect(res.applyResult.createdButFailed).toEqual([
+      { key: "Brand::color.alias", variableId: "VariableID:new:1" },
+    ]);
+    expect(res.applyResult.errors).toContainEqual({
+      phase: "create",
+      key: "Brand::color.alias",
+      variableId: "VariableID:new:1",
+      modeId: "new-mode:0",
+      error: "alias: boom-alias",
+    });
 
     // Orphaned-collection rollback lives in the create script's pass-0
     // catch: a failed addMode() must remove() the half-created collection.

@@ -388,7 +388,7 @@ describe("fake figma — the model", () => {
     const result = await runScript(createFakeFigma(twoCollections()), buildCreateScript(plan));
     expect(result.created).toBe(1);
     expect(result.results[0].valueErrors).toEqual([
-      'mode mO: fake figma: not modelled: setValueForMode("12px") on a FLOAT variable',
+      { modeId: "mO", error: 'mode mO: fake figma: not modelled: setValueForMode("12px") on a FLOAT variable' },
     ]);
     // failOnNotModelled is what the after-each guard runs: it throws, and takes the record.
     expect(() => failOnNotModelled()).toThrow(
@@ -481,11 +481,11 @@ describe("fake figma — the import's scripts", () => {
       createdCollections: [{ name: "Brand", id: "VariableCollectionId:new:0" }],
       created: 2,
       failed: 0,
+      // valuesSet counts literal and alias values: alias's Light alias landed in pass 2.
       results: [
-        { key: "Brand::color.alias", name: "color/alias", id: "VariableID:new:0", success: true, appliedModes: 1, valueErrors: [] },
-        { key: "Brand::color.base", name: "color/base", id: "VariableID:new:1", success: true, appliedModes: 2, valueErrors: [] },
+        { key: "Brand::color.alias", name: "color/alias", id: "VariableID:new:0", success: true, valuesSet: 2, valueErrors: [] },
+        { key: "Brand::color.base", name: "color/base", id: "VariableID:new:1", success: true, valuesSet: 2, valueErrors: [] },
       ],
-      aliasFailures: [],
       createdIds: { "Brand::color.alias": "VariableID:new:0", "Brand::color.base": "VariableID:new:1" },
     });
 
@@ -569,7 +569,9 @@ describe("fake figma — the import's scripts", () => {
         createdCollections: [],
         created: 1,
         failed: 0,
-        aliasFailures: [],
+        results: [
+          { key: "Theme::color.new", name: "color/new", id: "VariableID:new:0", success: true, valuesSet: 2, valueErrors: [] },
+        ],
         createdIds: { "Theme::color.new": "VariableID:new:0" },
       }),
     );
@@ -602,6 +604,7 @@ describe("fake figma — the import's scripts", () => {
   it("runs the update script: a rename, values in two modes, scopes and code syntax", async () => {
     const updates: VariableUpdate[] = [
       {
+        key: "Theme::color.brand",
         variableId: "VariableID:1:10",
         variableName: "color/primary",
         resolvedType: "COLOR",
@@ -617,7 +620,7 @@ describe("fake figma — the import's scripts", () => {
     expect(result).toEqual({
       applied: 1,
       failed: 0,
-      results: [{ id: "VariableID:1:10", name: "color/brand", success: true, appliedModes: 2 }],
+      results: [{ key: "Theme::color.brand", id: "VariableID:1:10", name: "color/brand", success: true, appliedModes: 2 }],
     });
     const primary = variableIn(fake.snapshot(), "VariableID:1:10")!;
     expect(primary.name).toBe("color/brand");

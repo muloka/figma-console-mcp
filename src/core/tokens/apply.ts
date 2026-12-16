@@ -15,6 +15,21 @@ import { modeValue, tokenValueEqual } from "./value-equality.js";
 // ============================================================================
 
 /**
+ * One apply error, in any phase. A batch that failed whole has neither a key
+ * nor a variable id.
+ */
+export interface ApplyError {
+  phase: "create" | "update" | "delete";
+  /** The token's diff key ("Set::dot.path"), when the error is about one token. */
+  key?: string;
+  /** A Figma variable id, when the variable exists. Never a key. */
+  variableId?: string;
+  /** The mode a value or alias write failed in. */
+  modeId?: string;
+  error: string;
+}
+
+/**
  * Aggregate result of the apply phase (create + update + delete sub-phases).
  * Returned in the tool response so the AI can report what actually happened
  * to the user. Per-item failures accumulate in errors[] without failing the
@@ -23,7 +38,7 @@ import { modeValue, tokenValueEqual } from "./value-equality.js";
 export interface ApplyResult {
   /** Value updates applied (toUpdate). */
   applied: number;
-  /** Variables created (toCreate). */
+  /** Variables created with at least one value set (toCreate). */
   created: number;
   /** Collections created (sets with no matching Figma collection). */
   createdCollections: number;
@@ -32,7 +47,12 @@ export interface ApplyResult {
   /** Variables deleted (toDelete, strategy "replace" only). */
   deleted: number;
   failed: number;
-  errors: Array<{ variableId: string; error: string }>;
+  errors: ApplyError[];
+  /**
+   * Variables the create phase made but set no value on, so they hold Figma's
+   * defaults. Each counts as failed. Not capped in the reply, unlike errors.
+   */
+  createdButFailed: Array<{ key: string; variableId: string }>;
   /** Collections the create phase made. */
   newCollections: Array<{ name: string; id: string }>;
   /** True when a phase's plugin call came back with the plugin's time-out error. */
@@ -47,7 +67,10 @@ export interface ApplyResult {
 export const PLUGIN_TIMED_OUT =
   /Execution timed out after \d+ms|EXECUTE_CODE request timed out after \d+ms/;
 
-/** The apply wrote nothing and something failed. */
+/**
+ * The apply wrote nothing and something failed. A created variable none of
+ * whose values could be set counts as failed, not written, as setup's does (#59).
+ */
 export function nothingWritten(r: ApplyResult): boolean {
   return r.created + r.applied + r.renamed + r.deleted === 0 && r.failed > 0;
 }
@@ -143,6 +166,11 @@ export function makeAliasIdResolver(
  * needs.
  */
 export interface VariableUpdate {
+  /**
+   * The token's diff key: the code side's (`codePath ?? path`), so a rename
+   * names the token's new path. The update script returns it in each result.
+   */
+  key: string;
   variableId: string;
   variableName: string;
   resolvedType: "COLOR" | "FLOAT" | "STRING" | "BOOLEAN";
@@ -627,6 +655,7 @@ export function buildUpdatePayloads(
     }
 
     updates.push({
+      key: entry.codePath ?? entry.path,
       variableId,
       variableName: figmaToken.path.join("/"),
       resolvedType,
@@ -675,7 +704,7 @@ export function buildUpdateScript(updates: VariableUpdate[]): string {
       try {
         const variable = await figma.variables.getVariableByIdAsync(u.variableId);
         if (!variable) {
-          results.push({ id: u.variableId, success: false, error: "Variable not found in current file" });
+          results.push({ key: u.key, id: u.variableId, success: false, error: "Variable not found in current file" });
           continue;
         }
         // Rename FIRST — a rename entry may carry no value writes at all.
@@ -705,9 +734,9 @@ export function buildUpdateScript(updates: VariableUpdate[]): string {
             }
           }
         }
-        results.push({ id: u.variableId, name: variable.name, success: true, appliedModes });
+        results.push({ key: u.key, id: u.variableId, name: variable.name, success: true, appliedModes });
       } catch (err) {
-        results.push({ id: u.variableId, success: false, error: String(err && err.message || err) });
+        results.push({ key: u.key, id: u.variableId, success: false, error: String(err && err.message || err) });
       }
     }
     return {
@@ -741,7 +770,7 @@ export async function applyUpdates(
       failed: updates.length,
       errors: [
         {
-          variableId: "<batch>",
+          phase: "update",
           error:
             execResult?.error ??
             "Plugin executeCodeViaUI returned an error or timed out.",
@@ -753,9 +782,9 @@ export async function applyUpdates(
   }
 
   const inner = execResult.result ?? execResult;
-  const errors = (inner.results ?? [])
+  const errors: ApplyError[] = (inner.results ?? [])
     .filter((r: any) => !r.success)
-    .map((r: any) => ({ variableId: r.id, error: r.error }));
+    .map((r: any) => ({ phase: "update", key: r.key, variableId: r.id, error: r.error }));
 
   return {
     applied: inner.applied ?? 0,
@@ -1029,44 +1058,55 @@ export function buildCreateScript(plan: CreatePlan): string {
   return `
     const plan = ${payload};
     const results = [];
-    const aliasFailures = [];
     const createdIds = {};
     const createdCollections = [];
     const pendingAliases = [];
 
+    // Each result reports facts, and the server decides what counts as
+    // created: the variable's id once createVariable made it, how many of its
+    // values were set (valuesSet, literal and alias), and each one that wasn't
+    // (valueErrors, with its modeId when it has one).
     function createVariableWithValues(def, collection, modeMap) {
+      let id = null;
       try {
         const variable = figma.variables.createVariable(def.name, collection, def.resolvedType);
+        id = variable.id;
+        // Recorded straight away, so a variable a later step fails on can
+        // still be an alias target.
+        createdIds[def.key] = id;
         if (def.description) variable.description = def.description;
-        createdIds[def.key] = variable.id;
-        let appliedModes = 0;
         const valueErrors = [];
+        const entry = { key: def.key, name: def.name, id: id, success: true, valuesSet: 0, valueErrors: valueErrors };
+        const aliases = [];
         // Variable metadata (scopes / per-platform code syntax) — failures
         // are per-item value errors, never batch failures.
         if (def.scopes) {
           try { variable.scopes = def.scopes; }
-          catch (err) { valueErrors.push('scopes: ' + String(err && err.message || err)); }
+          catch (err) { valueErrors.push({ error: 'scopes: ' + String(err && err.message || err) }); }
         }
         if (def.codeSyntax) {
           for (const platform in def.codeSyntax) {
             try { variable.setVariableCodeSyntax(platform, def.codeSyntax[platform]); }
-            catch (err) { valueErrors.push('codeSyntax ' + platform + ': ' + String(err && err.message || err)); }
+            catch (err) { valueErrors.push({ error: 'codeSyntax ' + platform + ': ' + String(err && err.message || err) }); }
           }
         }
         for (const val of def.values) {
           const modeId = val.modeId || (modeMap ? modeMap[val.modeName] : null);
-          if (!modeId) { valueErrors.push('unknown mode: ' + (val.modeName || val.modeId)); continue; }
+          if (!modeId) { valueErrors.push({ error: 'unknown mode: ' + (val.modeName || val.modeId) }); continue; }
           if (val.kind === 'literal') {
-            try { variable.setValueForMode(modeId, val.value); appliedModes++; }
-            catch (err) { valueErrors.push('mode ' + modeId + ': ' + String(err && err.message || err)); }
+            try { variable.setValueForMode(modeId, val.value); entry.valuesSet++; }
+            catch (err) { valueErrors.push({ modeId: modeId, error: 'mode ' + modeId + ': ' + String(err && err.message || err) }); }
           } else {
             // Alias values apply in pass 2, after ALL variables exist.
-            pendingAliases.push({ variable: variable, key: def.key, modeId: modeId, targetId: val.targetId || null, targetKey: val.targetKey || null });
+            aliases.push({ variable: variable, entry: entry, modeId: modeId, targetId: val.targetId || null, targetKey: val.targetKey || null });
           }
         }
-        results.push({ key: def.key, name: def.name, id: variable.id, success: true, appliedModes: appliedModes, valueErrors: valueErrors });
+        results.push(entry);
+        for (const pa of aliases) pendingAliases.push(pa);
       } catch (err) {
-        results.push({ key: def.key, name: def.name, success: false, error: String(err && err.message || err) });
+        const error = String(err && err.message || err);
+        if (id) results.push({ key: def.key, name: def.name, id: id, success: false, created: true, error: error });
+        else results.push({ key: def.key, name: def.name, success: false, error: error });
       }
     }
 
@@ -1100,9 +1140,18 @@ export function buildCreateScript(plan: CreatePlan): string {
       for (const def of nc.variables) createVariableWithValues(def, collection, modeMap);
     }
 
-    // Pass 1b — variables missing from EXISTING collections.
+    // Pass 1b — variables missing from EXISTING collections. A lookup that
+    // throws fails only its group's variables; the rest of the script runs.
     for (const group of plan.existingCollections) {
-      const collection = await figma.variables.getVariableCollectionByIdAsync(group.collectionId);
+      let collection;
+      try {
+        collection = await figma.variables.getVariableCollectionByIdAsync(group.collectionId);
+      } catch (err) {
+        for (const def of group.variables) {
+          results.push({ key: def.key, name: def.name, success: false, error: 'collection lookup failed: ' + group.collectionId + ': ' + String(err && err.message || err) });
+        }
+        continue;
+      }
       if (!collection) {
         for (const def of group.variables) {
           results.push({ key: def.key, name: def.name, success: false, error: 'collection not found: ' + group.collectionId });
@@ -1113,17 +1162,19 @@ export function buildCreateScript(plan: CreatePlan): string {
     }
 
     // Pass 2 — alias values. Targets are either pre-resolved IDs or keys of
-    // variables created above (createdIds).
+    // variables created above (createdIds). An alias that lands counts in its
+    // variable's valuesSet; one that doesn't is one of its valueErrors.
     for (const pa of pendingAliases) {
       try {
         const targetId = pa.targetId || (pa.targetKey ? createdIds[pa.targetKey] : null);
         if (!targetId) {
-          aliasFailures.push({ key: pa.key, error: 'alias target was not created: ' + (pa.targetKey || 'unknown') });
+          pa.entry.valueErrors.push({ modeId: pa.modeId, error: 'alias target was not created: ' + (pa.targetKey || 'unknown') });
           continue;
         }
         pa.variable.setValueForMode(pa.modeId, { type: 'VARIABLE_ALIAS', id: targetId });
+        pa.entry.valuesSet++;
       } catch (err) {
-        aliasFailures.push({ key: pa.key, error: 'alias: ' + String(err && err.message || err) });
+        pa.entry.valueErrors.push({ modeId: pa.modeId, error: 'alias: ' + String(err && err.message || err) });
       }
     }
 
@@ -1132,11 +1183,14 @@ export function buildCreateScript(plan: CreatePlan): string {
       created: results.filter(r => r.success).length,
       failed: results.filter(r => !r.success).length,
       results: results,
-      aliasFailures: aliasFailures,
       createdIds: createdIds,
     };
   `;
 }
+
+/** The error for a created variable none of whose values could be set. */
+const CREATED_WITH_NO_VALUE =
+  "Created, but none of its values could be set, so it holds Figma's default in every mode.";
 
 /**
  * Execute a CreatePlan via the plugin bridge in ONE batched script (same
@@ -1150,6 +1204,8 @@ export function buildCreateScript(plan: CreatePlan): string {
  *            just-created variables resolve via the in-script created-ID map.
  *
  * Per-item failures are collected and surfaced without failing the batch.
+ * Each variable counts once, by #59's rule: created when at least one of its
+ * values was set, failed otherwise.
  */
 export async function applyCreates(
   connector: any,
@@ -1158,9 +1214,12 @@ export async function applyCreates(
   created: number;
   createdCollections: number;
   failed: number;
-  errors: Array<{ variableId: string; error: string }>;
-  /** A failed scope, code syntax or value on a variable that was created; not counted as failures. */
-  valueErrors: Array<{ variableId: string; error: string }>;
+  /** One per failed variable: not created, created and then a later step threw, or created with no value set. */
+  errors: ApplyError[];
+  /** Each failed scope, code syntax or value on a variable that was created, whether it counts as created or failed. */
+  valueErrors: ApplyError[];
+  /** The failed variables that exist, holding Figma's defaults. */
+  createdButFailed: Array<{ key: string; variableId: string }>;
   createdIdByKey: Map<string, string>;
   newCollections: Array<{ name: string; id: string }>;
   timedOut: boolean;
@@ -1184,13 +1243,14 @@ export async function applyCreates(
       failed: totalVars,
       errors: [
         {
-          variableId: "<create-batch>",
+          phase: "create",
           error:
             execResult?.error ??
             "Plugin executeCodeViaUI returned an error or timed out.",
         },
       ],
       valueErrors: [],
+      createdButFailed: [],
       createdIdByKey: new Map(),
       newCollections: [],
       timedOut: PLUGIN_TIMED_OUT.test(execResult?.error ?? ""),
@@ -1198,47 +1258,54 @@ export async function applyCreates(
   }
 
   const inner = execResult.result ?? execResult;
-  const errors: Array<{ variableId: string; error: string }> = [];
-  const valueErrors: Array<{ variableId: string; error: string }> = [];
   const results: any[] = inner.results ?? [];
-  const aliasFailures: any[] = inner.aliasFailures ?? [];
+  let created = 0;
+  const errors: ApplyError[] = [];
+  const valueErrors: ApplyError[] = [];
+  const createdButFailed: Array<{ key: string; variableId: string }> = [];
   for (const r of results) {
-    if (!r.success) {
-      errors.push({ variableId: r.key, error: r.error });
-    } else {
-      // A failed scope, code syntax or value on a variable that was created.
+    if (r.success) {
       for (const e of r.valueErrors ?? []) {
-        valueErrors.push({ variableId: r.key, error: e });
+        valueErrors.push({
+          phase: "create",
+          key: r.key,
+          variableId: r.id,
+          ...(e.modeId ? { modeId: e.modeId } : {}),
+          error: e.error,
+        });
       }
+      if ((r.valuesSet ?? 0) > 0) {
+        created++;
+        continue;
+      }
+      // Every planned variable comes from a token with a value, so none set
+      // means it holds Figma's defaults: the planner skipped them all, or
+      // every write failed.
+      createdButFailed.push({ key: r.key, variableId: r.id });
+      errors.push({ phase: "create", key: r.key, variableId: r.id, error: CREATED_WITH_NO_VALUE });
+    } else if (r.created) {
+      // createVariable made it, and a later step threw.
+      createdButFailed.push({ key: r.key, variableId: r.id });
+      errors.push({ phase: "create", key: r.key, variableId: r.id, error: r.error });
+    } else {
+      errors.push({ phase: "create", key: r.key, error: r.error });
     }
   }
-  for (const f of aliasFailures) {
-    errors.push({ variableId: f.key, error: f.error });
-  }
-
-  // Count each variable exactly ONCE: a variable that was created but whose
-  // alias pass failed counts as failed, not as created+failed (the previous
-  // arithmetic double-counted it across both buckets). Alias failures can
-  // repeat per mode — dedupe by variable key.
-  const aliasFailedKeys = new Set(aliasFailures.map((f) => f.key));
-  const createFailed = results.filter((r) => !r.success).length;
-  const createdOk = results.filter(
-    (r) => r.success && !aliasFailedKeys.has(r.key),
-  ).length;
 
   return {
-    created: createdOk,
+    created,
     createdCollections: (inner.createdCollections ?? []).length,
     newCollections: (inner.createdCollections ?? []).map((c: any) => ({
       name: c.name,
       id: c.id,
     })),
     timedOut: false,
-    failed: createFailed + aliasFailedKeys.size,
+    failed: results.length - created,
     errors,
     valueErrors,
-    // Alias-failed variables DO exist — keep their IDs resolvable for the
-    // later update phase.
+    createdButFailed,
+    // Every variable the script made, failed ones included, so the update
+    // phase can alias it.
     createdIdByKey: new Map(Object.entries(inner.createdIds ?? {})),
   };
 }
@@ -1261,7 +1328,7 @@ export async function applyDeletes(
 ): Promise<{
   deleted: number;
   failed: number;
-  errors: Array<{ variableId: string; error: string }>;
+  errors: ApplyError[];
 }> {
   // Diff key → live Figma variable ID.
   const figmaIdByKey = new Map<string, string>();
@@ -1276,14 +1343,15 @@ export async function applyDeletes(
 
   let deleted = 0;
   let failed = 0;
-  const errors: Array<{ variableId: string; error: string }> = [];
+  const errors: ApplyError[] = [];
 
   for (const entry of toDelete) {
     const variableId = figmaIdByKey.get(entry.path);
     if (!variableId) {
       failed++;
       errors.push({
-        variableId: entry.path,
+        phase: "delete",
+        key: entry.path,
         error: "no Figma variable ID recorded for this token — cannot delete",
       });
       continue;
@@ -1297,6 +1365,8 @@ export async function applyDeletes(
     } catch (err) {
       failed++;
       errors.push({
+        phase: "delete",
+        key: entry.path,
         variableId,
         error: err instanceof Error ? err.message : String(err),
       });
