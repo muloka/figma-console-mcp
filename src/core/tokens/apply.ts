@@ -55,17 +55,50 @@ export interface ApplyResult {
   createdButFailed: Array<{ key: string; variableId: string }>;
   /** Collections the create phase made. */
   newCollections: Array<{ name: string; id: string }>;
-  /** True when a phase's plugin call came back with the plugin's time-out error. */
+  /** True when a phase's plugin call timed out (PLUGIN_TIMED_OUT). */
   timedOut: boolean;
+  /**
+   * True when a plugin call timed out or got no answer, so no later phase ran
+   * (decision 8). Not in the reply: timedOut, notRun and applyNote say it.
+   */
+  stopped: boolean;
+  /**
+   * What didn't run after a stop, none of it counted as failed (decision 9):
+   * each later phase that had work, and every delete that wasn't attempted,
+   * whether its phase didn't run or stopped partway. Empty when nothing was
+   * skipped.
+   */
+  notRun: {
+    phases: Array<"update" | "delete">;
+    deletes: Array<{ key: string; variableId?: string }>;
+  };
 }
 
 /**
- * The plugin's own time-out ("Error: Execution timed out after <ms>ms") and
- * the relay's ("EXECUTE_CODE request timed out after <ms>ms"). Unanchored, so
- * it matches both. Neither stops the script, so its writes may still land.
+ * Any command's time-out, in the three texts it comes in (decision 8):
+ * - the plugin's, "Error: Execution timed out after <ms>ms": code.js races an
+ *   EXECUTE_CODE script against its `timeout` and answers with this, so it
+ *   arrives resolved, as `{ success: false, error }`;
+ * - the relay's, "<COMMAND> request timed out after <ms>ms": ui.html's
+ *   sendPluginCommand timer. The relay's wrappers (window.executeCode,
+ *   window.deleteVariable) catch it and resolve `{ success: false, error }`,
+ *   and the server passes that on as a result, so it arrives resolved too.
+ *   DELETE_VARIABLE's relay timer is sendPluginCommand's 15 s default, under
+ *   the server's 17 s, so this is the usual delete time-out. EXECUTE_CODE's
+ *   relay timer is as long as the server's and starts later, so its text
+ *   can't arrive before the server's own time-out: it's kept as a guard;
+ * - the server's, "WebSocket command <COMMAND> timed out after <ms>ms":
+ *   websocket-server.ts sendCommand's timer, which rejects.
+ * Unanchored, because the server may append a note to a time-out. None of
+ * them stops the plugin's work, so the write may still land.
  */
 export const PLUGIN_TIMED_OUT =
-  /Execution timed out after \d+ms|EXECUTE_CODE request timed out after \d+ms/;
+  /Execution timed out after \d+ms|\b[A-Z_]+ request timed out after \d+ms|WebSocket command [A-Z_]+ timed out after \d+ms/;
+
+/** A rejected plugin call's message: the call got no answer. */
+function rejectionMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 /**
  * The apply wrote nothing and something failed. A created variable none of
@@ -756,15 +789,25 @@ export async function applyUpdates(
   connector: any,
   updates: VariableUpdate[],
 ): Promise<
-  Pick<ApplyResult, "applied" | "failed" | "errors" | "timedOut"> & {
+  Pick<ApplyResult, "applied" | "failed" | "errors" | "timedOut" | "stopped"> & {
     succeededIds: string[];
   }
 > {
   const script = buildUpdateScript(updates);
 
-  const execResult = await connector.executeCodeViaUI(script, 30000);
+  // A rejected call got no answer: it fails the batch like a failure the
+  // plugin answered, and stops the import (decision 8).
+  let execResult: any;
+  let rejected = false;
+  try {
+    execResult = await connector.executeCodeViaUI(script, 30000);
+  } catch (err) {
+    execResult = { success: false, error: rejectionMessage(err) };
+    rejected = true;
+  }
 
   if (!execResult?.success) {
+    const timedOut = PLUGIN_TIMED_OUT.test(execResult?.error ?? "");
     return {
       applied: 0,
       failed: updates.length,
@@ -776,7 +819,8 @@ export async function applyUpdates(
             "Plugin executeCodeViaUI returned an error or timed out.",
         },
       ],
-      timedOut: PLUGIN_TIMED_OUT.test(execResult?.error ?? ""),
+      timedOut,
+      stopped: rejected || timedOut,
       succeededIds: [],
     };
   }
@@ -791,6 +835,7 @@ export async function applyUpdates(
     failed: inner.failed ?? 0,
     errors,
     timedOut: false,
+    stopped: false,
     succeededIds: (inner.results ?? [])
       .filter((r: any) => r.success)
       .map((r: any) => r.id),
@@ -1226,6 +1271,8 @@ export async function applyCreates(
   createdIdByKey: Map<string, string>;
   newCollections: Array<{ name: string; id: string }>;
   timedOut: boolean;
+  /** The call timed out or got no answer, so no later phase should run. */
+  stopped: boolean;
 }> {
   const totalVars =
     plan.newCollections.reduce((n, c) => n + c.variables.length, 0) +
@@ -1237,9 +1284,19 @@ export async function applyCreates(
 
   const script = buildCreateScript(plan);
 
-  const execResult = await connector.executeCodeViaUI(script, timeout);
+  // A rejected call got no answer: it fails the batch like a failure the
+  // plugin answered, and stops the import (decision 8).
+  let execResult: any;
+  let rejected = false;
+  try {
+    execResult = await connector.executeCodeViaUI(script, timeout);
+  } catch (err) {
+    execResult = { success: false, error: rejectionMessage(err) };
+    rejected = true;
+  }
 
   if (!execResult?.success) {
+    const timedOut = PLUGIN_TIMED_OUT.test(execResult?.error ?? "");
     return {
       created: 0,
       createdCollections: 0,
@@ -1256,7 +1313,8 @@ export async function applyCreates(
       createdButFailed: [],
       createdIdByKey: new Map(),
       newCollections: [],
-      timedOut: PLUGIN_TIMED_OUT.test(execResult?.error ?? ""),
+      timedOut,
+      stopped: rejected || timedOut,
     };
   }
 
@@ -1302,6 +1360,7 @@ export async function applyCreates(
       id: c.id,
     })),
     timedOut: false,
+    stopped: false,
     failed: results.length - created,
     errors,
     valueErrors,
@@ -1316,22 +1375,11 @@ export async function applyCreates(
 // DELETE PHASE — strategy "replace" only
 // ============================================================================
 
-/**
- * Delete Figma variables that are absent from the token file. STRICTLY
- * gated by the caller behind strategy "replace" — merge never reaches this.
- * Uses the connector's DELETE_VARIABLE bridge command (the same one behind
- * figma_delete_variable), one call per variable, with per-item error
- * isolation.
- */
-export async function applyDeletes(
-  connector: any,
+/** Each planned delete, with the live variable id when figmaDoc records one. */
+export function deleteTargets(
   toDelete: Array<{ path: string }>,
   figmaDoc: TokenDocument,
-): Promise<{
-  deleted: number;
-  failed: number;
-  errors: ApplyError[];
-}> {
+): Array<{ key: string; variableId?: string }> {
   // Diff key → live Figma variable ID.
   const figmaIdByKey = new Map<string, string>();
   for (const set of figmaDoc.sets) {
@@ -1342,38 +1390,73 @@ export async function applyDeletes(
       }
     }
   }
+  return toDelete.map((entry) => {
+    const variableId = figmaIdByKey.get(entry.path);
+    return variableId ? { key: entry.path, variableId } : { key: entry.path };
+  });
+}
 
+/**
+ * Delete Figma variables that are absent from the token file. STRICTLY
+ * gated by the caller behind strategy "replace" — merge never reaches this.
+ * Uses the connector's DELETE_VARIABLE bridge command (the same one behind
+ * figma_delete_variable), one call per variable, with per-item error
+ * isolation.
+ *
+ * It stops at the first delete that timed out or got no answer (decision 8),
+ * since the plugin may still be working on it: that delete counts as failed,
+ * and every later one is listed in notAttempted. A failure the plugin
+ * answered, such as a missing variable, doesn't stop it.
+ */
+export async function applyDeletes(
+  connector: any,
+  toDelete: Array<{ path: string }>,
+  figmaDoc: TokenDocument,
+): Promise<{
+  deleted: number;
+  failed: number;
+  errors: ApplyError[];
+  timedOut: boolean;
+  stopped: boolean;
+  notAttempted: Array<{ key: string; variableId?: string }>;
+}> {
+  const targets = deleteTargets(toDelete, figmaDoc);
   let deleted = 0;
   let failed = 0;
   const errors: ApplyError[] = [];
 
-  for (const entry of toDelete) {
-    const variableId = figmaIdByKey.get(entry.path);
+  for (const [i, { key, variableId }] of targets.entries()) {
     if (!variableId) {
       failed++;
       errors.push({
         phase: "delete",
-        key: entry.path,
+        key,
         error: "no Figma variable ID recorded for this token — cannot delete",
       });
       continue;
     }
+    // The relay answers its own time-out as a failure, so a time-out can
+    // arrive either way (see PLUGIN_TIMED_OUT).
+    let error: string | undefined;
+    let rejected = false;
     try {
       const result = await connector.deleteVariable(variableId);
-      if (result && result.success === false) {
-        throw new Error(result.error ?? "delete failed");
-      }
-      deleted++;
+      if (result && result.success === false) error = result.error ?? "delete failed";
     } catch (err) {
-      failed++;
-      errors.push({
-        phase: "delete",
-        key: entry.path,
-        variableId,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      error = rejectionMessage(err);
+      rejected = true;
+    }
+    if (error === undefined) {
+      deleted++;
+      continue;
+    }
+    failed++;
+    errors.push({ phase: "delete", key, variableId, error });
+    const timedOut = PLUGIN_TIMED_OUT.test(error);
+    if (rejected || timedOut) {
+      return { deleted, failed, errors, timedOut, stopped: true, notAttempted: targets.slice(i + 1) };
     }
   }
 
-  return { deleted, failed, errors };
+  return { deleted, failed, errors, timedOut: false, stopped: false, notAttempted: [] };
 }

@@ -67,6 +67,7 @@ import {
   buildCreatePlan,
   buildUpdatePayloads,
   composedSkipWarnings,
+  deleteTargets,
   makeAliasIdResolver,
   nothingWritten,
   type ApplyError,
@@ -120,7 +121,7 @@ TARGET FILE: Reads and writes one Figma file per call, \`fileKey\` if given, els
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
-APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error.
+APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land.
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
 
@@ -227,7 +228,10 @@ export function registerImportTokensTool(
               text: JSON.stringify({
                 error: err instanceof Error ? err.message : String(err),
                 // Only a format that isn't parsed yet gets the convert-to-DTCG
-                // hint; a refusal says what to change itself.
+                // hint; a refusal says what to change itself. A plugin call
+                // that times out or gets no answer doesn't land here: the
+                // apply phases catch it and the reply keeps the counts (#60).
+                // This hint is for any other throw after the first write.
                 ...(writes.started
                   ? {
                       hint: "The import stopped after it started writing, so some writes may have landed or may still land. Run it again with dryRun: true to see what's left.",
@@ -821,6 +825,8 @@ async function handleImport(
       createdButFailed: [],
       newCollections: [],
       timedOut: false,
+      stopped: false,
+      notRun: { phases: [], deletes: [] },
     };
 
     const createValueErrors: ApplyError[] = [];
@@ -862,17 +868,24 @@ async function handleImport(
         acc.createdButFailed.push(...createResult.createdButFailed);
         acc.newCollections.push(...createResult.newCollections);
         acc.timedOut ||= createResult.timedOut;
+        acc.stopped ||= createResult.stopped;
         for (const [key, id] of createResult.createdIdByKey) {
           createdIdByKey.set(key, id);
         }
       }
     }
 
+    // After a plugin call that timed out or got no answer, no later phase
+    // runs, or builds its payloads (decisions 8 and 9): the plugin may still
+    // be running the last script. notRun lists what had work.
+
     // 14b. UPDATE phase — value updates including alias-target updates
     //     (references resolved to { type: "VARIABLE_ALIAS", id }) AND
     //     renames (ID-matched tokens whose path moved: variable.name is set
     //     to the new '/'-joined path instead of create+delete).
-    if (updateEntries.length > 0) {
+    if (updateEntries.length > 0 && acc.stopped) {
+      acc.notRun.phases.push("update");
+    } else if (updateEntries.length > 0) {
       const updates = buildUpdatePayloads(
         updateEntries,
         figmaDoc,
@@ -898,12 +911,17 @@ async function handleImport(
         acc.failed += updateResult.failed;
         acc.errors.push(...updateResult.errors);
         acc.timedOut ||= updateResult.timedOut;
+        acc.stopped ||= updateResult.stopped;
       }
     }
 
     // 14c. DELETE phase — STRICTLY gated behind strategy "replace". Merge
     //     (the default) never deletes; it only reports Figma-only tokens.
-    if (strategy === "replace" && diff.toDelete.length > 0) {
+    //     It stops at its first delete that timed out or got no answer.
+    if (strategy === "replace" && diff.toDelete.length > 0 && acc.stopped) {
+      acc.notRun.phases.push("delete");
+      acc.notRun.deletes.push(...deleteTargets(diff.toDelete, figmaDoc));
+    } else if (strategy === "replace" && diff.toDelete.length > 0) {
       writes.started = true;
       const deleteResult = await applyDeletes(
         connector,
@@ -913,6 +931,9 @@ async function handleImport(
       acc.deleted += deleteResult.deleted;
       acc.failed += deleteResult.failed;
       acc.errors.push(...deleteResult.errors);
+      acc.timedOut ||= deleteResult.timedOut;
+      acc.stopped ||= deleteResult.stopped;
+      acc.notRun.deletes.push(...deleteResult.notAttempted);
       if (deleteResult.deleted > 0) {
         deleteWarning = `⚠️ REPLACE STRATEGY: permanently deleted ${deleteResult.deleted} Figma variable(s) that were not present in the token file. Recover via Figma's version history / Edit > Undo if this was unintended.`;
         parseWarnings.push(deleteWarning);
@@ -983,10 +1004,21 @@ async function handleImport(
                           .map((c) => JSON.stringify(c.name))
                           .join(", ")}. Their ids are in applyResult.newCollections.`
                       : null,
+                    // What stopped the import, then what it didn't run (#60).
                     applyResult.timedOut
                       ? "The plugin timed out, so some of these writes may still land."
+                      : applyResult.stopped
+                        ? "The plugin didn't answer, so the import stopped, and the write it was waiting on may or may not have landed."
+                        : null,
+                    applyResult.notRun.phases.length > 0
+                      ? `The ${applyResult.notRun.phases.join(" and ")} ${
+                          applyResult.notRun.phases.length > 1 ? "phases" : "phase"
+                        } didn't run.`
                       : null,
-                    failedApply || applyResult.timedOut
+                    applyResult.notRun.deletes.length > 0
+                      ? `${applyResult.notRun.deletes.length} delete(s) weren't attempted: they're in applyResult.notRun.deletes.`
+                      : null,
+                    failedApply || applyResult.stopped
                       ? "Run the import again with dryRun: true to see what's left."
                       : null,
                   ]
@@ -1018,6 +1050,7 @@ async function handleImport(
                   createdButFailed: applyResult.createdButFailed,
                   newCollections: applyResult.newCollections,
                   timedOut: applyResult.timedOut,
+                  notRun: applyResult.notRun,
                 }
               : null,
             warnings: parseWarnings,

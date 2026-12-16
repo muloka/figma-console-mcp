@@ -421,14 +421,16 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
     });
 
     it("the plugin call fails for every write", async () => {
-      const handler = captureImportHandler(
-        makeMockConnector(figmaState(), { failExec: () => TIMED_OUT }),
-      );
+      const connector = makeMockConnector(figmaState(), { failExec: () => TIMED_OUT });
+      const handler = captureImportHandler(connector);
       const { res, body } = await runImportRaw(handler, args());
       expect(res.isError).toBe(true);
       expect(body.success).toBe(false);
       expect(body.mode).toBe("applied");
-      expect(body.applyResult.failed).toBe(5);
+      // The create phase timed out, so the update phase didn't run (#60).
+      expect(connector.calls.map((c) => c.type)).toEqual(["create"]);
+      expect(body.applyResult.failed).toBe(3);
+      expect(body.applyResult.notRun.phases).toEqual(["update"]);
       expect(body.applyResult.timedOut).toBe(true);
       expect(body.applyNote).toContain("may still land");
       expect(body.applyNote).toContain("dryRun: true");
@@ -452,13 +454,12 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       expect(body.applyResult.timedOut).toBe(false);
     });
 
-    it("replace, where every update and delete fails", async () => {
-      const handler = captureImportHandler(
-        makeMockConnector(figmaState(), {
-          failExec: () => TIMED_OUT,
-          failDeleteIds: ["VariableID:1:11"],
-        }),
-      );
+    it("replace, where the update times out, so the delete that would fail isn't attempted", async () => {
+      const connector = makeMockConnector(figmaState(), {
+        failExec: () => TIMED_OUT,
+        failDeleteIds: ["VariableID:1:11"],
+      });
+      const handler = captureImportHandler(connector);
       const { res, body } = await runImportRaw(handler, {
         payload: JSON.stringify({
           Theme: { color: { primary: { $type: "color", $value: "#0000FF" } } },
@@ -467,8 +468,13 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
         strategy: "replace",
       });
       expect(res.isError).toBe(true);
+      // The delete phase didn't run (#60): the delete is listed, not counted as failed.
+      expect(connector.calls.map((c) => c.type)).toEqual(["update"]);
       expect(body.applyResult.deleted).toBe(0);
-      expect(body.applyResult.failed).toBe(2);
+      expect(body.applyResult.failed).toBe(1);
+      expect(body.applyResult.notRun.deletes).toEqual([
+        { key: "Theme::color.accent", variableId: "VariableID:1:11" },
+      ]);
     });
 
     it("a time-out on the update phase, after the creates landed, still succeeds", async () => {
@@ -486,7 +492,7 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
       expect(body.applyNote).toContain("may still land");
     });
 
-    it("the relay's own time-out counts too", async () => {
+    it("the relay's EXECUTE_CODE time-out text counts too (a guard: over WebSocket the server's own time-out answers first)", async () => {
       const handler = captureImportHandler(
         makeMockConnector(figmaState(), {
           failExec: () => "EXECUTE_CODE request timed out after 32000ms",
@@ -504,10 +510,12 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
         }),
       );
       const { res, body } = await runImportRaw(handler, args());
+      // An applyResult reply (#60), not the outer error, which drops the counts.
       expect(res.isError).toBe(true);
-      expect(body.error).toContain("timed out");
-      expect(body.hint).toContain("may still land");
-      expect(body.hint).toContain("dryRun: true");
+      expect(body.applyResult.timedOut).toBe(true);
+      expect(body.applyNote).toContain("may still land");
+      expect(body.applyNote).toContain("dryRun: true");
+      expect(body.hint).toBeUndefined();
     });
 
     it("an error before any write keeps the NotImplementedError hint", async () => {
