@@ -22,6 +22,7 @@
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
 import type { FormatOptions, FormatResult } from "./index.js";
+import { cssValueFor, needsQuoting } from "./css-values.js";
 
 export function formatCssVars(
   doc: TokenDocument,
@@ -325,42 +326,9 @@ function formatCssValue(value: unknown, type: string): string {
     return value;
   }
   if (typeof value === "boolean") return String(value);
+  const css = cssValueFor(value, type);
+  if (css !== null) return css;
   return JSON.stringify(value);
-}
-
-/**
- * Returns true if a string value needs to be wrapped in CSS quotes. Multi-word
- * values, values with special characters, or values that aren't pure
- * alphanumeric identifiers all need quoting.
- */
-function needsQuoting(s: string): boolean {
-  // Anything that already has quotes is fine.
-  if (/^["']/.test(s)) return false;
-  // Pure-numeric or unit-bearing values don't need quotes (they're not
-  // identifiers).
-  if (/^[\d.]+([a-z%]+)?$/.test(s)) return false;
-  // CSS keyword identifiers (single word, alphanumerics + hyphen only).
-  if (/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(s)) {
-    // Reserved CSS keywords that shouldn't be quoted (the user may have
-    // legitimately written e.g. "inherit", "currentColor", "transparent").
-    const cssKeywords = new Set([
-      "inherit",
-      "initial",
-      "unset",
-      "revert",
-      "currentColor",
-      "transparent",
-      "none",
-      "auto",
-    ]);
-    if (cssKeywords.has(s)) return false;
-    // Any other single identifier — for font-family this is OK unquoted
-    // ("Inter" works) but it's safer to quote for clarity. Keep unquoted
-    // to match the more common convention.
-    return false;
-  }
-  // Multi-word, special chars, etc. → quote.
-  return true;
 }
 
 function renderShadow(shadow: unknown): string | null {

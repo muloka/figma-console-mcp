@@ -1041,6 +1041,93 @@ describe("token sync engine", () => {
       expect(ext.figmaResolvedType).toBe("EASING");
     });
 
+    describe("current Figma EASING shape", () => {
+      const motionPayload = (resolvedType: string, value: unknown) => ({
+        collections: [{ id: "c1", name: "Motion", modes: [{ modeId: "m1", name: "Default" }], variableIds: ["v1"] }],
+        variables: [
+          { id: "v1", name: "motion/ease", resolvedType, variableCollectionId: "c1", valuesByMode: { m1: value } },
+        ],
+      });
+      const easingDoc = (value: unknown) => convertFigmaVariablesToDocument(motionPayload("EASING", value) as any);
+      const sparkOf = (token: any) => (token.extensions?.["figma-console-mcp"] as any).spring.Default;
+
+      it("exports a bezier easing, rounding Figma's float32 noise", () => {
+        const { document, warnings } = easingDoc({
+          type: "CUSTOM_CUBIC_BEZIER",
+          easingFunctionCubicBezier: { x1: 0.20000000298023224, y1: 0, x2: 0, y2: 1 },
+        });
+        expect(warnings).toEqual([]);
+        expect(document.sets[0].tokens[0].values.Default.literal).toEqual([0.2, 0, 0, 1]);
+      });
+
+      it("exports a named bezier type with its curve", () => {
+        const { document } = easingDoc({
+          type: "EASE_OUT_BACK",
+          easingFunctionCubicBezier: { x1: 0.45, y1: 1.45, x2: 0.8, y2: 1 },
+        });
+        expect(document.sets[0].tokens[0].values.Default.literal).toEqual([0.45, 1.45, 0.8, 1]);
+      });
+
+      it("keeps a spring exact in extensions, with a fallback curve and a warning", () => {
+        const { document, warnings } = easingDoc({
+          type: "BOUNCY",
+          easingFunctionSpring: { bounce: 0.6938137821521027 },
+        });
+        const token = document.sets[0].tokens[0];
+        expect(token.values.Default.literal).toEqual([0.25, 0.1, 0.25, 1.0]);
+        expect(sparkOf(token)).toEqual({ easingType: "BOUNCY", bounce: 0.6938 });
+        expect(warnings.join("\n")).toContain("a spring (BOUNCY)");
+      });
+
+      it("keeps HOLD in extensions", () => {
+        const { document } = easingDoc({ type: "HOLD" });
+        const token = document.sets[0].tokens[0];
+        expect(token.values.Default.literal).toEqual([0, 0, 1, 1]);
+        expect(sparkOf(token)).toEqual({ easingType: "HOLD" });
+      });
+
+      it("rounds TIMING float32 noise in milliseconds", () => {
+        const { document } = convertFigmaVariablesToDocument(motionPayload("TIMING", 0.30000001192092896) as any);
+        expect(document.sets[0].tokens[0].values.Default.literal).toEqual({ value: 300, unit: "ms" });
+      });
+
+      it("keeps today's string fallback for a named type that arrives without a curve", () => {
+        const { document, warnings } = easingDoc({ type: "EASE_OUT" });
+        expect(typeof document.sets[0].tokens[0].values.Default.literal).toBe("string");
+        expect(warnings.join("\n")).toContain("easingFunctionCubicBezier");
+      });
+
+      it("writes both easing shapes as CSS curves", async () => {
+        const { formatCssVars } = await import("../src/core/tokens/formatters/css-vars.js");
+        const { document } = convertFigmaVariablesToDocument({
+          collections: [{ id: "c1", name: "Motion", modes: [{ modeId: "m1", name: "Default" }], variableIds: ["v1", "v2"] }],
+          variables: [
+            {
+              id: "v1",
+              name: "motion/old",
+              resolvedType: "EASING",
+              variableCollectionId: "c1",
+              valuesByMode: { m1: { easingType: "CUSTOM_CUBIC_BEZIER", bezierValues: { p1x: 0.4, p1y: 0, p2x: 0.2, p2y: 1 } } },
+            },
+            {
+              id: "v2",
+              name: "motion/current",
+              resolvedType: "EASING",
+              variableCollectionId: "c1",
+              valuesByMode: {
+                m1: { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: 0.20000000298023224, y1: 0, x2: 0, y2: 1 } },
+              },
+            },
+          ],
+        } as any);
+        const out = formatCssVars(document, { target: { format: "css-vars" } })
+          .files.map((f) => f.content)
+          .join("\n");
+        expect(out).toContain("cubic-bezier(0.4, 0, 0.2, 1)");
+        expect(out).toContain("cubic-bezier(0.2, 0, 0, 1)");
+      });
+    });
+
     it("preserves spring EASING parameters in extensions with a warning (DTCG can't express springs)", () => {
       const payload = {
         collections: [

@@ -20,6 +20,8 @@ import {
 } from "../src/core/tokens/formatters/json.js";
 import { formatStyleDictionaryV3 } from "../src/core/tokens/formatters/style-dictionary-v3.js";
 import { formatTokensStudio } from "../src/core/tokens/formatters/tokens-studio.js";
+import { formatCssVars } from "../src/core/tokens/formatters/css-vars.js";
+import { isFunctionalExpression } from "../src/core/tokens/formatters/css-values.js";
 
 const SIMPLE_DOC: TokenDocument = {
   sets: [
@@ -351,4 +353,63 @@ describe("Dispatcher: all formats route through format()", () => {
       ).not.toThrow();
     }
   });
+});
+
+describe("CSS functions and motion values (#51 items 1 and 3)", () => {
+  const str = (path: string[], literal: string) => ({ path, type: "string", values: { Default: { literal } } });
+  const doc: TokenDocument = {
+    sets: [
+      {
+        name: "Primitives",
+        modes: ["Default"],
+        tokens: [
+          str(["motion", "ease", "out"], "cubic-bezier(0.22, 1, 0.36, 1)"),
+          str(["layout", "section", "gap"], "calc(clamp(6rem, 8vw, 10rem) * var(--space-factor))"),
+          str(["layout", "inset"], "var(--space-4)"),
+          str(["fill", "legacy"], "-webkit-gradient(linear, 0 0, 0 100%)"),
+          str(["brand", "name"], "Example Studio"),
+          str(["label", "odd"], "Hello(world"),
+          str(["label", "unbalanced"], "calc((1 + 2)"),
+          str(["label", "injected"], "var(--x); color: var(--y)"),
+          { path: ["motion", "ease", "standard"], type: "cubicBezier", values: { Default: { literal: [0.4, 0, 0.2, 1] } } },
+          { path: ["motion", "duration", "quick"], type: "duration", values: { Default: { literal: { value: 300, unit: "ms" } } } },
+        ],
+      },
+    ],
+  } as TokenDocument;
+
+  it.each([
+    ["css-vars", formatCssVars, "--"],
+    ["scss", formatScss, "$"],
+    ["tailwind-v4", formatTailwindV4, "--"],
+  ] as const)("%s writes functions unquoted, text quoted, and motion values as CSS", (name, format, sigil) => {
+    const out = format(doc, { target: { format: name } }).files.map((f) => f.content).join("\n");
+    expect(out).toContain(`${sigil}layout-section-gap: calc(clamp(6rem, 8vw, 10rem) * var(--space-factor));`);
+    expect(out).toContain(`${sigil}motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);`);
+    expect(out).toContain(`${sigil}layout-inset: var(--space-4);`);
+    expect(out).toContain(`${sigil}fill-legacy: -webkit-gradient(linear, 0 0, 0 100%);`);
+    expect(out).toContain('"Example Studio"');
+    expect(out).toContain('"Hello(world"');
+    expect(out).toContain('"calc((1 + 2)"');
+    expect(out).toContain('"var(--x); color: var(--y)"');
+    expect(out).toContain(`${sigil}motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);`);
+    expect(out).toContain(`${sigil}motion-duration-quick: 300ms;`);
+    expect(out).not.toContain("[0.4,0,0.2,1]");
+    expect(out).not.toContain('{"value"');
+  });
+
+  it.each([
+    ["cubic-bezier(0.22, 1, 0.36, 1)", true],
+    ["  var(--x)  ", true],
+    ["translate3d(0, 0, 0)", true],
+    ["calc(clamp(1rem, 2vw, 3rem) * var(--f))", true],
+    ['url("a(b.png")', true],
+    ["-webkit-gradient(linear)", true],
+    ["Hello(world", false],
+    ["calc((1 + 2)", false],
+    ["var(--x); color: var(--y)", false],
+    ["var(--a) var(--b)", false],
+    ["rgb(0 0 0) }", false],
+    ["Example Studio", false],
+  ])("isFunctionalExpression(%j) is %s", (s, expected) => expect(isFunctionalExpression(s)).toBe(expected));
 });

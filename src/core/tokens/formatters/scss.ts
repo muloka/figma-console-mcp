@@ -24,6 +24,7 @@
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
 import type { FormatOptions, FormatResult } from "./index.js";
+import { cssValueFor, needsQuoting } from "./css-values.js";
 
 export function formatScss(
   doc: TokenDocument,
@@ -264,14 +265,9 @@ function formatScssLiteral(value: unknown, type: string): string {
     return value;
   }
   if (typeof value === "boolean") return String(value);
+  const css = cssValueFor(value, type);
+  if (css !== null) return css;
   return JSON.stringify(value);
-}
-
-function needsQuoting(s: string): boolean {
-  if (/^["']/.test(s)) return false;
-  if (/^[\d.]+([a-z%]+)?$/.test(s)) return false;
-  if (/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(s)) return false;
-  return true;
 }
 
 function renderShadow(shadow: unknown): string | null {
