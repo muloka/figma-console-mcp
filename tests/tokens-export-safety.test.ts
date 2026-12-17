@@ -455,6 +455,8 @@ describe("overwrite checks", () => {
   });
 
   it("overwrites a DTCG file exported from another Figma file when it records none (#95)", async () => {
+    // The limit the export's description states: with no recorded file there is
+    // nothing to check the source against. A check added later changes this test.
     const dir = folder();
     const [file] = exported(figmaState(), { fileKey: "OTHER" });
     writeAll(dir, [
