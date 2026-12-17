@@ -744,9 +744,37 @@ describe("Figma API Tools", () => {
 							const dark = darkOf[row.variableCollectionId];
 							expect(row.selectedMode.modeId).toBe(dark);
 							expect(Object.keys(row.valuesByMode)).toEqual([dark]);
+							// The second, unfiltered pass adds modeMetadata, as before.
+							const modes = collections.find((c) => c.id === row.variableCollectionId)!.modes;
+							expect(row.modeMetadata).toEqual(modes.map((m) => ({ modeId: m.modeId, modeName: m.name })));
 						}
 					}
 				});
+			});
+
+			it("a variable whose collection is missing, or has no modes, is matched by its own mode ID", async () => {
+				mockConnector.readVariables.mockResolvedValue({
+					success: true,
+					timestamp: 1,
+					fileKey: "abc123",
+					variables: [
+						...variables,
+						variable("orphan/size", "C:missing", "FLOAT", { "m:x": 5 }),
+						variable("empty/size", "C:empty", "FLOAT", { "m:x": 0 }),
+						variable("empty/other", "C:empty", "FLOAT", { "m:y": 1 }),
+					],
+					variableCollections: [...collections, { id: "C:empty", name: "Empty", defaultModeId: "m:x", modes: [] }],
+				});
+				for (const reply of await twice({ format: "filtered", verbosity: "standard", mode: "m:x" })) {
+					const rows = reply.data.variables;
+					expect(rows.map((r: any) => r.name).sort()).toEqual(["empty/size", "orphan/size"]);
+					expect(rowNamed(rows, "orphan/size")).toEqual(
+						expect.objectContaining({ valuesByMode: { "m:x": 5 }, selectedMode: { modeId: "m:x", modeName: null } }),
+					);
+					expect(rowNamed(rows, "empty/size")).toEqual(
+						expect.objectContaining({ valuesByMode: { "m:x": 0 }, selectedMode: { modeId: "m:x", modeName: null } }),
+					);
+				}
 			});
 
 			describe("findMode and hasModeValue", () => {
