@@ -852,6 +852,7 @@ async function handleImport(
       errors: [],
       createdButFailed: [],
       newCollections: [],
+      rollbackFailed: [],
       timedOut: false,
       stopped: false,
       notRun: { phases: [], deletes: [] },
@@ -895,6 +896,7 @@ async function handleImport(
         createValueErrors.push(...createResult.valueErrors);
         acc.createdButFailed.push(...createResult.createdButFailed);
         acc.newCollections.push(...createResult.newCollections);
+        acc.rollbackFailed.push(...createResult.rollbackFailed);
         acc.timedOut ||= createResult.timedOut;
         acc.stopped ||= createResult.stopped;
         for (const [key, id] of createResult.createdIdByKey) {
@@ -1040,6 +1042,11 @@ async function handleImport(
                           .map((c) => JSON.stringify(c.name))
                           .join(", ")}. Their ids are in applyResult.newCollections.`
                       : null,
+                    applyResult.rollbackFailed.length > 0
+                      ? `${applyResult.rollbackFailed.length} new collection(s) couldn't be rolled back after their modes failed, so they may still be in file ${target.fileKey}: ${applyResult.rollbackFailed
+                          .map((c) => JSON.stringify(c.name))
+                          .join(", ")}. Their ids, and why the removal failed, are in applyResult.rollbackFailed. The next import would match each by name and add its variables to it, with the modes it was left with. Before importing again, check that each still holds no variables, because figma_delete_variable_collection deletes every variable in it, then delete it with fileKey "${target.fileKey}".`
+                      : null,
                     // What stopped the import, then what it didn't run (#60).
                     applyResult.timedOut
                       ? "The plugin timed out, so some of these writes may still land."
@@ -1086,6 +1093,9 @@ async function handleImport(
                   errors: applyResult.errors.slice(0, MAX_REPLY_ERRORS),
                   createdButFailed: applyResult.createdButFailed,
                   newCollections: applyResult.newCollections,
+                  ...(applyResult.rollbackFailed.length > 0
+                    ? { rollbackFailed: applyResult.rollbackFailed }
+                    : {}),
                   timedOut: applyResult.timedOut,
                   notRun: applyResult.notRun,
                 }

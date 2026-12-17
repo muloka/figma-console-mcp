@@ -79,6 +79,12 @@ export interface ApplyResult {
   createdButFailed: Array<{ key: string; variableId: string }>;
   /** Collections the create phase made. */
   newCollections: Array<{ name: string; id: string }>;
+  /**
+   * New collections whose modes failed and whose removal threw too, so they
+   * may still be in the file. `error` is the removal's. Not capped in the
+   * reply, unlike errors.
+   */
+  rollbackFailed: Array<{ name: string; id: string; error: string }>;
   /** True when a phase's plugin call timed out (PLUGIN_TIMED_OUT). */
   timedOut: boolean;
   /**
@@ -1189,6 +1195,7 @@ export function buildCreateScript(plan: CreatePlan): string {
     const createdIds = {};
     const createdCollections = [];
     const pendingAliases = [];
+    const rollbackFailed = [];
 
     // Each result reports facts, and the server decides what counts as
     // created: the variable's id once createVariable made it, how many of its
@@ -1254,14 +1261,25 @@ export function buildCreateScript(plan: CreatePlan): string {
       } catch (err) {
         // Roll back the orphaned collection if creation succeeded but mode
         // setup (renameMode/addMode) threw — otherwise a half-configured
-        // empty collection is left behind in the file.
+        // empty collection is left behind in the file. When the removal
+        // throws too, say so: the collection may still be in the file.
         let rolledBack = false;
+        let removeMsg = null;
         if (collection) {
-          try { collection.remove(); rolledBack = true; } catch (removeErr) {}
+          try { collection.remove(); rolledBack = true; }
+          catch (removeErr) {
+            removeMsg = String(removeErr && removeErr.message || removeErr);
+            rollbackFailed.push({ name: nc.setName, id: collection.id, error: removeMsg });
+          }
         }
-        const suffix = rolledBack ? ' (partially-created collection rolled back)' : '';
+        const msg = String(err && err.message || err);
+        const error = rolledBack
+          ? 'collection "' + nc.setName + '" creation failed (partially-created collection rolled back): ' + msg
+          : removeMsg !== null
+            ? 'collection "' + nc.setName + '" creation failed: ' + msg + ' — and removing the collection failed (' + removeMsg + '), so collection "' + nc.setName + '" may still be in the file'
+            : 'collection "' + nc.setName + '" creation failed: ' + msg;
         for (const def of nc.variables) {
-          results.push({ key: def.key, name: def.name, success: false, error: 'collection "' + nc.setName + '" creation failed' + suffix + ': ' + String(err && err.message || err) });
+          results.push({ key: def.key, name: def.name, success: false, error: error });
         }
         continue;
       }
@@ -1308,6 +1326,7 @@ export function buildCreateScript(plan: CreatePlan): string {
 
     return {
       createdCollections: createdCollections,
+      rollbackFailed: rollbackFailed,
       results: results,
       createdIds: createdIds,
     };
@@ -1353,6 +1372,8 @@ export async function applyCreates(
   createdButFailed: Array<{ key: string; variableId: string }>;
   createdIdByKey: Map<string, string>;
   newCollections: Array<{ name: string; id: string }>;
+  /** The new collections whose removal failed after their modes did. */
+  rollbackFailed: Array<{ name: string; id: string; error: string }>;
   timedOut: boolean;
   /** The call timed out or got no answer, so no later phase should run. */
   stopped: boolean;
@@ -1396,6 +1417,7 @@ export async function applyCreates(
       createdButFailed: [],
       createdIdByKey: new Map(),
       newCollections: [],
+      rollbackFailed: [],
       timedOut,
       stopped: rejected || timedOut,
     };
@@ -1441,6 +1463,11 @@ export async function applyCreates(
     newCollections: (inner.createdCollections ?? []).map((c: any) => ({
       name: c.name,
       id: c.id,
+    })),
+    rollbackFailed: (inner.rollbackFailed ?? []).map((c: any) => ({
+      name: c.name,
+      id: c.id,
+      error: c.error,
     })),
     timedOut: false,
     stopped: false,

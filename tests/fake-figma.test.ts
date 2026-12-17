@@ -479,6 +479,7 @@ describe("fake figma — the import's scripts", () => {
 
     expect(result).toEqual({
       createdCollections: [{ name: "Brand", id: "VariableCollectionId:new:0" }],
+      rollbackFailed: [],
       // valuesSet counts literal and alias values: alias's Light alias landed in pass 2.
       results: [
         { key: "Brand::color.alias", name: "color/alias", id: "VariableID:new:0", success: true, valuesSet: 2, valueErrors: [] },
@@ -564,6 +565,7 @@ describe("fake figma — the import's scripts", () => {
 
     expect(result).toEqual({
       createdCollections: [],
+      rollbackFailed: [],
       results: [
         { key: "Theme::color.new", name: "color/new", id: "VariableID:new:0", success: true, valuesSet: 2, valueErrors: [] },
       ],

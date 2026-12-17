@@ -496,6 +496,117 @@ describe("figma_import_tokens counts created variables by #59's rule (#61)", () 
 });
 
 // ============================================================================
+// A new collection whose modes failed and whose removal failed too (#89)
+// ============================================================================
+
+const ADD_MODE_FAILS = "in addMode: Limited to 1 modes only";
+
+/** throwOn: addMode throws for each set named, and removeCollection for each of `unremovable`. */
+const failModesOn =
+  (sets: string[], unremovable: string[]) =>
+  (call: FakeCall): string | undefined =>
+    call.method === "addMode" && sets.includes(call.collectionName!)
+      ? ADD_MODE_FAILS
+      : call.method === "removeCollection" && unremovable.includes(call.collectionName!)
+        ? "in remove: boom"
+        : undefined;
+
+describe("figma_import_tokens says when a new collection couldn't be rolled back (#89)", () => {
+  const brandFile = (change: (doc: any) => void = () => {}) =>
+    tokenFile((doc) => {
+      doc.Brand = { color: { base: twoModes("#FF00FF", "#00FF00") } };
+      change(doc);
+    });
+
+  it("lists the collection with its id and the removal's error, and tells the user to delete it", async () => {
+    const { body, fake } = await importInto(brandFile(), { throwOn: failModesOn(["Brand"], ["Brand"]) });
+
+    const brand = fake.snapshot().variableCollections.find((c) => c.name === "Brand")!;
+    expect(body.applyResult.rollbackFailed).toEqual([{ name: "Brand", id: brand.id, error: "in remove: boom" }]);
+    expect(body.applyResult.errors).toContainEqual({
+      phase: "create",
+      key: "Brand::color.base",
+      error:
+        'collection "Brand" creation failed: ' +
+        ADD_MODE_FAILS +
+        ' — and removing the collection failed (in remove: boom), so collection "Brand" may still be in the file',
+    });
+    expect(body.applyResult.newCollections).toEqual([]);
+    expect(brand.variableIds).toEqual([]);
+    expect(body.applyNote).toContain("couldn't be rolled back");
+    expect(body.applyNote).toContain('"Brand"');
+    expect(body.applyNote).toContain("figma_delete_variable_collection");
+    expect(body.applyNote).toContain(body.file.fileKey);
+    expect(body.success).toBe(false);
+  });
+
+  it("warns beside writes that landed, where the still-in-the-file sentence doesn't", async () => {
+    const payload = brandFile((doc) => {
+      doc.theme.color.bg.$value = "#123456";
+    });
+    const { body } = await importInto(payload, { throwOn: failModesOn(["Brand"], ["Brand"]) });
+
+    expect(body.success).toBe(true);
+    expect(body.applyResult.applied).toBeGreaterThanOrEqual(1);
+    expect(body.applyResult.rollbackFailed.map((c: any) => c.name)).toEqual(["Brand"]);
+    expect(body.applyNote).toContain("couldn't be rolled back");
+    expect(body.applyNote).not.toContain("New collection(s) still in the file");
+  });
+
+  it("lists every collection past the error cap, which cuts only the errors", async () => {
+    const payload = tokenFile((doc) => {
+      doc.Brand = { color: {} };
+      for (let i = 0; i < 11; i++) doc.Brand.color["t" + String(i).padStart(2, "0")] = twoModes("#FF00FF", "#00FF00");
+      doc.Accent = { color: { base: twoModes("#FF0000", "#0000FF") } };
+    });
+    const { body } = await importInto(payload, { throwOn: failModesOn(["Brand", "Accent"], ["Brand", "Accent"]) });
+
+    expect(body.applyResult.errors).toHaveLength(10);
+    expect(body.applyResult.errors.every((e: any) => e.key.startsWith("Brand::"))).toBe(true);
+    expect(body.applyNote).toContain("applyResult.errors shows the first 10 of 12.");
+    expect(body.applyResult.rollbackFailed.map((c: any) => c.name).sort()).toEqual(["Accent", "Brand"]);
+    expect(body.applyNote).toContain('"Brand"');
+    expect(body.applyNote).toContain('"Accent"');
+  });
+
+  it("keeps today's reply when the removal works", async () => {
+    const { body, fake } = await importInto(brandFile(), { throwOn: failModesOn(["Brand"], []) });
+
+    expect(body.applyResult).not.toHaveProperty("rollbackFailed");
+    expect(body.applyNote).not.toContain("couldn't be rolled back");
+    expect(fake.snapshot().variableCollections.find((c) => c.name === "Brand")).toBeUndefined();
+    expect(body.applyResult.errors).toContainEqual({
+      phase: "create",
+      key: "Brand::color.base",
+      error: 'collection "Brand" creation failed (partially-created collection rolled back): ' + ADD_MODE_FAILS,
+    });
+  });
+
+  it("lists only the collection whose removal failed, among three that failed in their own ways", async () => {
+    const payload = tokenFile((doc) => {
+      doc.Brand = { color: { base: twoModes("#FF00FF", "#00FF00") } };
+      doc.Accent = { color: { base: twoModes("#FF0000", "#0000FF") } };
+      doc.Extra = { color: { base: twoModes("#111111", "#222222") } };
+    });
+    const { body } = await importInto(payload, {
+      throwOn: (call) =>
+        call.method === "createVariableCollection" && call.collectionName === "Extra"
+          ? "boom-create"
+          : failModesOn(["Brand", "Accent"], ["Brand"])(call),
+    });
+
+    expect(body.applyResult.rollbackFailed.map((c: any) => c.name)).toEqual(["Brand"]);
+    const errorOf = (key: string) => body.applyResult.errors.find((e: any) => e.key === key).error;
+    expect(errorOf("Accent::color.base")).toBe(
+      'collection "Accent" creation failed (partially-created collection rolled back): ' + ADD_MODE_FAILS,
+    );
+    expect(errorOf("Extra::color.base")).toBe('collection "Extra" creation failed: boom-create');
+    expect(errorOf("Brand::color.base")).toContain("and removing the collection failed (in remove: boom)");
+  });
+});
+
+
+// ============================================================================
 // One shape for every apply error (decision 5)
 // ============================================================================
 
