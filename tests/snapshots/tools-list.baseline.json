@@ -223,6 +223,10 @@
           "default": false,
           "description": "If true, fetches additional details (fills, strokes, styles) for each selected node via figma_execute",
           "type": "boolean"
+        },
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
         }
       }
     },

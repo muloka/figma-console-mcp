@@ -1190,12 +1190,14 @@ export class FigmaWebSocketServer extends EventEmitter {
   }
 
   /**
-   * Get the current user selection in the active Figma file
+   * Get the stored selection of the named file, or of the active file when no
+   * key is given. Null when that file has no client, or when no key is given
+   * and no file is active (as under a held pin).
    */
-  getCurrentSelection(): SelectionInfo | null {
-    if (!this._activeFileKey) return null;
-    const client = this.clients.get(this._activeFileKey);
-    return client?.selection || null;
+  getCurrentSelection(fileKey?: string): SelectionInfo | null {
+    const key = fileKey ?? this._activeFileKey;
+    if (!key) return null;
+    return this.clients.get(key)?.selection ?? null;
   }
 
   /**
@@ -1351,7 +1353,7 @@ export class FigmaWebSocketServer extends EventEmitter {
    * this to decide what to do next, so it names the file asked for and every
    * file that could be targeted instead.
    */
-  private targetNotConnectedMessage(fileKey: string): string {
+  targetNotConnectedMessage(fileKey: string): string {
     const connected = this.getConnectedFiles()
       .map((f) => `"${f.fileName}" (${f.fileKey})`)
       .join(', ');

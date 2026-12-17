@@ -506,6 +506,46 @@ describe('FigmaWebSocketServer', () => {
       await expect(server.sendCommand('EXECUTE_CODE', {}, 1000, 'file-b')).resolves.toEqual({ ok: true });
     }, 10000);
 
+    test('getCurrentSelection reads the named file, the active file without a key, and null for an unknown key', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT });
+      await server.start();
+      const a = await connectClient(server, TEST_PORT, fileA);
+      const b = await connectClient(server, TEST_PORT, fileB);
+      clients.push(a, b);
+      const selA = { nodes: [{ id: '1:1', name: 'A node', type: 'FRAME' }], count: 1, page: 'Page A', timestamp: 1 };
+      const selB = { nodes: [{ id: '2:2', name: 'B node', type: 'FRAME' }], count: 1, page: 'Page B', timestamp: 2 };
+      server.setActiveFile('file-a', true);
+      for (const [ws, sel] of [[a, selA], [b, selB]] as const) {
+        const changed = new Promise((r) => server.once('selectionChange', r));
+        ws.send(JSON.stringify({ type: 'SELECTION_CHANGE', data: sel }));
+        await changed;
+      }
+      expect(server.getCurrentSelection('file-b')?.nodes[0].id).toBe('2:2');
+      expect(server.getCurrentSelection()?.nodes[0].id).toBe('1:1');
+      expect(server.getCurrentSelection('nope')).toBeNull();
+    });
+
+    test('under a held pin getCurrentSelection() is null, and a named connected file still answers', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT });
+      await server.start();
+      const a = await connectClient(server, TEST_PORT, fileA);
+      const b = await connectClient(server, TEST_PORT, fileB);
+      clients.push(a, b);
+      const selB = { nodes: [{ id: '2:2', name: 'B node', type: 'FRAME' }], count: 1, page: 'Page B', timestamp: 2 };
+      const changed = new Promise((r) => server.once('selectionChange', r));
+      b.send(JSON.stringify({ type: 'SELECTION_CHANGE', data: selB }));
+      await changed;
+
+      expect(server.setActiveFile('file-a', true)).toBe(true);
+      const disconnected = new Promise<void>((r) => server.once('fileDisconnected', () => r()));
+      await closeClient(a);
+      await disconnected;
+
+      expect(server.getActiveFileKey()).toBeNull();
+      expect(server.getCurrentSelection()).toBeNull();
+      expect(server.getCurrentSelection('file-b')?.nodes[0].id).toBe('2:2');
+    }, 10000);
+
     test('a held pin is restored when its file reconnects', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT });
       await server.start();

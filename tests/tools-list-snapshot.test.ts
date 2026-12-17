@@ -23,7 +23,7 @@ import { testRunMarker } from "./helpers/raw-stdio";
  *    - Zero tuple-shaped `items` arrays or `prefixItems` anywhere (`z.tuple()`).
  *    - Zero empty `z.any()` schemas anywhere.
  * 3. Consumer-compatible:
- *    - All 50 fileKey tools keep `inputSchema.properties.fileKey` top-level.
+ *    - All 51 fileKey tools keep `inputSchema.properties.fileKey` top-level.
  *    - `figma_get_variables` keeps `inputSchema.properties.fileUrl` top-level.
  */
 
@@ -99,6 +99,7 @@ const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_get_library_variables",
 	"figma_import_library_variable",
 	"figma_get_text_styles",
+	"figma_get_selection",
 	"figma_take_screenshot",
 	"figma_capture_screenshot",
 	"figma_get_design_system_kit",
@@ -115,6 +116,7 @@ const READ_ONLY_FILE_KEY_TOOLS = [
 	"figma_get_annotation_categories",
 	"figma_get_text_styles",
 	"figma_get_library_variables",
+	"figma_get_selection",
 	"figma_take_screenshot",
 	"figma_capture_screenshot",
 	"figma_get_design_system_kit",
@@ -398,8 +400,8 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 	});
 
 	describe("Consumer-compatible invariants", () => {
-		it("keeps inputSchema.properties.fileKey top-level on all 50 fileKey tools", () => {
-			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(50);
+		it("keeps inputSchema.properties.fileKey top-level on all 51 fileKey tools", () => {
+			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(51);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const missing: string[] = [];
 
@@ -456,8 +458,8 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(wrong).toEqual([]);
 		});
 
-		it("marks the 12 read-only fileKey tools readOnlyHint: true", () => {
-			expect(READ_ONLY_FILE_KEY_TOOLS).toHaveLength(12);
+		it("marks the 13 read-only fileKey tools readOnlyHint: true", () => {
+			expect(READ_ONLY_FILE_KEY_TOOLS).toHaveLength(13);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			for (const name of READ_ONLY_FILE_KEY_TOOLS) {
 				expect({ name, readOnlyHint: annotationsOf(byName.get(name)!).readOnlyHint }).toEqual({ name, readOnlyHint: true });

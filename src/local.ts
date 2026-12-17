@@ -1690,12 +1690,11 @@ class LocalFigmaConsoleMCP {
 						.optional()
 						.default(false)
 						.describe("If true, fetches additional details (fills, strokes, styles) for each selected node via figma_execute"),
+					fileKey: fileKeyArg,
 				}),
 			},
-			async ({ verbose }) => {
+			async ({ verbose, fileKey }) => {
 				try {
-					const selection = this.wsServer?.getCurrentSelection() ?? null;
-
 					if (!this.wsServer?.isClientConnected()) {
 						return {
 							content: [{
@@ -1708,6 +1707,22 @@ class LocalFigmaConsoleMCP {
 							isError: true,
 						};
 					}
+
+					// One file for the whole call, so a file switch can't mix two files.
+					const target = fileKey || this.wsServer.getActiveFileKey() || undefined;
+					if (fileKey && !this.wsServer.getConnectedFiles().some((f) => f.fileKey === fileKey)) {
+						return {
+							content: [{
+								type: "text",
+								text: JSON.stringify({
+									error: this.wsServer.targetNotConnectedMessage(fileKey),
+									selection: null,
+								}),
+							}],
+							isError: true,
+						};
+					}
+					const selection = this.wsServer.getCurrentSelection(target) ?? null;
 
 					if (!selection || selection.count === 0) {
 						return {
@@ -1733,7 +1748,7 @@ class LocalFigmaConsoleMCP {
 					// If verbose, fetch additional details for selected nodes
 					if (verbose && selection.nodes.length > 0 && selection.nodes.length <= 10) {
 						try {
-							const connector = await this.getDesktopConnector();
+							const connector = await this.getDesktopConnector(target);
 							const nodeIds = selection.nodes.map((n: any) => String(n.id));
 							const details = await connector.executeCodeViaUI(
 								buildSelectionDetailsScript(nodeIds),

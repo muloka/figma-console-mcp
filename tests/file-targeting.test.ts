@@ -61,4 +61,43 @@ describe("file targeting through local.ts", () => {
 			}
 		});
 	}
+
+	for (const transport of ["stdio", "http"] as const) {
+		describe(`${transport}: figma_get_selection`, () => {
+			it("reads the named file's selection and sends nothing", () => {
+				const r = result[transport]["selection:D"];
+				const body = JSON.parse(r.text);
+				expect(r.isError).toBe(false);
+				expect(body.selection[0].id).toBe("2:2");
+				expect(body.page).toBe("Page D");
+				expect(r.sent).toEqual([]);
+			});
+			it("verbose sends only to the named file", () => {
+				const r = result[transport]["selection:D:verbose"];
+				expect(r.sent.length).toBeGreaterThan(0);
+				expect(r.sent.map((s) => s.to)).toEqual(r.sent.map(() => "D"));
+			});
+			it("verbose without a key sends only to the file active when the call started", () => {
+				const r = result[transport]["selection:active:verbose"];
+				expect(r.sent.length).toBeGreaterThan(0);
+				expect(r.sent.map((s) => s.to)).toEqual(r.sent.map(() => "A"));
+			});
+			it("an empty fileKey reads the active file", () => {
+				const r = result[transport]["selection:empty-key"];
+				expect(r.isError).toBe(false);
+				expect(JSON.parse(r.text).selection[0].id).toBe("1:1");
+			});
+			it("a fileKey that isn't connected is refused and nothing is sent", () => {
+				const r = result[transport]["selection:Z"];
+				expect(r.isError).toBe(true);
+				expect(r.text).toContain("File Z is not connected");
+				expect(r.sent).toEqual([]);
+			});
+			it("a connected file with nothing selected answers with count 0 and no error", () => {
+				const r = result[transport]["selection:E"];
+				expect(r.isError).toBe(false);
+				expect(JSON.parse(r.text).count).toBe(0);
+			});
+		});
+	}
 });

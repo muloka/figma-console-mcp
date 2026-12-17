@@ -24,7 +24,13 @@ type Case = { name: string; tool: string; args: Record<string, unknown> };
 const FILES = [
 	{ fileKey: "A", fileName: "A", isActive: true },
 	{ fileKey: "D", fileName: "D", isActive: false },
+	{ fileKey: "E", fileName: "E", isActive: false },
 ];
+
+const SELECTIONS: Record<string, unknown> = {
+	A: { nodes: [{ id: "1:1", name: "A node", type: "FRAME" }], count: 1, page: "Page A", timestamp: 1 },
+	D: { nodes: [{ id: "2:2", name: "D node", type: "FRAME" }], count: 1, page: "Page D", timestamp: 2 },
+};
 
 // The tools that take fileKey, and the arguments each needs.
 const FILE_KEY_ARGS: Record<string, Record<string, unknown>> = {
@@ -51,6 +57,15 @@ for (const [tool, args] of Object.entries(FILE_KEY_ARGS)) {
 	CASES.push({ name: `${tool}:Z`, tool, args: { ...args, fileKey: "Z" } });
 }
 
+CASES.push(
+	{ name: "selection:D", tool: "figma_get_selection", args: { fileKey: "D" } },
+	{ name: "selection:D:verbose", tool: "figma_get_selection", args: { fileKey: "D", verbose: true } },
+	{ name: "selection:active:verbose", tool: "figma_get_selection", args: { verbose: true } },
+	{ name: "selection:empty-key", tool: "figma_get_selection", args: { fileKey: "" } },
+	{ name: "selection:Z", tool: "figma_get_selection", args: { fileKey: "Z" } },
+	{ name: "selection:E", tool: "figma_get_selection", args: { fileKey: "E" } },
+);
+
 let sent: Sent[] = [];
 
 const targetNotConnectedMessage = (k: string) =>
@@ -62,6 +77,7 @@ const fakeWsServer = {
 	getActiveFileKey: () => "A",
 	getConnectedFileInfo: () => ({ fileKey: "A", fileName: "A" }),
 	getConnectedFiles: () => FILES,
+	getCurrentSelection: (k?: string) => SELECTIONS[k ?? "A"] ?? null,
 	getFileEditorType: (fileKey?: string) => (fileKey === undefined || fileKey === "A" || fileKey === "D" ? "figma" : undefined),
 	shareRead: (_key: string, read: () => Promise<unknown>) => read(),
 	forgetSharedReads: () => {},
