@@ -97,6 +97,7 @@ describe("file targeting through local.ts", () => {
 				const r = result[transport]["selection:E"];
 				expect(r.isError).toBe(false);
 				expect(JSON.parse(r.text).count).toBe(0);
+				expect(r.text).toContain("Nothing is selected");
 			});
 		});
 	}

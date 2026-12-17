@@ -1708,8 +1708,6 @@ class LocalFigmaConsoleMCP {
 						};
 					}
 
-					// One file for the whole call, so a file switch can't mix two files.
-					const target = fileKey || this.wsServer.getActiveFileKey() || undefined;
 					if (fileKey && !this.wsServer.getConnectedFiles().some((f) => f.fileKey === fileKey)) {
 						return {
 							content: [{
@@ -1722,6 +1720,8 @@ class LocalFigmaConsoleMCP {
 							isError: true,
 						};
 					}
+					// One file for the whole call, so a file switch can't mix two files.
+					const target = fileKey || this.wsServer.getActiveFileKey() || undefined;
 					const selection = this.wsServer.getCurrentSelection(target) ?? null;
 
 					if (!selection || selection.count === 0) {
