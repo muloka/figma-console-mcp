@@ -3001,7 +3001,7 @@ Structured diff between two versions. Always returns a cheap page-structure diff
 figma_diff_versions({
   from_version: '2285226350723738406',
   to_version: '2332825592044334783',  // or 'current' for HEAD
-  component_ids: ['4271:9562'],        // optional — falls back to current Figma selection
+  component_ids: ['4271:9562'],        // optional — falls back to the selection in fileUrl's file
   mode: 'detailed'                     // 'summary' | 'standard' (default) | 'detailed'
 })
 ```
@@ -3017,7 +3017,7 @@ Convenience wrapper for `figma_diff_versions` with `to_version="current"` (HEAD)
 ```javascript
 figma_get_changes_since_version({
   since_version: '2332825592044334783',
-  component_ids: ['4271:9562']  // optional, falls back to selection
+  component_ids: ['4271:9562']  // optional, falls back to the selection in fileUrl's file
 })
 ```
 
@@ -3029,7 +3029,7 @@ Markdown changelog generator. Wraps `figma_diff_versions` with author enrichment
 figma_generate_changelog({
   from_version: 'vEarlier',
   to_version: 'current',
-  component_ids: ['4271:9562'],   // optional, falls back to selection
+  component_ids: ['4271:9562'],   // optional, falls back to the selection in fileUrl's file
   mode: 'standard'                // 'summary' | 'standard' (default) | 'detailed'
 })
 ```
@@ -3042,7 +3042,7 @@ Find the version that introduced a specific change to a node — answers "who/wh
 
 ```javascript
 figma_blame_node({
-  node_id: '4271:9562',                          // optional, falls back to selection
+  node_id: '4271:9562',                          // optional, falls back to the selection in fileUrl's file
   target_component_property: 'Disabled#1:2',     // OR target_child_node_id
   start_version: 'current',                      // walk backward from here
   max_versions_to_walk: 200,                     // default 200, max 500
