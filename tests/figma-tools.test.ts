@@ -190,6 +190,19 @@ describe("Figma API Tools", () => {
 	// ========================================================================
 
 	describe("figma_get_variables", () => {
+		it.each([
+			"https://www.figma.com/design/abc123/Test-File?branch-id=",
+			"https://www.figma.com/design/abc123/Test-File?branch-id=a-b",
+		])("%s is an invalid URL, and nothing is read (#103)", async (fileUrl) => {
+			const tool = server._getTool("figma_get_variables");
+			const result = await tool.handler({ fileUrl, verbosity: "summary" });
+
+			expect(result.isError).toBe(true);
+			expect(parseResult(result).error).toContain("Invalid Figma URL");
+			expect(mockConnector.readVariables).not.toHaveBeenCalled();
+			expect(mockApi.getAllVariables).not.toHaveBeenCalled();
+		});
+
 		it("prefers desktop connector over REST API", async () => {
 			const tool = server._getTool("figma_get_variables");
 			const result = await tool.handler({

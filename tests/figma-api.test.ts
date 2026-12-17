@@ -121,6 +121,50 @@ describe("extractFigmaUrlInfo", () => {
 	it("returns null for URLs without file path", () => {
 		expect(extractFigmaUrlInfo("https://www.figma.com/")).toBeNull();
 	});
+
+	// #103: one reading of ?branch-id= for extractFileKey and extractFigmaUrlInfo.
+	const P = "https://www.figma.com/design/abc123/My-File";
+
+	it.each([
+		`${P}?branch-id=`,
+		`${P}?branch-id=a-b`,
+		`${P}?branch-id=a-b&node-id=1-2`,
+		`${P}?branch-id`,
+		`${P}?branch-id=a%2Db`,
+		`${P}?branch-id=&branch-id=BR`,
+	])("gives null for %s, as extractFileKey does (#103)", (url) => {
+		expect(extractFileKey(url)).toBeNull();
+		expect(extractFigmaUrlInfo(url)).toBeNull();
+	});
+
+	it.each([
+		[P, "abc123"],
+		["https://www.figma.com/file/abc123/My-File", "abc123"],
+		["https://www.figma.com/board/abc123/Board", "abc123"],
+		["https://www.figma.com/slides/abc123/Deck", "abc123"],
+		["https://www.figma.com/design/abc123/branch/xyz789/My-File", "xyz789"],
+		["https://www.figma.com/slides/abc123/branch/xyz789/Deck", "xyz789"],
+		[`${P}?branch-id=br456&node-id=1-2`, "br456"],
+		["https://www.figma.com/board/abc123/Board?branch-id=br456", "br456"],
+		[`${P}?branch-id=%42R`, "BR"],
+		[`${P}?branch-id=BR&branch-id=`, "BR"],
+		["https://www.figma.com/design/abc123/branch/xyz789/File?branch-id=br456", "xyz789"],
+		["https://www.figma.com/design/abc123/branch/xyz789/File?branch-id=a-b", "xyz789"],
+		["https://www.figma.com/", null],
+		["not-a-url", null],
+	])("reads %s to the same file as extractFileKey (#103)", (url, expected) => {
+		expect(extractFileKey(url)).toBe(expected);
+		const info = extractFigmaUrlInfo(url);
+		expect(info ? info.branchId || info.fileKey : null).toBe(expected);
+	});
+
+	it("keeps the main key and node of a query-form branch URL", () => {
+		expect(extractFigmaUrlInfo(`${P}?branch-id=br456&node-id=1-2`)).toEqual({
+			fileKey: "abc123",
+			branchId: "br456",
+			nodeId: "1:2",
+		});
+	});
 });
 
 // ============================================================================

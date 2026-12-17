@@ -19,6 +19,19 @@ export interface FigmaAPIConfig {
 }
 
 /**
+ * Read a query-form `?branch-id=` the one way both URL parsers do: the first
+ * value, decoded. Returns undefined when the URL has none, null when the value
+ * is empty or isn't letters and digits, and the key otherwise. Callers return
+ * null on null (never fall back to the main key) and call this only after
+ * their /branch/ path match, because the path form wins.
+ */
+function readQueryBranchId(url: URL): string | null | undefined {
+  const value = url.searchParams.get('branch-id');
+  if (value === null) return undefined;
+  return /^[a-zA-Z0-9]+$/.test(value) ? value : null;
+}
+
+/**
  * Extract file key from Figma URL
  * Branch-aware: for branch URLs, in either of Figma's forms
  * (/design/KEY/branch/BRANCHKEY/Name or /design/KEY/Name?branch-id=BRANCHKEY),
@@ -45,11 +58,9 @@ export function extractFileKey(url: string): string | null {
     const match = urlObj.pathname.match(/\/(design|file|board|slides)\/([a-zA-Z0-9]+)/);
     if (!match) return null;
     // Query-form branch URLs: /design/FILE_KEY/Name?branch-id=BRANCH_KEY.
-    if (urlObj.searchParams.has('branch-id')) {
-      const branchId = urlObj.searchParams.get('branch-id') ?? '';
-      return /^[a-zA-Z0-9]+$/.test(branchId) ? branchId : null;
-    }
-    return match[2];
+    const branchId = readQueryBranchId(urlObj);
+    if (branchId === null) return null;
+    return branchId ?? match[2];
   } catch (error) {
     logger.error({ error, url }, 'Failed to extract file key from URL');
     return null;
@@ -86,6 +97,8 @@ export interface FigmaUrlInfo {
  *   -> { fileKey: 'abc123', branchId: 'xyz789', nodeId: '1:2' }
  * @example https://www.figma.com/design/abc123/My-File?branch-id=xyz789&node-id=1-2
  *   -> { fileKey: 'abc123', branchId: 'xyz789', nodeId: '1:2' }
+ * @example https://www.figma.com/design/abc123/My-File?branch-id=a-b -> null
+ *   (an empty or malformed branch-id is invalid, as in extractFileKey)
  */
 export function extractFigmaUrlInfo(url: string): FigmaUrlInfo | null {
   try {
@@ -107,7 +120,8 @@ export function extractFigmaUrlInfo(url: string): FigmaUrlInfo | null {
     if (!standardMatch) return null;
 
     const fileKey = standardMatch[2];
-    const branchId = urlObj.searchParams.get('branch-id') || undefined;
+    const branchId = readQueryBranchId(urlObj);
+    if (branchId === null) return null;
     const nodeIdParam = urlObj.searchParams.get('node-id');
     // Convert node-id from URL format (1-2) to Figma format (1:2)
     const nodeId = nodeIdParam ? nodeIdParam.replace(/-/g, ':') : undefined;
