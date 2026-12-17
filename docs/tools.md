@@ -464,7 +464,7 @@ Partial-success semantics throughout — per-variable errors don't fail the batc
 
 ## 🎨 Design System Tools
 
-> **⚠️ Most tools in this section need `FIGMA_ACCESS_TOKEN`** in your MCP client: `figma_get_styles`, `figma_get_component_for_development`, `figma_get_component_image`, `figma_get_file_data` and `figma_get_file_for_plugin` read through Figma's REST API. `figma_get_variables` and `figma_get_component` read through the plugin first and work without one.
+> **⚠️ Most tools in this section need `FIGMA_ACCESS_TOKEN`** in your MCP client: `figma_get_styles`, `figma_get_component_for_development`, `figma_get_component_image`, `figma_get_file_data` and `figma_get_file_for_plugin` read through Figma's REST API. `figma_get_variables` and `figma_get_component` read through the plugin first and work without one, except `figma_get_component`'s `format: "reconstruction"`, which reads the REST node tree.
 >
 > To create one, see [Step 1 of the Setup guide](setup.md#step-1-get-your-figma-token).
 
@@ -777,8 +777,7 @@ The exceptions:
 - `figma_get_library_components` and `figma_get_library_component_by_key`, which read a published library over the REST API;
 - `figma_scan_code_accessibility`, which reads code.
 
-- Leave `fileKey` out to use the active file, as before.
-- If that file's plugin isn't connected, the call is refused and nothing runs (`figma_take_screenshot` with a REST token may still render that same file through the REST API). The error names the file and lists the connected files with their keys. It never falls back to the active file.
+- A refusal names the file and lists the connected files with their keys.
 - `figma_get_design_system_kit` reads the tokens through the plugin in that file when the plugin is connected there, and over the REST API otherwise. Components and styles always come over the REST API.
 - A `fileUrl` for a branch names the branch, in either of Figma's forms: `/design/<key>/branch/<branch key>/<name>` or `/design/<key>/<name>?branch-id=<branch key>`.
 - `figma_list_open_files` lists the connected files and their keys.

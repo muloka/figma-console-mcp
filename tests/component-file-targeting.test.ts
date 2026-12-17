@@ -148,6 +148,16 @@ describe("figma_get_component reads the fileUrl's file", () => {
 		expect(JSON.parse(res.content[0].text)).toMatchObject({ name: "Chip", width: 320, height: 48 });
 	});
 
+	it("without a REST token, says the fileUrl's file isn't connected rather than to open the plugin", async () => {
+		const { tools, factory } = setup({ docConnected: false, noToken: true });
+		const res = await tools.figma_get_component({ fileUrl: DOC_URL, nodeId: "1:1" });
+		expect(res.isError).toBe(true);
+		expect(res.content[0].text).toContain("File DOC is not connected");
+		expect(res.content[0].text).not.toContain("see logs above");
+		expect(res.content[0].text).not.toContain("plugin in Figma Desktop to enable the plugin-based fallback");
+		expect(keysAsked(factory)).toEqual([DOC]);
+	});
+
 	it("reconstruction without a REST token is an error that says why and what to use", async () => {
 		const { tools, factory } = setup({ noToken: true });
 		const res = await tools.figma_get_component({ fileUrl: DOC_URL, nodeId: "1:1", format: "reconstruction" });

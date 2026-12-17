@@ -1717,6 +1717,8 @@ describe("Version Tools", () => {
 					expect(nodeIdsFetched()).not.toContain("777:7");
 					expect(notUsedNotes(data.notes)).toEqual([NOT_USED_NOTE]);
 					expect(data.notes.some((n: string) => n.includes("Auto-scoped"))).toBe(false);
+					// Selecting again in the active file wouldn't help, so no note asks for it.
+					expect(data.notes.some((n: string) => n.includes("have a node selected"))).toBe(false);
 				});
 			}
 

@@ -671,8 +671,12 @@ export function registerVersionTools(
 			const notes: string[] = [];
 			const hasScopedNodes = !!(component_ids && component_ids.length > 0);
 			if (!hasScopedNodes) {
+				// With another file's selection set aside, selecting again wouldn't help:
+				// the note below says why, so this one asks only for component_ids.
 				notes.push(
-					"Only page-structure diff returned. Pass component_ids to get per-component analysis (added/removed children, property changes, binding changes), or have a node selected in Figma when you call.",
+					unusedSelection
+						? "Only page-structure diff returned. Pass component_ids to get per-component analysis (added/removed children, property changes, binding changes)."
+						: "Only page-structure diff returned. Pass component_ids to get per-component analysis (added/removed children, property changes, binding changes), or have a node selected in Figma when you call.",
 				);
 			}
 			if (usedSelection) {

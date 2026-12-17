@@ -2557,6 +2557,9 @@ export function registerFigmaAPITools(
 				// Metadata only. The plugin's GET_COMPONENT result carries no geometry or
 				// layout, so building a reconstruction spec from it produced 50x50
 				// placeholder nodes. Reconstruction always uses the REST node tree below.
+				// Why the plugin path failed, for the reply when REST can't stand in:
+				// "File … is not connected" names the file and the connected ones.
+				let pluginError: string | null = null;
 				if (getDesktopConnector && format !== "reconstruction") {
 					try {
 						logger.info({ nodeId }, "Attempting to get component via Desktop Bridge plugin UI");
@@ -2632,6 +2635,7 @@ export function registerFigmaAPITools(
 							};
 						}
 					} catch (desktopError) {
+						pluginError = desktopError instanceof Error ? desktopError.message : String(desktopError);
 						logger.warn({ error: desktopError, nodeId }, "Desktop Bridge plugin failed, falling back to REST API");
 					}
 				}
@@ -2652,13 +2656,16 @@ export function registerFigmaAPITools(
 							"The " + PLUGIN_NAME + " plugin can't substitute here: its component lookup returns metadata only. For token-free structured data, use figma_get_component_for_development_deep.",
 						);
 					}
-					const dbStatus = getDesktopConnector
-						? "Failed (see logs above)"
-						: "Not available";
+					const dbStatus = !getDesktopConnector
+						? "Not available"
+						: pluginError ?? "Failed (see logs above)";
 					throw restAuthError(
 						"Cannot retrieve component data. Both the " + PLUGIN_NAME + " plugin and REST API are unavailable.",
 						`${PLUGIN_NAME} plugin: ${dbStatus}; REST API: ${errorMessage}`,
-						"Alternatively: open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop to enable the plugin-based fallback.",
+						// The plugin's own error says what to do (which file to open it in).
+						pluginError
+							? undefined
+							: "Alternatively: open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma Desktop to enable the plugin-based fallback.",
 					);
 				}
 
