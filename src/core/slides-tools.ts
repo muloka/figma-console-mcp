@@ -1,6 +1,7 @@
 import { PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { fileKeyArg } from "./write-tools.js";
 import { createChildLogger } from "./logger.js";
 
 const logger = createChildLogger({ component: "slides-tools" });
@@ -87,7 +88,7 @@ function slidesReply(result: unknown): {
  */
 export function registerSlidesTools(
 	server: McpServer,
-	getDesktopConnector: () => Promise<any>,
+	getDesktopConnector: (fileKey?: string) => Promise<any>,
 ): void {
 	// ============================================================================
 	// READ TOOLS — Query slide data
@@ -229,11 +230,11 @@ export function registerSlidesTools(
 		"figma_get_text_styles",
 		{
 			description: `Get all local text styles in the current file. Returns style IDs, names, font info, and sizes. Use these IDs when setting textStyleId on text nodes via figma_execute.`,
-			inputSchema: z.object({}),
+			inputSchema: z.object({ fileKey: fileKeyArg }),
 		},
-		async () => {
+		async ({ fileKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.getTextStyles();
 				return slidesReply(result);
 			} catch (error) {

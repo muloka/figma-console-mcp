@@ -2966,7 +2966,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 
 		// Register Library Variable Tools (Plugin-API based — list + import variables
 		// from subscribed team libraries; works on every Figma plan, no Enterprise needed)
-		registerLibraryVariableTools(server, () => this.getDesktopConnector(), {
+		registerLibraryVariableTools(server, (fileKey) => this.getDesktopConnector(fileKey), {
 			onVariableWrite: () => this.invalidateVariablesCache(),
 		});
 
@@ -3019,13 +3019,13 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		// Register Annotation tools (read/write design annotations via Desktop Bridge)
 		registerAnnotationTools(
 			server,
-			() => this.getDesktopConnector(),
+			(fileKey) => this.getDesktopConnector(fileKey),
 		);
 
 		// Register Deep Component tools (full Plugin API tree extraction for code generation)
 		registerDeepComponentTools(
 			server,
-			() => this.getDesktopConnector(),
+			(fileKey) => this.getDesktopConnector(fileKey),
 		);
 
 		// Register FigJam-specific tools (sticky notes, connectors, tables, etc.)
@@ -3037,12 +3037,12 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 		// Register Figma Slides tools (slide management, transitions, content)
 		registerSlidesTools(
 			server,
-			() => this.getDesktopConnector(),
+			(fileKey) => this.getDesktopConnector(fileKey),
 		);
 
 		registerSlotTools(
 			server,
-			() => this.getDesktopConnector(),
+			(fileKey) => this.getDesktopConnector(fileKey),
 		);
 
 		// MCP Apps - gated behind ENABLE_MCP_APPS env var

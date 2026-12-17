@@ -14,8 +14,6 @@ const REFUSAL = (tool: string) =>
 	`[figma-console-mcp] ${tool} works on variables, and FigJam files have none. Open a Figma design or Slides file, or pass its fileKey.`;
 const REFUSAL_NO_FILEKEY = (tool: string) =>
 	`[figma-console-mcp] ${tool} works on variables, and FigJam files have none. It runs in the active file: switch to a Figma design or Slides file with figma_navigate, then try again.`;
-// The guarded tool whose input has no fileKey parameter.
-const NO_FILEKEY = ["figma_import_library_variable"];
 
 function setup(types: Record<string, string>, active: string | undefined) {
 	const spies: Record<string, jest.Mock> = {};
@@ -147,7 +145,7 @@ describe("local.ts editor guards", () => {
 		expect(result.missing).toEqual({ stdio: [], http: [] });
 		for (const transport of ["stdio", "http"]) {
 			expect(result.refusals[transport]).toEqual(
-				VARIABLE_TOOLS.map((t) => ({ tool: t, isError: true, error: NO_FILEKEY.includes(t) ? REFUSAL_NO_FILEKEY(t) : REFUSAL(t) })),
+				VARIABLE_TOOLS.map((t) => ({ tool: t, isError: true, error: REFUSAL(t) })),
 			);
 			expect(result.unguardedRan[transport]).toBe(true);
 		}
@@ -164,6 +162,19 @@ describe("local.ts editor guards", () => {
 			// tokens.config.json names design file D while FigJam B is active: not refused, and the read went to D.
 			expect(configTarget[transport].error).not.toBe(REFUSAL("figma_import_tokens"));
 			expect(configTarget[transport].sentTo).toEqual(["D"]);
+		}
+	});
+
+	it("figma_import_library_variable runs for a design fileKey while a FigJam board is active", () => {
+		const out = execFileSync(
+			process.execPath,
+			["--import", "tsx", "tests/helpers/editor-guards.ts", testRunMarker()],
+			{ cwd: join(__dirname, ".."), env: childEnv(), encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] },
+		);
+		const { libraryTarget } = JSON.parse(out);
+		for (const transport of ["stdio", "http"]) {
+			expect(libraryTarget[transport].error).not.toBe(REFUSAL("figma_import_library_variable"));
+			expect(libraryTarget[transport].sentTo).toEqual(["D"]);
 		}
 	});
 });

@@ -13,6 +13,7 @@
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { fileKeyArg } from "./write-tools.js";
 import type { FigmaAPI } from "./figma-api.js";
 import type { IFigmaConnector } from "./figma-connector.js";
 import { extractVisualSpec } from "./design-system-tools.js";
@@ -469,7 +470,7 @@ function unwrapExecuteEnvelope(
 
 export function registerLibraryVariableTools(
 	server: McpServer,
-	getDesktopConnector: () => Promise<IFigmaConnector>,
+	getDesktopConnector: (fileKey?: string) => Promise<IFigmaConnector>,
 	options?: LibraryVariableToolsOptions,
 ): void {
 	// --------------------------------------------------------------------
@@ -495,6 +496,7 @@ export function registerLibraryVariableTools(
 
 **REQUIRES** the ${PLUGIN_NAME} plugin to be running in Figma Desktop.`,
 			inputSchema: z.object({
+				fileKey: fileKeyArg,
 				libraryName: z
 					.string()
 					.optional()
@@ -515,9 +517,9 @@ export function registerLibraryVariableTools(
 					),
 			}),
 		},
-		async ({ libraryName, collectionName, resolvedType }) => {
+		async ({ fileKey, libraryName, collectionName, resolvedType }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 
 				// Script runs inside Plugin sandbox; receives no external bindings.
 				// Build a result array and return it for the bridge to forward.
@@ -686,6 +688,7 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 
 **REQUIRES** the ${PLUGIN_NAME} plugin and that the source library is subscribed by the current file (otherwise importVariableByKeyAsync rejects).`,
 			inputSchema: z.object({
+				fileKey: fileKeyArg,
 				variableKey: z
 					.string()
 					.min(1)
@@ -694,9 +697,9 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 					),
 			}),
 		},
-		async ({ variableKey }) => {
+		async ({ fileKey, variableKey }) => {
 			try {
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 
 				const script = `
 					if (!figma.variables || typeof figma.variables.importVariableByKeyAsync !== 'function') {

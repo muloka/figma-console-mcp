@@ -3,7 +3,8 @@
  * is a FigJam board, B, and prints which VARIABLE_TOOLS are missing and what
  * each one answers. Any other file key is a design file. It also prints what
  * figma_import_tokens answers when a tokens.config.json names design file D,
- * and which files that call sent commands to.
+ * and which files that call sent commands to. And what
+ * figma_import_library_variable answers, and where it sends, with fileKey D.
  *
  * Executed via `tsx` from Jest, like write-invalidation.ts.
  */
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
 	const refusals: Record<string, unknown[]> = {};
 	const unguardedRan: Record<string, boolean> = {};
 	const configTarget: Record<string, unknown> = {};
+	const libraryTarget: Record<string, unknown> = {};
 	const dir = mkdtempSync(join(tmpdir(), "editor-guards-config-"));
 	const configPath = join(dir, "tokens.config.json");
 	writeFileSync(configPath, JSON.stringify({ figmaFile: "D" }), "utf-8");
@@ -69,9 +71,13 @@ async function main(): Promise<void> {
 		const imported = await tools.figma_import_tokens.executor({ configPath, format: "dtcg", payload, dryRun: true }, {});
 		const body = JSON.parse(imported.content[0].text);
 		configTarget[transport] = { error: body.error ?? null, sentTo: [...sentTo] };
+		// fileKey names design file D while FigJam B is active: the library import runs, and its command goes to D.
+		sentTo.length = 0;
+		const library = await tools.figma_import_library_variable.executor({ variableKey: "key-1", fileKey: "D" }, {});
+		libraryTarget[transport] = { error: JSON.parse(library.content[0].text).error ?? null, sentTo: [...sentTo] };
 	}
 	rmSync(dir, { recursive: true, force: true });
-	process.stdout.write(JSON.stringify({ missing, refusals, unguardedRan, configTarget }) + "\n", () => process.exit(0));
+	process.stdout.write(JSON.stringify({ missing, refusals, unguardedRan, configTarget, libraryTarget }) + "\n", () => process.exit(0));
 }
 
 main().catch((err) => {

@@ -13,19 +13,21 @@
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { fileKeyArg } from "./write-tools.js";
 import { createChildLogger } from "./logger.js";
 
 const logger = createChildLogger({ component: "deep-component-tools" });
 
 export function registerDeepComponentTools(
 	server: McpServer,
-	getDesktopConnector: () => Promise<any>,
+	getDesktopConnector: (fileKey?: string) => Promise<any>,
 ): void {
 	server.registerTool(
 		"figma_get_component_for_development_deep",
 		{
 			description: "Get a deeply nested component tree with full visual properties, resolved design token names, instance references, prototype interactions, and annotations at every level. Uses the Figma Plugin API through the " + PLUGIN_NAME + " plugin for unlimited depth traversal — essential for complex components like data tables, nested menus, date pickers, and compound form fields where the standard depth-4 REST API tool misses deeper structure. Returns boundVariables resolved to actual token names (not just IDs), mainComponent references for INSTANCE nodes, and reactions for interaction states. Requires the " + PLUGIN_NAME + " plugin. For simpler components (depth ≤ 4), use figma_get_component_for_development instead.",
 			inputSchema: z.object({
+				fileKey: fileKeyArg,
 				nodeId: z
 					.string()
 					.describe("Component node ID to extract (e.g., '695:313')"),
@@ -35,12 +37,12 @@ export function registerDeepComponentTools(
 				).describe("Maximum tree depth to traverse (default: 10, max: 20). Use higher values for deeply nested components."),
 			}),
 		},
-		async ({ nodeId, depth = 10 }) => {
+		async ({ fileKey, nodeId, depth = 10 }) => {
 			try {
 				const clampedDepth = Math.min(Math.max(depth, 1), 20);
 				logger.info({ nodeId, depth: clampedDepth }, "Deep component extraction");
 
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.deepGetComponent(nodeId, clampedDepth);
 
 				if (!result || (result.success === false)) {
@@ -108,16 +110,17 @@ export function registerDeepComponentTools(
 		{
 			description: "Analyze a Figma COMPONENT_SET to extract variant state machine and cross-variant diffs for code generation. Returns: (1) variant axes (size, state) with all values, (2) CSS pseudo-class mappings for interaction states (hover→:hover, focus→:focus-visible, disabled→:disabled, error→[aria-invalid]), (3) visual diff from default state per variant (only changed properties — fill token, stroke token, stroke weight, text color, opacity, effects, visibility), (4) component property definitions mapped to code props (BOOLEAN→boolean, TEXT→string, INSTANCE_SWAP→slot/ReactNode), and (5) slots — Figma SLOT properties (name, preferredValues = the components a slot accepts, and limitViolations) to implement as named slots / children props (React {children} or named ReactNode; Web Components <slot name>). Use this on the parent COMPONENT_SET node, not individual variants. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
+				fileKey: fileKeyArg,
 				nodeId: z
 					.string()
 					.describe("COMPONENT_SET node ID (the parent of all variants, e.g., '214:274')"),
 			}),
 		},
-		async ({ nodeId }) => {
+		async ({ fileKey, nodeId }) => {
 			try {
 				logger.info({ nodeId }, "Analyzing component set");
 
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.analyzeComponentSet(nodeId);
 
 				if (!result || (result.success === false)) {

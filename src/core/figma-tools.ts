@@ -3901,6 +3901,7 @@ export function registerFigmaAPITools(
 		{
 			description: "Update component properties on a component instance. IMPORTANT: Use this tool instead of trying to edit text nodes directly when working with component instances. Components often expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content. SLOT properties CANNOT be set here — use figma_append_to_slot to populate slot content. Direct text node editing may fail silently if the component uses properties. This tool handles the #nodeId suffix pattern automatically. Requires a connection to the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
+				fileKey: fileKeyArg,
 				nodeId: z
 					.string()
 					.describe(
@@ -3915,7 +3916,7 @@ export function registerFigmaAPITools(
 					),
 			}),
 		},
-		async ({ nodeId, properties }) => {
+		async ({ fileKey, nodeId, properties }) => {
 			try {
 				logger.info({ nodeId, properties: Object.keys(properties) }, "Setting instance properties via Desktop Bridge");
 
@@ -3923,7 +3924,7 @@ export function registerFigmaAPITools(
 
 				// Use the connector abstraction (WebSocket transport)
 				if (getDesktopConnector) {
-					const connector = await getDesktopConnector();
+					const connector = await getDesktopConnector(fileKey);
 					logger.info({ transport: connector.getTransportType?.() || 'unknown' }, "Instance properties via connector");
 					result = await connector.setInstanceProperties(nodeId, properties);
 				}

@@ -13,6 +13,7 @@
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { fileKeyArg } from "./write-tools.js";
 import { createChildLogger } from "./logger.js";
 
 const logger = createChildLogger({ component: "annotation-tools" });
@@ -101,7 +102,7 @@ export function isNoPluginError(err: unknown): boolean {
 
 export function registerAnnotationTools(
 	server: McpServer,
-	getDesktopConnector: () => Promise<any>,
+	getDesktopConnector: (fileKey?: string) => Promise<any>,
 ): void {
 	// -----------------------------------------------------------------------
 	// Tool: figma_get_annotations
@@ -111,6 +112,7 @@ export function registerAnnotationTools(
 		{
 			description: "Read annotations from a Figma node. Annotations are designer-authored specs attached to nodes — they can include notes (plain text or markdown), pinned design properties (fills, width, fontSize, etc.), and category labels. Use this to discover animation timings, interaction specs, accessibility requirements, and other implementation details that designers annotate directly on the design. Set include_children=true to get annotations from child nodes too (useful for full component documentation). Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
+				fileKey: fileKeyArg,
 				nodeId: z
 					.string()
 					.describe("Node ID to read annotations from (e.g., '695:313')"),
@@ -124,11 +126,11 @@ export function registerAnnotationTools(
 				).describe("How many levels deep to traverse when include_children is true (default: 1, max recommended: 5)"),
 			}),
 		},
-		async ({ nodeId, include_children = false, depth = 1 }) => {
+		async ({ fileKey, nodeId, include_children = false, depth = 1 }) => {
 			try {
 				logger.info({ nodeId, include_children, depth }, "Getting annotations");
 
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.getAnnotations(
 					nodeId,
 					include_children,
@@ -179,6 +181,7 @@ export function registerAnnotationTools(
 		{
 			description: "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Requires the " + PLUGIN_NAME + " plugin. This operation is undoable in Figma (Cmd+Z).",
 			inputSchema: z.object({
+				fileKey: fileKeyArg,
 				nodeId: z
 					.string()
 					.describe("Node ID to write annotations to (e.g., '695:313')"),
@@ -198,11 +201,11 @@ export function registerAnnotationTools(
 					.describe("'replace' (default) overwrites all existing annotations. 'append' adds new annotations while keeping existing ones."),
 			}),
 		},
-		async ({ nodeId, annotations, mode = "replace" }) => {
+		async ({ fileKey, nodeId, annotations, mode = "replace" }) => {
 			try {
 				logger.info({ nodeId, count: annotations.length, mode }, "Setting annotations");
 
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.setAnnotations(nodeId, annotations, mode);
 
 				if (!result || (result.success === false)) {
@@ -251,13 +254,13 @@ export function registerAnnotationTools(
 		"figma_get_annotation_categories",
 		{
 			description: "List available annotation categories in the current Figma file. Categories group annotations by purpose (e.g., interactions, accessibility, development notes). Use the returned category IDs when creating annotations with figma_set_annotations. Each category has an id, label, color and isPreset (true for Figma's four built-in categories). Requires the " + PLUGIN_NAME + " plugin.",
-			inputSchema: z.object({}),
+			inputSchema: z.object({ fileKey: fileKeyArg }),
 		},
-		async () => {
+		async ({ fileKey }) => {
 			try {
 				logger.info("Getting annotation categories");
 
-				const connector = await getDesktopConnector();
+				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.getAnnotationCategories();
 
 				if (!result || (result.success === false)) {

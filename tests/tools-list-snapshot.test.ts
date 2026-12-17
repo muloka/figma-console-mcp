@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { TOOL_KINDS } from "../src/core/tool-annotations";
+import { testRunMarker } from "./helpers/raw-stdio";
 
 /**
  * Full `tools/list` Snapshot & Schema Invariants Test
@@ -22,7 +23,7 @@ import { TOOL_KINDS } from "../src/core/tool-annotations";
  *    - Zero tuple-shaped `items` arrays or `prefixItems` anywhere (`z.tuple()`).
  *    - Zero empty `z.any()` schemas anywhere.
  * 3. Consumer-compatible:
- *    - All 33 fileKey tools keep `inputSchema.properties.fileKey` top-level.
+ *    - All 50 fileKey tools keep `inputSchema.properties.fileKey` top-level.
  *    - `figma_get_variables` keeps `inputSchema.properties.fileUrl` top-level.
  */
 
@@ -49,10 +50,7 @@ const MAX_PREFIXED_NAME_LEN = 64;
 const MAX_TOOL_NAME_LEN = MAX_PREFIXED_NAME_LEN - MCP_PREFIX_BUDGET; // 44 chars
 const EXPECTED_TOOL_COUNT = 112;
 
-/**
- * The 33 tools that must expose top-level `fileKey`: the 31 registered by
- * `registerWriteTools`, and the two token tools.
- */
+/** Every tool that exposes a top-level `fileKey`. */
 const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_execute",
 	"figma_update_variable",
@@ -87,10 +85,40 @@ const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_audit_component_accessibility",
 	"figma_import_tokens",
 	"figma_export_tokens",
+	"figma_create_slot",
+	"figma_add_slot_property",
+	"figma_append_to_slot",
+	"figma_reset_slot",
+	"figma_get_slots",
+	"figma_set_instance_properties",
+	"figma_set_annotations",
+	"figma_get_annotations",
+	"figma_get_annotation_categories",
+	"figma_analyze_component_set",
+	"figma_get_component_for_development_deep",
+	"figma_get_library_variables",
+	"figma_import_library_variable",
+	"figma_get_text_styles",
+	"figma_take_screenshot",
+	"figma_capture_screenshot",
+	"figma_get_design_system_kit",
 ] as const;
 
-/** The two fileKey tools in the list above that only read (compute audits). */
-const READ_ONLY_FILE_KEY_TOOLS = ["figma_lint_design", "figma_audit_component_accessibility"];
+/** The fileKey tools in the list above that only read. */
+const READ_ONLY_FILE_KEY_TOOLS = [
+	"figma_lint_design",
+	"figma_audit_component_accessibility",
+	"figma_get_slots",
+	"figma_analyze_component_set",
+	"figma_get_component_for_development_deep",
+	"figma_get_annotations",
+	"figma_get_annotation_categories",
+	"figma_get_text_styles",
+	"figma_get_library_variables",
+	"figma_take_screenshot",
+	"figma_capture_screenshot",
+	"figma_get_design_system_kit",
+];
 
 const STRUCTURAL_SCHEMA_KEYS = [
 	"type",
@@ -238,7 +266,7 @@ function dumpLiveToolsList(extraEnv: Record<string, string> = {}): ToolDefinitio
 
 	const outFile = join(tmpdir(), `tools-list-${process.pid}-${Date.now()}.json`);
 	try {
-		execFileSync(TSX_BIN, [HELPER_PATH, outFile], {
+		execFileSync(TSX_BIN, [HELPER_PATH, outFile, testRunMarker()], {
 			cwd: REPO_ROOT,
 			env,
 			stdio: ["ignore", "pipe", "pipe"],
@@ -370,8 +398,8 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 	});
 
 	describe("Consumer-compatible invariants", () => {
-		it("keeps inputSchema.properties.fileKey top-level on all 33 fileKey tools", () => {
-			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(33);
+		it("keeps inputSchema.properties.fileKey top-level on all 50 fileKey tools", () => {
+			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(50);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const missing: string[] = [];
 
@@ -387,6 +415,14 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 				}
 			}
 			expect(missing).toEqual([]);
+		});
+
+		it("lists every tool that takes fileKey", () => {
+			const withFileKey = tools
+				.filter((t) => "fileKey" in ((t.inputSchema.properties as Record<string, unknown> | undefined) ?? {}))
+				.map((t) => t.name)
+				.sort();
+			expect(withFileKey).toEqual([...WRITE_TOOLS_WITH_FILE_KEY].sort());
 		});
 
 		it("keeps inputSchema.properties.fileUrl top-level on figma_get_variables", () => {
@@ -412,15 +448,16 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(issues).toEqual([]);
 		});
 
-		it("keeps the 31 mutating fileKey tools readOnlyHint: false", () => {
+		it("keeps the 38 mutating fileKey tools readOnlyHint: false", () => {
 			const mutating = WRITE_TOOLS_WITH_FILE_KEY.filter((n) => !READ_ONLY_FILE_KEY_TOOLS.includes(n));
-			expect(mutating).toHaveLength(31);
+			expect(mutating).toHaveLength(38);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const wrong = mutating.filter((n) => annotationsOf(byName.get(n)!).readOnlyHint !== false);
 			expect(wrong).toEqual([]);
 		});
 
-		it("marks the two fileKey audits readOnlyHint: true", () => {
+		it("marks the 12 read-only fileKey tools readOnlyHint: true", () => {
+			expect(READ_ONLY_FILE_KEY_TOOLS).toHaveLength(12);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			for (const name of READ_ONLY_FILE_KEY_TOOLS) {
 				expect({ name, readOnlyHint: annotationsOf(byName.get(name)!).readOnlyHint }).toEqual({ name, readOnlyHint: true });

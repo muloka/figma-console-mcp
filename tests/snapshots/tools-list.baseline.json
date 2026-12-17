@@ -3079,6 +3079,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "ID of the INSTANCE node to update (e.g., '1:234'). Must be a component instance, not a regular frame."
@@ -4310,6 +4314,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "libraryName": {
           "description": "Optional: filter by library name (case-insensitive substring match). E.g., 'Northright' or 'Altitude'.",
           "type": "string"
@@ -4344,6 +4352,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "variableKey": {
           "type": "string",
           "minLength": 1,
@@ -4431,6 +4443,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "Node ID to read annotations from (e.g., '695:313')"
@@ -4464,6 +4480,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "Node ID to write annotations to (e.g., '695:313')"
@@ -4568,7 +4588,12 @@
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "properties": {}
+      "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        }
+      }
     },
     "annotations": {
       "readOnlyHint": true,
@@ -4584,6 +4609,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "Component node ID to extract (e.g., '695:313')"
@@ -4612,6 +4641,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "COMPONENT_SET node ID (the parent of all variants, e.g., '214:274')"
@@ -5190,7 +5223,12 @@
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "properties": {}
+      "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        }
+      }
     },
     "annotations": {
       "readOnlyHint": true,
@@ -5675,6 +5713,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "The COMPONENT node ID to add a slot to"
@@ -5719,6 +5761,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "COMPONENT, COMPONENT_SET, or INSTANCE node ID"
@@ -5742,6 +5788,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "slotId": {
           "description": "Direct SlotNode ID (from figma_get_slots)",
           "type": "string"
@@ -5808,6 +5858,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "slotId": {
           "description": "Direct SlotNode ID",
           "type": "string"
@@ -5836,6 +5890,10 @@
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "fileKey": {
+          "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",
+          "type": "string"
+        },
         "nodeId": {
           "type": "string",
           "description": "COMPONENT or COMPONENT_SET node ID"
