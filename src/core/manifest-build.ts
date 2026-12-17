@@ -2,9 +2,10 @@
  * The one design-system manifest build the four manifest tools share
  * (summary, component search, component details, token values).
  *
- * A build is pinned to the active file when it starts: the variable read and
- * the component scan both go to that file, through a connector bound to it, so
- * a file switch mid-build can't mix two files' data. It takes the file's
+ * A build is pinned when it starts to the file it's given, or else to the
+ * active file: the variable read and the component scan both go to that file,
+ * through a connector bound to it, so a file switch mid-build can't mix two
+ * files' data. Each file has its own cache entry. A build takes its file's
  * generation before it reads and stores through the cache's `setIfCurrent`, so
  * a build that an invalidation of its file overtook still returns its manifest
  * but never becomes the cached state.
@@ -25,7 +26,8 @@ export interface ManifestBuildDeps {
 	manifestCache: DesignSystemManifestCache;
 	/** With a file key, a connector bound to that file; without one, the active file's. */
 	getConnector: (fileKey?: string) => Promise<IFigmaConnector>;
-	getCurrentFileUrl: () => string | null;
+	/** With a file key, that file's URL; without one, the active file's. Null when there's none. */
+	getFileUrl: (fileKey?: string) => string | null;
 }
 
 export interface ManifestBuildResult {
@@ -39,9 +41,10 @@ export interface ManifestBuildResult {
 }
 
 /**
- * Returns the active file's manifest from the cache, or builds it.
+ * Returns a file's manifest from the cache, or builds it: the file `fileKey`
+ * names, or the active file without one (an empty key is none).
  *
- * `forceRefresh` invalidates the file first, which also ends its shared reads,
+ * `forceRefresh` invalidates that file first, which also ends its shared reads,
  * so the forced build never joins a read that started before it, and a build
  * already in flight can't store over it. A build is cached only when both
  * fetches succeeded and the file has a real key; otherwise, or when an
@@ -49,15 +52,18 @@ export interface ManifestBuildResult {
  */
 export async function ensureManifest(
 	deps: ManifestBuildDeps,
-	opts: { forceRefresh?: boolean } = {},
+	opts: { forceRefresh?: boolean; fileKey?: string } = {},
 ): Promise<ManifestBuildResult> {
-	const { manifestCache, getConnector, getCurrentFileUrl } = deps;
-	const currentUrl = getCurrentFileUrl();
+	const { manifestCache, getConnector, getFileUrl } = deps;
+	// A file key given is the file. Without one, the active file's key is read
+	// once, here, from its URL.
+	const currentUrl = opts.fileKey ? getFileUrl(opts.fileKey) : getFileUrl();
 	// extractFileKey is branch-aware: on /design/KEY/branch/BRANCH_KEY/…
 	// URLs the branch key is the effective file key — an ad-hoc regex
 	// here returned the main key and cached the wrong manifest for
 	// branch files.
-	const realKey = (currentUrl ? extractFileKey(currentUrl) : null) ?? undefined;
+	const realKey =
+		opts.fileKey || ((currentUrl ? extractFileKey(currentUrl) : null) ?? undefined);
 	const fileKey = realKey ?? "unknown";
 
 	// A forced refresh drops the entry, so the cache check below misses.

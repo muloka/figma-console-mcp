@@ -41,6 +41,17 @@ const FOURTEEN = [
 	"figma_get_text_styles",
 ];
 
+// The design-system manifest tools: one manifest build per file (#68).
+const MANIFEST_TOOLS = [
+	"figma_get_design_system_summary",
+	"figma_search_components",
+	"figma_get_component_details",
+	"figma_get_token_values",
+];
+/** A manifest build: one variable read and one component scan. */
+const MANIFEST_BUILD = ["GET_LOCAL_COMPONENTS", "REFRESH_VARIABLES"];
+const LIBRARY_URL_ERROR = "Could not extract file key from URL";
+
 describe("file targeting through local.ts", () => {
 	let result: Record<string, Record<string, CaseResult>>;
 
@@ -77,6 +88,70 @@ describe("file targeting through local.ts", () => {
 				expect(r.text).toContain("File Z is not connected");
 				expect({ tool, sent: r.sent.length > 0 }).toEqual({ tool, sent: true });
 				expect({ tool, sent: r.sent }).toEqual({ tool, sent: r.sent.map((s) => ({ ...s, to: "Z", refused: true })) });
+			}
+		});
+	}
+
+	for (const transport of ["stdio", "http"] as const) {
+		describe(`${transport}: the manifest tools`, () => {
+			it("with fileKey, build the named file's manifest while another is active", () => {
+				for (const tool of MANIFEST_TOOLS) {
+					const r = result[transport][`${tool}:D`];
+					expect({ tool, isError: r.isError, methods: methods(r) }).toEqual({ tool, isError: false, methods: MANIFEST_BUILD });
+					expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => "D") });
+				}
+			});
+			it("without fileKey, build the active file's manifest, pinned to its key", () => {
+				for (const tool of MANIFEST_TOOLS) {
+					const r = result[transport][`${tool}:active`];
+					expect({ tool, isError: r.isError, methods: methods(r) }).toEqual({ tool, isError: false, methods: MANIFEST_BUILD });
+					expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => "A") });
+				}
+			});
+			it("a fileKey that isn't connected is refused and nothing is sent", () => {
+				for (const tool of MANIFEST_TOOLS) {
+					const r = result[transport][`${tool}:Z`];
+					expect({ tool, isError: r.isError }).toEqual({ tool, isError: true });
+					expect(r.text).toContain("File Z is not connected");
+					expect({ tool, sent: r.sent }).toEqual({ tool, sent: [] });
+				}
+			});
+			it("an empty fileKey builds the active file's manifest", () => {
+				const r = result[transport]["summary:empty-key"];
+				expect(r.isError).toBe(false);
+				expect(methods(r)).toEqual(MANIFEST_BUILD);
+				expect(to(r)).toEqual(["A"]);
+			});
+			it("a manifest cached for a file that has since closed isn't served", () => {
+				const r = result[transport]["summary:D-closed"];
+				expect(r.isError).toBe(true);
+				expect(r.text).toContain("File D is not connected");
+				expect(r.sent).toEqual([]);
+			});
+			it("with no WebSocket server, a fileKey is refused as figma_get_selection refuses it", () => {
+				const r = result[transport]["summary:no-server"];
+				expect(r.isError).toBe(true);
+				expect(r.text).toContain("WebSocket not connected. Open the ");
+				expect(r.sent).toEqual([]);
+			});
+			for (const name of ["search:library-key", "search:library-url"]) {
+				it(`${name}: the library is read over REST, and fileKey isn't used`, () => {
+					const r = result[transport][name];
+					expect(r.isError).toBe(false);
+					expect(JSON.parse(r.text).source).toBe("library");
+					expect(r.sent).toEqual([]);
+					expect(r.rest.length).toBeGreaterThan(0);
+					expect(r.rest).toEqual(r.rest.map((c) => ({ ...c, fileKey: "LIB" })));
+				});
+			}
+			for (const name of ["search:library-bad-branch", "search:library-not-figma"]) {
+				it(`${name}: a libraryFileUrl that doesn't name a file is refused, and nothing is read`, () => {
+					const r = result[transport][name];
+					expect(r.isError).toBe(true);
+					expect(r.text).toContain(LIBRARY_URL_ERROR);
+					expect(r.sent).toEqual([]);
+					expect(r.rest).toEqual([]);
+				});
 			}
 		});
 	}

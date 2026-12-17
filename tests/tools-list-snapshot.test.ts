@@ -23,7 +23,7 @@ import { testRunMarker } from "./helpers/raw-stdio";
  *    - Zero tuple-shaped `items` arrays or `prefixItems` anywhere (`z.tuple()`).
  *    - Zero empty `z.any()` schemas anywhere.
  * 3. Consumer-compatible:
- *    - All 51 fileKey tools keep `inputSchema.properties.fileKey` top-level.
+ *    - All 55 fileKey tools keep `inputSchema.properties.fileKey` top-level.
  *    - `figma_get_variables` keeps `inputSchema.properties.fileUrl` top-level.
  */
 
@@ -67,11 +67,6 @@ const NO_FILE_TARGET_TOOLS: readonly string[] = [
 	"figma_watch_console",
 	"figma_clear_console",
 	"figma_get_design_changes",
-	// The manifest tools use the active file until they take `fileKey`.
-	"figma_get_design_system_summary",
-	"figma_search_components",
-	"figma_get_component_details",
-	"figma_get_token_values",
 	// A published library, read by key over the REST API.
 	"figma_get_library_components",
 	"figma_get_library_component_by_key",
@@ -161,6 +156,10 @@ const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_take_screenshot",
 	"figma_capture_screenshot",
 	"figma_get_design_system_kit",
+	"figma_get_design_system_summary",
+	"figma_search_components",
+	"figma_get_component_details",
+	"figma_get_token_values",
 ] as const;
 
 /** The fileKey tools in the list above that only read. */
@@ -178,6 +177,10 @@ const READ_ONLY_FILE_KEY_TOOLS = [
 	"figma_take_screenshot",
 	"figma_capture_screenshot",
 	"figma_get_design_system_kit",
+	"figma_get_design_system_summary",
+	"figma_search_components",
+	"figma_get_component_details",
+	"figma_get_token_values",
 ];
 
 const STRUCTURAL_SCHEMA_KEYS = [
@@ -458,8 +461,8 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 	});
 
 	describe("Consumer-compatible invariants", () => {
-		it("keeps inputSchema.properties.fileKey top-level on all 51 fileKey tools", () => {
-			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(51);
+		it("keeps inputSchema.properties.fileKey top-level on all 55 fileKey tools", () => {
+			expect(WRITE_TOOLS_WITH_FILE_KEY).toHaveLength(55);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const missing: string[] = [];
 
@@ -497,7 +500,7 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 		});
 
 		it("every named exception is registered and takes neither", () => {
-			expect(NO_FILE_TARGET_TOOLS).toHaveLength(43);
+			expect(NO_FILE_TARGET_TOOLS).toHaveLength(39);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const wrong: string[] = [];
 			for (const name of NO_FILE_TARGET_TOOLS) {
@@ -543,8 +546,8 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(wrong).toEqual([]);
 		});
 
-		it("marks the 13 read-only fileKey tools readOnlyHint: true", () => {
-			expect(READ_ONLY_FILE_KEY_TOOLS).toHaveLength(13);
+		it("marks the 17 read-only fileKey tools readOnlyHint: true", () => {
+			expect(READ_ONLY_FILE_KEY_TOOLS).toHaveLength(17);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			for (const name of READ_ONLY_FILE_KEY_TOOLS) {
 				expect({ name, readOnlyHint: annotationsOf(byName.get(name)!).readOnlyHint }).toEqual({ name, readOnlyHint: true });

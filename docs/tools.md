@@ -773,7 +773,6 @@ When the named file isn't connected, the tool is refused and sends nothing, unle
 The exceptions:
 - the FigJam (`figjam_*`) and Slides tools, which work in the active board or deck (`figma_get_text_styles` takes `fileKey`);
 - the session tools, which are about the connection rather than a file: `figma_get_status`, `figma_diagnose`, `figma_list_open_files`, `figma_navigate`, `figma_reconnect`, `figma_reload_plugin`, the console tools, and `figma_get_design_changes`, which reads the active file's change buffer;
-- `figma_get_design_system_summary`, `figma_search_components`, `figma_get_component_details` and `figma_get_token_values`, which use the active file;
 - `figma_get_library_components` and `figma_get_library_component_by_key`, which read a published library over the REST API;
 - `figma_scan_code_accessibility`, which reads code.
 
@@ -1322,6 +1321,12 @@ figma_search_components({
   query: "Button"
 })
 
+// Search another file open in Figma, whichever file is active
+figma_search_components({
+  query: "Button",
+  fileKey: "aBcD1234EfGh5678"
+})
+
 // Search a published library by file key
 figma_search_components({
   query: "Button",
@@ -1339,9 +1344,10 @@ figma_search_components({
 - `query` (optional): Search term to match against component names or descriptions
 - `category` (optional): Filter by category
 - `libraryFileKey` (optional): File key of a published library for cross-file search
-- `libraryFileUrl` (optional): URL of a published library file (alternative to libraryFileKey)
+- `libraryFileUrl` (optional): URL of a published library file (alternative to libraryFileKey). A URL that doesn't name a file (not a Figma file URL, or a `?branch-id=` that is empty or isn't a key) is refused, with the same error as `figma_get_library_components`; the open file is never searched instead.
 - `limit` (optional): Max results (default: 10, max: 25)
 - `offset` (optional): Pagination offset
+- `fileKey` (optional): A file open in Figma with the plugin running, searched through the plugin instead of the active file. A file that isn't connected is refused. `libraryFileKey` and `libraryFileUrl` take precedence: with either, the search reads the library over the REST API and `fileKey` isn't used.
 
 **Returns:**
 - Array of matching components with keys, names, variant info, and `source` ("local" or "library")
@@ -1547,6 +1553,7 @@ figma_get_component_details({
 
 **Parameters:**
 - `componentKey` (required): The component's key identifier
+- `fileKey` (optional): A file open in Figma with the plugin running, read instead of the active file. A file that isn't connected is refused.
 
 **Returns:**
 - Full component details including properties, variants, and metadata
@@ -2087,9 +2094,11 @@ figma_get_design_system_kit({
 
 ## 📊 Design System Summary Tools
 
+`figma_get_design_system_summary`, `figma_search_components`, `figma_get_component_details` and `figma_get_token_values` read one design-system manifest: the file's components and tokens, read through the plugin. Each takes an optional `fileKey` and reads that file's manifest, whichever file is active; without it, they read the active file's. Each file keeps its own cached manifest, so a call on one file is never answered from another file's, and `forceRefresh` rebuilds only the file it's given. A `fileKey` whose file isn't connected is refused before the cache is read, so a manifest cached for a file that has since closed isn't served. See [Targeting a file](#targeting-a-file-filekey).
+
 ### `figma_get_design_system_summary`
 
-Get a high-level overview of the design system in the current file.
+Get a high-level overview of the design system in the active file, or in the file `fileKey` names.
 
 **Usage:**
 ```javascript
@@ -2111,7 +2120,10 @@ Get all variable values organized by collection and mode.
 **Usage:**
 ```javascript
 figma_get_token_values({
-  collectionName: "Brand Colors"  // Optional: filter by collection
+  type: "colors",              // Optional: "colors", "spacing" or "all" (default)
+  filter: "primary",           // Optional: only token names containing this
+  limit: 50,                   // Optional: max tokens per type (default: 50, max: 100)
+  fileKey: "aBcD1234EfGh5678"  // Optional: a connected file instead of the active file
 })
 ```
 

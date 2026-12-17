@@ -438,12 +438,17 @@ class LocalFigmaConsoleMCP {
 	 * Get the current Figma file URL from the best available source.
 	 * Priority: Browser URL (full URL with branch/node info) → WebSocket file identity (synthesized URL).
 	 * The synthesized URL is compatible with extractFileKey() and extractFigmaUrlInfo().
+	 *
+	 * With a fileKey, the URL of that connected file instead of the active one,
+	 * built the same way; null when that file isn't connected.
 	 */
-	private getCurrentFileUrl(): string | null {
+	private getCurrentFileUrl(fileKey?: string): string | null {
 		// Synthesize the URL from the WebSocket plugin's reported file identity.
 		// (Pre-Phase-3 this also tried a live Puppeteer browser URL; that path is
 		// gone now along with the LocalBrowserManager.)
-		const wsFileInfo = this.wsServer?.getConnectedFileInfo() ?? null;
+		const wsFileInfo = fileKey
+			? this.wsServer?.getConnectedFiles().find((f) => f.fileKey === fileKey) ?? null
+			: this.wsServer?.getConnectedFileInfo() ?? null;
 		if (wsFileInfo?.fileKey) {
 			const pageIdParam = wsFileInfo.currentPageId
 				? `?node-id=${wsFileInfo.currentPageId.replace(/:/g, '-')}`
@@ -1950,16 +1955,30 @@ class LocalFigmaConsoleMCP {
 		// Helper function to ensure design system cache is loaded (auto-loads if needed).
 		// The build itself, shared by the four manifest tools, is ensureManifest
 		// (core/manifest-build.ts); this joins its fetch errors into one warning.
+		// With a fileKey it builds that file's manifest, without one (or with an
+		// empty one) the active file's.
 		const ensureDesignSystemCache = async (
-			opts?: { forceRefresh?: boolean },
+			opts: { forceRefresh?: boolean; fileKey?: string } = {},
 		): Promise<ManifestBuildResult & { warning?: string }> => {
+			const { forceRefresh, fileKey } = opts;
+			// A named file must be connected. Checked before the cache is read, so
+			// a manifest cached for a file that has since closed isn't served.
+			// Each tool's catch returns the refusal as an error.
+			if (fileKey) {
+				if (!this.wsServer) {
+					throw new Error("WebSocket not connected. Open the " + PLUGIN_NAME_WITH_OLD + " plugin in Figma.");
+				}
+				if (!this.wsServer.getConnectedFiles().some((f) => f.fileKey === fileKey)) {
+					throw new Error(this.wsServer.targetNotConnectedMessage(fileKey));
+				}
+			}
 			const result = await ensureManifest(
 				{
 					manifestCache: this.manifestCache,
-					getConnector: (fileKey) => this.getDesktopConnector(fileKey),
-					getCurrentFileUrl: () => this.getCurrentFileUrl(),
+					getConnector: (key) => this.getDesktopConnector(key),
+					getFileUrl: (key) => this.getCurrentFileUrl(key),
 				},
-				opts,
+				{ forceRefresh, fileKey: fileKey || undefined },
 			);
 			const { componentsError, variablesError } = result;
 			return {
@@ -1995,12 +2014,13 @@ class LocalFigmaConsoleMCP {
 						.describe(
 							"Force refresh the cached data (use sparingly - extraction can take minutes for large files)",
 						),
+					fileKey: fileKeyArg,
 				}),
 			},
-			async ({ forceRefresh }) => {
+			async ({ forceRefresh, fileKey: targetFileKey }) => {
 				try {
 					const { cacheEntry, fileKey, wasLoaded, componentsError, variablesError } =
-						await ensureDesignSystemCache({ forceRefresh });
+						await ensureDesignSystemCache({ forceRefresh, fileKey: targetFileKey });
 					const categories = getCategories(cacheEntry.manifest);
 					const tokenSummary = getTokenSummary(cacheEntry.manifest);
 
@@ -2096,7 +2116,7 @@ class LocalFigmaConsoleMCP {
 
 **NEW: Cross-file library search!** Pass a libraryFileKey or libraryFileUrl to search for components in a published shared library (different file). This uses the REST API and requires FIGMA_ACCESS_TOKEN.
 
-Without libraryFileKey/libraryFileUrl, searches the currently open file (local components via Plugin API).`,
+Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or the active file, through the ${PLUGIN_NAME} plugin (local components via the Plugin API). fileKey names a file open in Figma with the ${PLUGIN_NAME} plugin running; libraryFileKey (or libraryFileUrl) names a published library read over the REST API, and takes precedence: with either, fileKey isn't used.`,
 				inputSchema: z.object({
 					query: z
 						.string()
@@ -2129,14 +2149,35 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						.optional()
 						.default(0)
 						.describe("Offset for pagination"),
+					fileKey: fileKeyArg,
 				}),
 			},
-			async ({ query, category, libraryFileKey, libraryFileUrl, limit, offset }) => {
+			async ({ query, category, libraryFileKey, libraryFileUrl, limit, offset, fileKey }) => {
 				try {
 					// Determine if this is a library search or local search
 					let resolvedLibraryKey = libraryFileKey;
 					if (!resolvedLibraryKey && libraryFileUrl) {
 						resolvedLibraryKey = extractFileKey(libraryFileUrl) ?? undefined;
+						// A libraryFileUrl that doesn't name a file is refused before
+						// any search, as figma_get_library_components refuses it:
+						// searching the connected file instead would answer with
+						// another file's components.
+						if (!resolvedLibraryKey) {
+							return {
+								content: [
+									{
+										type: "text",
+										text: JSON.stringify({
+											error:
+												"Could not extract file key from URL. Please provide a valid Figma file URL or use libraryFileKey directly.",
+											example:
+												"https://www.figma.com/design/abc123/My-Design-System",
+										}),
+									},
+								],
+								isError: true,
+							};
+						}
 					}
 
 					// LIBRARY SEARCH PATH: Use REST API for cross-file access
@@ -2283,9 +2324,10 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					}
 
 					// LOCAL SEARCH PATH: Use cached design system manifest (existing behavior)
-					// Auto-load design system cache if needed (no error returned to user)
+					// Auto-load design system cache if needed (no error returned to user).
+					// Only this path uses fileKey: a library search reads the library.
 					const { cacheEntry, warning: cacheWarning } =
-						await ensureDesignSystemCache();
+						await ensureDesignSystemCache({ fileKey });
 
 					const effectiveLimit = Math.min(limit || 10, 25);
 					const results = searchComponents(cacheEntry.manifest, query || "", {
@@ -2354,9 +2396,10 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						.string()
 						.optional()
 						.describe("The component name (used if key not provided)"),
+					fileKey: fileKeyArg,
 				}),
 			},
-			async ({ componentKey, componentName }) => {
+			async ({ componentKey, componentName, fileKey }) => {
 				try {
 					if (!componentKey && !componentName) {
 						return {
@@ -2375,7 +2418,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 					}
 
 					// Auto-load design system cache if needed
-					const { cacheEntry, warning } = await ensureDesignSystemCache();
+					const { cacheEntry, warning } = await ensureDesignSystemCache({ fileKey });
 
 					// Search for the component
 					let component: any = null;
@@ -2491,12 +2534,13 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 						.optional()
 						.default(50)
 						.describe("Maximum tokens to return (default: 50)"),
+					fileKey: fileKeyArg,
 				}),
 			},
-			async ({ type, filter, limit }) => {
+			async ({ type, filter, limit, fileKey }) => {
 				try {
 					// Auto-load design system cache if needed
-					const { cacheEntry, warning } = await ensureDesignSystemCache();
+					const { cacheEntry, warning } = await ensureDesignSystemCache({ fileKey });
 
 					const tokens = cacheEntry.manifest.tokens;
 					const effectiveLimit = Math.min(limit || 50, 100);

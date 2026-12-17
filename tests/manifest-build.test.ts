@@ -1,9 +1,10 @@
 /**
  * ensureManifest: the one design-system manifest build the four manifest tools share.
  *
- * A build is pinned to the active file's key when it starts. It stores through
- * the manifest cache's generation guard, so a build that an invalidation of its
- * file overtook still returns its manifest but never becomes the cached state.
+ * A build is pinned when it starts to the file it's given, or else to the active
+ * file's key. It stores through the manifest cache's generation guard, so a
+ * build that an invalidation of its file overtook still returns its manifest
+ * but never becomes the cached state.
  * Every connector here is a fake whose replies the test settles by hand, except
  * in the last test, which runs a real WebSocketConnector over a server that is
  * never started.
@@ -82,7 +83,7 @@ function setup(url: string | null = urlOf("A")) {
 		};
 		return connector as unknown as IFigmaConnector;
 	});
-	const deps: ManifestBuildDeps = { manifestCache, getConnector, getCurrentFileUrl: () => url };
+	const deps: ManifestBuildDeps = { manifestCache, getConnector, getFileUrl: (k) => (k ? urlOf(k) : url) };
 	return { deps, manifestCache, onInvalidate, getConnector, calls };
 }
 
@@ -270,6 +271,59 @@ describe("ensureManifest", () => {
 		expect(manifestCache.get("A")?.manifest).toBe(third.cacheEntry.manifest);
 	});
 
+	it("builds and caches the file it's given, apart from the active file's", async () => {
+		const { deps, manifestCache, onInvalidate, getConnector, calls } = setup();
+
+		// D, while A is active: the connector, the read, the key and the URL are D's.
+		const buildD = ensureManifest(deps, { fileKey: "D" });
+		expect(getConnector).toHaveBeenCalledTimes(1);
+		expect(getConnector).toHaveBeenLastCalledWith("D");
+		answer(calls[0]);
+		const d = await buildD;
+		expect(calls[0].readArgs).toEqual(["D"]);
+		expect(d.wasLoaded).toBe(true);
+		expect(d.fileKey).toBe("D");
+		expect(d.cacheEntry.manifest.fileKey).toBe("D");
+		expect(d.cacheEntry.manifest.fileUrl).toBe(urlOf("D"));
+		expect(manifestCache.get("D")).toBe(d.cacheEntry);
+		expect(manifestCache.get("A")).toBeNull();
+
+		// D again: a cache hit.
+		const hit = await ensureManifest(deps, { fileKey: "D" });
+		expect(hit.wasLoaded).toBe(false);
+		expect(hit.fileKey).toBe("D");
+		expect(hit.cacheEntry).toBe(d.cacheEntry);
+		expect(getConnector).toHaveBeenCalledTimes(1);
+
+		// No key: the active file A is built, not answered from D's entry.
+		const buildA = ensureManifest(deps);
+		expect(getConnector).toHaveBeenCalledTimes(2);
+		expect(getConnector).toHaveBeenLastCalledWith("A");
+		answer(calls[1]);
+		const a = await buildA;
+		expect(calls[1].readArgs).toEqual(["A"]);
+		expect(a.wasLoaded).toBe(true);
+		expect(a.fileKey).toBe("A");
+		expect(a.cacheEntry.manifest.fileUrl).toBe(urlOf("A"));
+		expect(manifestCache.get("A")).toBe(a.cacheEntry);
+		expect(manifestCache.get("D")).toBe(d.cacheEntry);
+
+		// A forced refresh of D invalidates and rebuilds D only: A's entry stays.
+		const rebuildD = ensureManifest(deps, { fileKey: "D", forceRefresh: true });
+		expect(onInvalidate.mock.calls).toEqual([["D"]]);
+		expect(getConnector).toHaveBeenCalledTimes(3);
+		expect(getConnector).toHaveBeenLastCalledWith("D");
+		expect(manifestCache.get("A")).toBe(a.cacheEntry);
+		answer(calls[2]);
+		const d2 = await rebuildD;
+		expect(calls[2].readArgs).toEqual(["D"]);
+		expect(d2.wasLoaded).toBe(true);
+		expect(d2.fileKey).toBe("D");
+		expect(d2.cacheEntry).not.toBe(d.cacheEntry);
+		expect(manifestCache.get("D")).toBe(d2.cacheEntry);
+		expect(manifestCache.get("A")).toBe(a.cacheEntry);
+	});
+
 	it("forceRefresh with no real key invalidates nothing", async () => {
 		const { deps, manifestCache, onInvalidate, calls } = setup(null);
 
@@ -301,7 +355,7 @@ describe("ensureManifest over the real bridge connector", () => {
 		const deps: ManifestBuildDeps = {
 			manifestCache,
 			getConnector: async (fileKey) => new WebSocketConnector(server, fileKey),
-			getCurrentFileUrl: () => urlOf(activeFile),
+			getFileUrl: (k) => urlOf(k ?? activeFile),
 		};
 
 		const build1 = ensureManifest(deps);

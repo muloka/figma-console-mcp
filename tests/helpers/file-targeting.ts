@@ -2,7 +2,11 @@
  * Builds the real stdio and HTTP servers over a fake bridge and prints, for
  * each case, the commands the tool sent and where it sent them. The bridge has
  * three design files, A (active), D and E, all connected. Any other file key
- * is not connected, so a command aimed at it is refused.
+ * is not connected, so a command aimed at it is refused. The connected list is
+ * mutable, so a sequence can close a file between two calls.
+ *
+ * The manifest cache is cleared before each case, so no case answers from an
+ * earlier case's manifest.
  *
  * The REST client is a fake too, so no call reaches the network. Each case
  * also lists its REST calls, with the file key each one was given.
@@ -31,6 +35,8 @@ const FILES = [
 	{ fileKey: "D", fileName: "D", isActive: false },
 	{ fileKey: "E", fileName: "E", isActive: false },
 ];
+/** The files connected now: FILES, less any a sequence has closed. */
+let connected = [...FILES];
 
 const SELECTIONS: Record<string, unknown> = {
 	A: { nodes: [{ id: "1:1", name: "A node", type: "FRAME" }], count: 1, page: "Page A", timestamp: 1 },
@@ -55,12 +61,39 @@ const FILE_KEY_ARGS: Record<string, Record<string, unknown>> = {
 	figma_get_text_styles: {},
 };
 
+// The manifest tools, and the arguments each needs. Kept apart from
+// FILE_KEY_ARGS: their `:Z` cases are refused before anything is sent.
+const MANIFEST_ARGS: Record<string, Record<string, unknown>> = {
+	figma_get_design_system_summary: {},
+	figma_search_components: { query: "Chip" },
+	figma_get_component_details: { componentName: "Chip" },
+	figma_get_token_values: {},
+};
+
 const CASES: Case[] = [];
-for (const [tool, args] of Object.entries(FILE_KEY_ARGS)) {
+for (const [tool, args] of Object.entries({ ...FILE_KEY_ARGS, ...MANIFEST_ARGS })) {
 	CASES.push({ name: `${tool}:D`, tool, args: { ...args, fileKey: "D" } });
 	CASES.push({ name: `${tool}:active`, tool, args });
 	CASES.push({ name: `${tool}:Z`, tool, args: { ...args, fileKey: "Z" } });
 }
+
+CASES.push(
+	{ name: "summary:empty-key", tool: "figma_get_design_system_summary", args: { fileKey: "" } },
+	// A library is read over REST, and fileKey isn't used or checked.
+	{ name: "search:library-key", tool: "figma_search_components", args: { query: "Chip", libraryFileKey: "LIB", fileKey: "Z" } },
+	{
+		name: "search:library-url",
+		tool: "figma_search_components",
+		args: { query: "Chip", libraryFileUrl: "https://www.figma.com/design/LIB/Lib", fileKey: "Z" },
+	},
+	// A libraryFileUrl that doesn't name a file is refused (#107).
+	{
+		name: "search:library-bad-branch",
+		tool: "figma_search_components",
+		args: { query: "Chip", libraryFileUrl: "https://www.figma.com/design/LIB/Lib?branch-id=a-b", fileKey: "D" },
+	},
+	{ name: "search:library-not-figma", tool: "figma_search_components", args: { query: "Chip", libraryFileUrl: "https://example.com/lib" } },
+);
 
 CASES.push(
 	{ name: "selection:D", tool: "figma_get_selection", args: { fileKey: "D" } },
@@ -177,7 +210,7 @@ const fakeWsServer = {
 	isStarted: () => true,
 	getActiveFileKey: () => "A",
 	getConnectedFileInfo: () => ({ fileKey: "A", fileName: "A" }),
-	getConnectedFiles: () => FILES,
+	getConnectedFiles: () => connected,
 	getCurrentSelection: (k?: string) => SELECTIONS[k ?? "A"] ?? null,
 	getMetadataChanges: () => [],
 	getFileEditorType: (fileKey?: string) => (fileKey === undefined || fileKey === "A" || fileKey === "D" ? "figma" : undefined),
@@ -185,12 +218,17 @@ const fakeWsServer = {
 	forgetSharedReads: () => {},
 	targetNotConnectedMessage,
 	sendCommand: async (method: string, _params?: unknown, _timeoutMs?: number, target?: string) => {
-		const refused = target !== undefined && !FILES.some((f) => f.fileKey === target);
+		const refused = target !== undefined && !connected.some((f) => f.fileKey === target);
 		sent.push({ method, to: target ?? null, refused });
 		if (refused) throw new Error(targetNotConnectedMessage(target as string));
 		return {
 			success: true,
-			data: { variables: [], variableCollections: [] },
+			data: {
+				variables: [],
+				variableCollections: [],
+				components: [{ key: "k-chip", nodeId: "1:1", name: "Chip", width: 80, height: 32 }],
+				componentSets: [],
+			},
 			variables: [],
 			variableCollections: [],
 			component: { id: "1:1", name: "Chip", type: "COMPONENT", description: "", annotations: [] },
@@ -202,6 +240,7 @@ async function main(): Promise<void> {
 	const instance = new LocalFigmaConsoleMCP() as unknown as {
 		wsServer: unknown;
 		figmaAPI: unknown;
+		manifestCache: { invalidateAll(): void; get(fileKey: string): unknown };
 		createRequestServer(t: "stdio" | "http"): { _registeredTools: Tools };
 	};
 	instance.wsServer = fakeWsServer;
@@ -210,22 +249,46 @@ async function main(): Promise<void> {
 	for (const transport of ["stdio", "http"] as const) {
 		const tools = instance.createRequestServer(transport)._registeredTools;
 		out[transport] = {};
-		for (const c of CASES) {
-			const tool = tools[c.tool];
-			if (!tool) throw new Error(`${c.tool} is not registered on the ${transport} server`);
+		const run = async (tool: string, args: Record<string, unknown>): Promise<CaseResult> => {
+			const registered = tools[tool];
+			if (!registered) throw new Error(`${tool} is not registered on the ${transport} server`);
 			sent = [];
 			rest = [];
+			const parsed = await registered.inputSchema.parseAsync(args);
+			const r = await registered.executor(parsed, {});
+			return { sent: [...sent], isError: r.isError === true, text: r.content[0].text, rest: [...rest] };
+		};
+		for (const c of CASES) {
 			// Past versions are cached per process: start each case without
-			// them, so its REST calls show which file it read.
+			// them, so its REST calls show which file it read. The manifest
+			// cache likewise, so each case builds its own manifest.
 			_clearVersionSnapshotCacheForTesting();
-			const parsed = await tool.inputSchema.parseAsync(c.args);
-			const r = await tool.executor(parsed, {});
-			out[transport][c.name] = {
-				sent: [...sent],
-				isError: r.isError === true,
-				text: r.content[0].text,
-				rest: [...rest],
-			};
+			instance.manifestCache.invalidateAll();
+			out[transport][c.name] = await run(c.tool, c.args);
+		}
+
+		// D's manifest is cached, then D closes: the same call is refused, not
+		// answered from the cache.
+		instance.manifestCache.invalidateAll();
+		const summaryD = { fileKey: "D" };
+		const first = await run("figma_get_design_system_summary", summaryD);
+		if (first.isError || !instance.manifestCache.get("D")) {
+			throw new Error(`summary:D-closed: the first call didn't cache D's manifest: ${first.text}`);
+		}
+		try {
+			connected = FILES.filter((f) => f.fileKey !== "D");
+			out[transport]["summary:D-closed"] = await run("figma_get_design_system_summary", summaryD);
+		} finally {
+			connected = [...FILES];
+		}
+
+		// With no WebSocket server at all, a named file is refused too.
+		const ws = instance.wsServer;
+		try {
+			instance.wsServer = null;
+			out[transport]["summary:no-server"] = await run("figma_get_design_system_summary", summaryD);
+		} finally {
+			instance.wsServer = ws;
 		}
 	}
 	process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
