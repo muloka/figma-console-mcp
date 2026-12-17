@@ -644,7 +644,8 @@ export function addVariablesToManifest(manifest: DesignSystemManifest, source: M
 /**
  * Read a file's variables into the manifest. Returns null on success, or the
  * error message when the read failed, so the caller can skip caching a
- * manifest that would otherwise report "0 tokens" for the full TTL.
+ * manifest that would otherwise report "0 tokens" for the full TTL. A failed
+ * read always has a message: an empty one would read as no error.
  */
 export async function loadManifestVariables(
 	manifest: DesignSystemManifest,
@@ -654,7 +655,10 @@ export async function loadManifestVariables(
 		addVariablesToManifest(manifest, await read());
 		return null;
 	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
+		return (
+			(error instanceof Error ? error.message : String(error)) ||
+			"the variable read failed without a message"
+		);
 	}
 }
 

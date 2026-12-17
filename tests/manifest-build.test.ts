@@ -10,7 +10,7 @@
  * never started.
  */
 import { DesignSystemManifestCache } from "../src/core/design-system-manifest";
-import { ensureManifest, type ManifestBuildDeps } from "../src/core/manifest-build";
+import { ensureManifest, manifestLoadError, type ManifestBuildDeps } from "../src/core/manifest-build";
 import type { IFigmaConnector } from "../src/core/figma-connector";
 import { FigmaWebSocketServer } from "../src/core/websocket-server";
 import { WebSocketConnector } from "../src/core/websocket-connector";
@@ -204,6 +204,40 @@ describe("ensureManifest", () => {
 		expect(manifestCache.get("A")).toBeNull();
 	});
 
+	it("a load that fails with an empty message is still a failure, and isn't cached", async () => {
+		const { deps, manifestCache, getConnector, calls } = setup();
+
+		// The scan rejects with an empty message.
+		const scanFails = ensureManifest(deps);
+		await flush();
+		calls[0].read.resolve(variables("A"));
+		calls[0].scan.reject(new Error(""));
+		const first = await scanFails;
+		expect(first.componentsError).toBe("the component scan failed without a message");
+		expect(first.variablesError).toBeNull();
+		expect(manifestCache.get("A")).toBeNull();
+
+		// The next call rebuilds, and its variable read rejects with an empty message.
+		const readFails = ensureManifest(deps);
+		expect(getConnector).toHaveBeenCalledTimes(2);
+		await flush();
+		calls[1].read.reject(new Error(""));
+		calls[1].scan.resolve(components());
+		const second = await readFails;
+		expect(second.wasLoaded).toBe(true);
+		expect(second.variablesError).toBe("the variable read failed without a message");
+		expect(second.componentsError).toBeNull();
+		expect(manifestCache.get("A")).toBeNull();
+
+		// And the next call rebuilds again.
+		const next = ensureManifest(deps);
+		expect(getConnector).toHaveBeenCalledTimes(3);
+		answer(calls[2]);
+		const rebuilt = await next;
+		expect(rebuilt.wasLoaded).toBe(true);
+		expect(manifestCache.get("A")).toBe(rebuilt.cacheEntry);
+	});
+
 	it("with a real key, the connector is bound to it and readVariables gets it", async () => {
 		const { deps, getConnector, calls } = setup();
 
@@ -335,6 +369,23 @@ describe("ensureManifest", () => {
 		expect(result.fileKey).toBe("unknown");
 		expect(result.wasLoaded).toBe(true);
 		expect(manifestCache.get("unknown")).toBeNull();
+	});
+});
+
+describe("manifestLoadError", () => {
+	it("names what couldn't be loaded, the file by its key, and the load's own error", () => {
+		expect(manifestLoadError("components", "D", "scan broke")).toBe(
+			"The components of file D could not be loaded (scan broke).",
+		);
+		expect(manifestLoadError("variables", "D", "vars broke")).toBe(
+			"The variables of file D could not be loaded (vars broke).",
+		);
+	});
+
+	it("names the active file when the build had no file key", () => {
+		expect(manifestLoadError("components", "unknown", "timed out")).toBe(
+			"The components of the active file could not be loaded (timed out).",
+		);
 	});
 });
 

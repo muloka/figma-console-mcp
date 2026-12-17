@@ -72,7 +72,7 @@ import {
 	invalidateAfterVariableWrite,
 	searchComponents,
 } from "./core/design-system-manifest.js";
-import { ensureManifest, type ManifestBuildResult } from "./core/manifest-build.js";
+import { ensureManifest, manifestLoadError, type ManifestBuildResult } from "./core/manifest-build.js";
 import { VariablesCache, cacheGeneration, isVariablesCacheData, setCacheIfCurrent } from "./core/variables-cache.js";
 import {
 	DEFAULT_WS_PORT,
@@ -1974,7 +1974,8 @@ class LocalFigmaConsoleMCP {
 
 		// Helper function to ensure design system cache is loaded (auto-loads if needed).
 		// The build itself, shared by the four manifest tools, is ensureManifest
-		// (core/manifest-build.ts); this joins its fetch errors into one warning.
+		// (core/manifest-build.ts); this also joins its fetch errors into one
+		// warning, for the replies that succeed despite a load they don't need.
 		// With a fileKey it builds that file's manifest, without one (or with an
 		// empty one) the active file's.
 		const ensureDesignSystemCache = async (
@@ -2016,6 +2017,18 @@ class LocalFigmaConsoleMCP {
 						.join(" ") || undefined,
 			};
 		};
+		// A manifest tool whose answer needs a load that failed answers with an
+		// error, not empty data, so a failed load never reads as an empty file
+		// (#52 item 4). Each tool decides from componentsError and
+		// variablesError, never from the joined warning; a load it doesn't need
+		// stays a warning. The error names the file (manifestLoadError), so each
+		// hint ends by sending the person to "that file".
+		const runPluginInThatFile = `Make sure the ${PLUGIN_NAME_WITH_OLD} plugin is running in that file, then retry.`;
+		const manifestLoadFailure = (body: Record<string, unknown>) => ({
+			content: [{ type: "text" as const, text: JSON.stringify(body) }],
+			isError: true,
+		});
+
 		// ============================================================================
 		// READ-SIDE LIBRARY / DESIGN-SYSTEM TOOLS
 		// (Previously interleaved with write tools in local.ts; restored after the
@@ -2073,39 +2086,49 @@ class LocalFigmaConsoleMCP {
 						};
 					}
 
+					// Each failed load nulls the fields it fills, checked apart, so a
+					// null is unknown, not 0, and both sets are null when both
+					// failed. A failed scan makes the summary an error, whose error
+					// names every failed load; a failed variable read alone keeps it
+					// a success, with its warning.
 					const { manifest } = cacheEntry;
+					const loadError = componentsError
+						? [
+							manifestLoadError("components", fileKey, componentsError),
+							...(variablesError ? [manifestLoadError("variables", fileKey, variablesError)] : []),
+						].join(" ")
+						: undefined;
 					return {
 						content: [
 							{
 								type: "text",
 								text: JSON.stringify(
 									{
-										success: true,
+										success: !componentsError,
 										cached: false,
 										fileKey,
-										categories: categories.slice(0, 15),
-										tokens: tokenSummary,
+										error: loadError,
+										categories: componentsError ? null : categories.slice(0, 15),
+										tokens: variablesError ? null : tokenSummary,
 										totals: {
-											components: manifest.summary.totalComponents,
-											componentSets: manifest.summary.totalComponentSets,
-											tokens: manifest.summary.totalTokens,
+											components: componentsError ? null : manifest.summary.totalComponents,
+											componentSets: componentsError ? null : manifest.summary.totalComponentSets,
+											tokens: variablesError ? null : manifest.summary.totalTokens,
 										},
 										warnings:
-											componentsError || variablesError
+											variablesError && !componentsError
 												? [
-													componentsError
-														? `Components fetch failed (${componentsError}) — component data is incomplete and was NOT cached. Check the ${PLUGIN_NAME} plugin and retry.`
-														: null,
-													variablesError
-														? `Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached. Check the ${PLUGIN_NAME} plugin and retry.`
-														: null,
-												].filter(Boolean)
+													`Variables fetch failed (${variablesError}) — tokens are missing and the result was NOT cached. Check the ${PLUGIN_NAME} plugin and retry.`,
+												]
 												: undefined,
-										hint: "Use figma_search_components to find specific components by name or category.",
+										hint: componentsError
+											? `This is not a "no components" answer: a null count is unknown, not 0, because what it counts couldn't be loaded. ${runPluginInThatFile}`
+											: "Use figma_search_components to find specific components by name or category.",
 									},
 								),
 							},
 						],
+						...(componentsError ? { isError: true } : {}),
 					};
 				} catch (error) {
 					logger.error({ error }, "Failed to get design system summary");
@@ -2333,8 +2356,23 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 					// LOCAL SEARCH PATH: Use cached design system manifest (existing behavior)
 					// Auto-load design system cache if needed; a fileKey that isn't connected is refused.
 					// Only this path uses fileKey: a library search reads the library.
-					const { cacheEntry, warning: cacheWarning } =
-						await ensureDesignSystemCache({ fileKey });
+					const {
+						cacheEntry,
+						fileKey: builtFileKey,
+						componentsError,
+						warning: cacheWarning,
+					} = await ensureDesignSystemCache({ fileKey });
+
+					// A failed scan leaves nothing to search, and an empty result
+					// would read as "no such component": say the search didn't run.
+					if (componentsError) {
+						return manifestLoadFailure({
+							error: `Component search could not run: ${manifestLoadError("components", builtFileKey, componentsError)}`,
+							searched: false,
+							fileKey: builtFileKey,
+							hint: `This is not a "no matches" answer: the search didn't run. ${runPluginInThatFile} To search a published library instead, pass libraryFileKey.`,
+						});
+					}
 
 					const effectiveLimit = Math.min(limit || 10, 25);
 					const results = searchComponents(cacheEntry.manifest, query || "", {
@@ -2425,7 +2463,18 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 					}
 
 					// Auto-load design system cache if needed
-					const { cacheEntry, warning } = await ensureDesignSystemCache({ fileKey });
+					const { cacheEntry, fileKey: builtFileKey, componentsError, warning } =
+						await ensureDesignSystemCache({ fileKey });
+
+					// After a failed scan the component wasn't looked up, so "not
+					// found" would be wrong.
+					if (componentsError) {
+						return manifestLoadFailure({
+							error: manifestLoadError("components", builtFileKey, componentsError),
+							fileKey: builtFileKey,
+							hint: `This is not a "not found" answer: the component wasn't looked up. ${runPluginInThatFile}`,
+						});
+					}
 
 					// Search for the component
 					let component: any = null;
@@ -2547,7 +2596,18 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 			async ({ type, filter, limit, fileKey }) => {
 				try {
 					// Auto-load design system cache if needed
-					const { cacheEntry, warning } = await ensureDesignSystemCache({ fileKey });
+					const { cacheEntry, fileKey: builtFileKey, variablesError, warning } =
+						await ensureDesignSystemCache({ fileKey });
+
+					// After a failed variable read there are no tokens to give, and
+					// empty ones would read as a file without any.
+					if (variablesError) {
+						return manifestLoadFailure({
+							error: manifestLoadError("variables", builtFileKey, variablesError),
+							fileKey: builtFileKey,
+							hint: `This is not a "no tokens" answer: the file's tokens weren't read. ${runPluginInThatFile}`,
+						});
+					}
 
 					const tokens = cacheEntry.manifest.tokens;
 					const effectiveLimit = Math.min(limit || 50, 100);

@@ -41,6 +41,20 @@ export interface ManifestBuildResult {
 }
 
 /**
+ * The sentence a manifest tool's failure reply puts in its `error`: what
+ * couldn't be loaded, from which file (by its key, or "the active file" when
+ * the build had none), and the load's own error.
+ */
+export function manifestLoadError(
+	part: "components" | "variables",
+	fileKey: string,
+	error: string,
+): string {
+	const file = fileKey === "unknown" ? "the active file" : `file ${fileKey}`;
+	return `The ${part} of ${file} could not be loaded (${error}).`;
+}
+
+/**
  * Returns a file's manifest from the cache, or builds it: the file `fileKey`
  * names, or the active file without one (an empty key is none).
  *
@@ -141,8 +155,11 @@ export async function ensureManifest(
 				componentsResult?.error || "getLocalComponents returned no data";
 		}
 	} catch (error) {
+		// A failed scan always has a message: an empty one would read as no
+		// error, and the build would be cached as an empty file.
 		componentsError =
-			error instanceof Error ? error.message : String(error);
+			(error instanceof Error ? error.message : String(error)) ||
+			"the component scan failed without a message";
 		logger.warn({ error }, "Could not fetch components during auto-load");
 	}
 
