@@ -585,6 +585,43 @@ describe("Figma API Tools", () => {
 					valuesByMode,
 				});
 
+				it("desktop path: aliasModes keys two collections with one name by ID, cold and cached", async () => {
+					const collections = [
+						collection("C:brands-1", "Brands", ["one-a", "one-b"], "one-a"),
+						collection("C:brands-2", "Brands", ["two-a", "two-b"], "two-b"),
+						collection("C:tokens", "Tokens", ["Mode 1"], "Mode 1"),
+					];
+					const variables = [
+						size("brands/one", "C:brands-1", { "m:one-a": 1, "m:one-b": 2 }),
+						size("brands/two", "C:brands-2", { "m:two-a": 3, "m:two-b": 4 }),
+						size("tokens/one", "C:tokens", { "m:Mode 1": alias("V:brands-one") }),
+						size("tokens/two", "C:tokens", { "m:Mode 1": alias("V:brands-two") }),
+					];
+					mockConnector.readVariables.mockResolvedValue({
+						success: true,
+						timestamp: 1,
+						fileKey: "abc123",
+						variables,
+						variableCollections: collections,
+					});
+					const s = createMockServer();
+					registerFigmaAPITools(s as any, async () => mockApi as any, () => MOCK_FILE_URL, new Map(), undefined, async () => mockConnector as any);
+					const t = s._getTool("figma_get_variables");
+					const args = { format: "full", verbosity: "standard", resolveAliases: true };
+					const cold = parseResult(await t.handler(args));
+					const cached = parseResult(await t.handler(args));
+					expect([cold.source, cached.source]).toEqual(["desktop_connection", "cache"]);
+					for (const reply of [cold, cached]) {
+						expect(reply.data.aliasModes).toEqual({
+							"C:brands-1": { mode: "one-a", source: "default", collectionId: "C:brands-1" },
+							"C:brands-2": { mode: "two-b", source: "default", collectionId: "C:brands-2" },
+						});
+						const valueOf = (name: string) =>
+							reply.data.variables.find((x: any) => x.name === name).resolvedValuesByMode["Mode 1"].value;
+						expect([valueOf("tokens/one"), valueOf("tokens/two")]).toEqual([1, 4]);
+					}
+				});
+
 				it("REST fallback: aliasModes keys two local collections with one name by ID", async () => {
 					const collections = [
 						collection("C:brands-1", "Brands", ["one-a", "one-b"], "one-a"),

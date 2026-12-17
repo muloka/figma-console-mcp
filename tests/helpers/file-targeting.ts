@@ -282,6 +282,17 @@ async function main(): Promise<void> {
 			connected = [...FILES];
 		}
 
+		// Review Focus 3 through the tools: D's cached manifest isn't served to a
+		// call on the active file A, and a forced refresh of D keeps A's entry.
+		instance.manifestCache.invalidateAll();
+		const dFirst = await run("figma_get_design_system_summary", summaryD);
+		if (dFirst.isError || !instance.manifestCache.get("D")) {
+			throw new Error(`summary:D-then-active: the first call didn't cache D's manifest: ${dFirst.text}`);
+		}
+		out[transport]["summary:D-then-active"] = await run("figma_get_design_system_summary", {});
+		out[transport]["summary:D-force-refresh"] = await run("figma_get_design_system_summary", { fileKey: "D", forceRefresh: true });
+		out[transport]["summary:active-after-D-refresh"] = await run("figma_get_design_system_summary", {});
+
 		// With no WebSocket server at all, a named file is refused too.
 		const ws = instance.wsServer;
 		try {

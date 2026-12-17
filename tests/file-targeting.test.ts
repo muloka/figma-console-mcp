@@ -130,6 +130,22 @@ describe("file targeting through local.ts", () => {
 				expect(r.text).toContain("File D is not connected");
 				expect(r.sent).toEqual([]);
 			});
+			it("a manifest cached for D isn't served to the active file, and D's forced refresh keeps A's (Review Focus 3)", () => {
+				const active = result[transport]["summary:D-then-active"];
+				expect(active.isError).toBe(false);
+				expect(methods(active)).toEqual(MANIFEST_BUILD);
+				expect(to(active)).toEqual(["A"]);
+				expect(JSON.parse(active.text).fileKey).toBe("A");
+				const refresh = result[transport]["summary:D-force-refresh"];
+				expect(refresh.isError).toBe(false);
+				expect(methods(refresh)).toEqual(MANIFEST_BUILD);
+				expect(to(refresh)).toEqual(["D"]);
+				// A's entry survived D's refresh: answered from the cache, nothing sent.
+				const again = result[transport]["summary:active-after-D-refresh"];
+				expect(again.isError).toBe(false);
+				expect(again.sent).toEqual([]);
+				expect(JSON.parse(again.text).fileKey).toBe("A");
+			});
 			it("with no WebSocket server, a fileKey is refused as figma_get_selection refuses it", () => {
 				const r = result[transport]["summary:no-server"];
 				expect(r.isError).toBe(true);
