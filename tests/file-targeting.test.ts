@@ -152,4 +152,27 @@ describe("file targeting through local.ts", () => {
 			});
 		});
 	}
+
+	// The version tools send no plugin command, so these cases check the reply
+	// and the REST calls.
+	for (const transport of ["stdio", "http"] as const) {
+		describe(`${transport}: figma_diff_versions and the active file's selection`, () => {
+			it("with another file's fileUrl, reads that file and doesn't use the selection", () => {
+				const r = result[transport]["diff:D"];
+				expect(r.isError).toBe(false);
+				expect(r.sent).toEqual([]);
+				expect(JSON.parse(r.text).summary.used_selection).toBe(false);
+				expect(r.rest.length).toBeGreaterThan(0);
+				expect(r.rest).toEqual(r.rest.map((c) => ({ ...c, fileKey: "D" })));
+			});
+			it("without a fileUrl, reads the active file and uses its selection", () => {
+				const r = result[transport]["diff:active"];
+				expect(r.isError).toBe(false);
+				expect(r.sent).toEqual([]);
+				expect(JSON.parse(r.text).summary.used_selection).toBe(true);
+				expect(r.rest.length).toBeGreaterThan(0);
+				expect(r.rest).toEqual(r.rest.map((c) => ({ ...c, fileKey: "A" })));
+			});
+		});
+	}
 });

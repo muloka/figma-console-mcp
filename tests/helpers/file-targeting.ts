@@ -14,6 +14,7 @@
  */
 import { LocalFigmaConsoleMCP } from "../../src/local.js";
 import { PLUGIN_NAME } from "../../src/core/plugin-name.js";
+import { _clearVersionSnapshotCacheForTesting } from "../../src/core/version-tools.js";
 
 type Registered = {
 	inputSchema: { parseAsync(args: unknown): Promise<unknown> };
@@ -101,6 +102,16 @@ CASES.push(
 	},
 );
 
+// The version tools read over REST only, and use A's selection only for A.
+CASES.push(
+	{
+		name: "diff:D",
+		tool: "figma_diff_versions",
+		args: { fileUrl: "https://www.figma.com/design/D/Doc", from_version: "v1", to_version: "v2" },
+	},
+	{ name: "diff:active", tool: "figma_diff_versions", args: { from_version: "v1", to_version: "v2" } },
+);
+
 let sent: Sent[] = [];
 let rest: Rest[] = [];
 
@@ -135,6 +146,7 @@ const REST_ANSWERS: Record<string, (...args: any[]) => unknown> = {
 	getComponents: () => ({ meta: { components: [] } }),
 	getComponentSets: () => ({ meta: { component_sets: [] } }),
 	getImages: () => ({ images: {} }),
+	getFileVersions: () => ({ versions: [], pagination: { prev_page: null, next_page: null } }),
 };
 
 const fakeFigmaAPI = new Proxy(
@@ -167,6 +179,7 @@ const fakeWsServer = {
 	getConnectedFileInfo: () => ({ fileKey: "A", fileName: "A" }),
 	getConnectedFiles: () => FILES,
 	getCurrentSelection: (k?: string) => SELECTIONS[k ?? "A"] ?? null,
+	getMetadataChanges: () => [],
 	getFileEditorType: (fileKey?: string) => (fileKey === undefined || fileKey === "A" || fileKey === "D" ? "figma" : undefined),
 	shareRead: (_key: string, read: () => Promise<unknown>) => read(),
 	forgetSharedReads: () => {},
@@ -202,6 +215,9 @@ async function main(): Promise<void> {
 			if (!tool) throw new Error(`${c.tool} is not registered on the ${transport} server`);
 			sent = [];
 			rest = [];
+			// Past versions are cached per process: start each case without
+			// them, so its REST calls show which file it read.
+			_clearVersionSnapshotCacheForTesting();
 			const parsed = await tool.inputSchema.parseAsync(c.args);
 			const r = await tool.executor(parsed, {});
 			out[transport][c.name] = {

@@ -1539,15 +1539,16 @@ describe("Version Tools", () => {
 			},
 		});
 
-		// Helper: register version tools with a custom selection getter
-		const registerWithSelection = (selectedIds: string[] | null) => {
+		// Helper: register version tools with a selection getter whose selection
+		// is in fileKey, the file the current URL names unless a test says otherwise.
+		const registerWithSelection = (selectedIds: string[] | null, fileKey = MOCK_FILE_KEY) => {
 			const s = createMockServer();
 			registerVersionTools(
 				s as any,
 				async () => mockApi as any,
 				() => MOCK_FILE_URL,
 				undefined,
-				() => selectedIds,
+				() => (selectedIds ? { fileKey, nodeIds: selectedIds } : null),
 			);
 			return s;
 		};
@@ -1682,6 +1683,129 @@ describe("Version Tools", () => {
 			const data = JSON.parse(result.content[0].text);
 			expect(data.summary.used_selection).toBe(false);
 			expect(data.summary.scoped_nodes_requested).toBe(0);
+		});
+
+		describe("only in the file fileUrl names", () => {
+			const OTHER_URL = "https://www.figma.com/design/other123/Other";
+			const NOT_USED_NOTE =
+				"The selection in the active file (abc123) wasn't used: fileUrl names file other123, and node IDs are only unique within a file. Pass component_ids to scope the diff.";
+			const notUsedNotes = (notes: string[]) => notes.filter((n) => n.includes("wasn't used"));
+			const nodeIdsFetched = () => mockApi.getNodes.mock.calls.flatMap((c: any[]) => c[1]);
+
+			beforeEach(() => {
+				mockApi.getFile.mockResolvedValue(makeFileResp([{ id: "1:0", name: "Page A" }]));
+				mockApi.getNodes.mockResolvedValue(makeNodeResp("777:7", true));
+			});
+
+			const DIFF_CALLS: Array<{ tool: string; args: Record<string, unknown>; diff: (body: any) => any }> = [
+				{ tool: "figma_diff_versions", args: { from_version: "vA", to_version: "vB" }, diff: (b) => b },
+				{ tool: "figma_get_changes_since_version", args: { since_version: "vA" }, diff: (b) => b },
+				{ tool: "figma_generate_changelog", args: { from_version: "vA", to_version: "vB" }, diff: (b) => b.structured },
+			];
+
+			for (const call of DIFF_CALLS) {
+				it(`${call.tool} doesn't use another file's selection, and says so`, async () => {
+					const s = registerWithSelection(["777:7"]);
+					const result = await s._getTool(call.tool).handler({ ...call.args, fileUrl: OTHER_URL });
+
+					expect(result.isError).toBeUndefined();
+					const data = call.diff(JSON.parse(result.content[0].text));
+					expect(data.file_key).toBe("other123");
+					expect(data.summary.used_selection).toBe(false);
+					expect(data.summary.scoped_nodes_requested).toBe(0);
+					expect(data.scoped_nodes).toBeUndefined();
+					expect(nodeIdsFetched()).not.toContain("777:7");
+					expect(notUsedNotes(data.notes)).toEqual([NOT_USED_NOTE]);
+					expect(data.notes.some((n: string) => n.includes("Auto-scoped"))).toBe(false);
+				});
+			}
+
+			it("figma_diff_versions uses the selection when another URL form names the active file", async () => {
+				const s = registerWithSelection(["777:7"]);
+				const result = await s._getTool("figma_diff_versions").handler({
+					fileUrl: "https://www.figma.com/file/abc123/My-File?node-id=1-2",
+					from_version: "vA",
+					to_version: "vB",
+				});
+
+				const data = JSON.parse(result.content[0].text);
+				expect(data.file_key).toBe("abc123");
+				expect(data.summary.used_selection).toBe(true);
+				expect(data.scoped_nodes[0].node_id).toBe("777:7");
+				expect(notUsedNotes(data.notes)).toEqual([]);
+			});
+
+			for (const branchUrl of [
+				"https://www.figma.com/design/abc123/branch/br456/My-File",
+				"https://www.figma.com/design/abc123/My-File?branch-id=br456",
+			]) {
+				it(`figma_diff_versions doesn't use the main file's selection for a branch URL (${branchUrl})`, async () => {
+					const s = registerWithSelection(["777:7"]);
+					const result = await s._getTool("figma_diff_versions").handler({
+						fileUrl: branchUrl,
+						from_version: "vA",
+						to_version: "vB",
+					});
+
+					const data = JSON.parse(result.content[0].text);
+					expect(data.file_key).toBe("br456");
+					expect(data.summary.used_selection).toBe(false);
+					expect(data.scoped_nodes).toBeUndefined();
+					expect(nodeIdsFetched()).not.toContain("777:7");
+					expect(notUsedNotes(data.notes)).toEqual([
+						"The selection in the active file (abc123) wasn't used: fileUrl names file br456, and node IDs are only unique within a file. Pass component_ids to scope the diff.",
+					]);
+				});
+			}
+
+			it("figma_diff_versions with no selection and another file's URL replies as with no selection getter", async () => {
+				const s = registerWithSelection(null);
+				const args = { fileUrl: OTHER_URL, from_version: "vA", to_version: "vB" };
+				const withGetter = JSON.parse((await s._getTool("figma_diff_versions").handler(args)).content[0].text);
+				_clearVersionSnapshotCacheForTesting();
+				const withoutGetter = JSON.parse((await server._getTool("figma_diff_versions").handler(args)).content[0].text);
+
+				expect(notUsedNotes(withGetter.notes)).toEqual([]);
+				expect(withGetter.summary.used_selection).toBe(false);
+				expect(withGetter).toEqual(withoutGetter);
+			});
+
+			it("figma_blame_node refuses another file's selection, naming both files", async () => {
+				const s = registerWithSelection(["999:1"]);
+				const result = await s._getTool("figma_blame_node").handler({
+					fileUrl: OTHER_URL,
+					target_component_property: "Disabled#1:2",
+				});
+
+				expect(result.isError).toBe(true);
+				expect(JSON.parse(result.content[0].text)).toEqual({
+					error: "no_node_id",
+					message:
+						"No node_id provided. The selection is in the active file (abc123), not in file other123 that fileUrl names, and node IDs are only unique within a file. Pass node_id explicitly.",
+				});
+				expect(mockApi.getNodes).not.toHaveBeenCalled();
+				expect(mockApi.getFileVersions).not.toHaveBeenCalled();
+			});
+
+			it("figma_blame_node with no node_id, no selection and no target answers no_node_id first, as before", async () => {
+				const s = registerWithSelection(null);
+				const result = await s._getTool("figma_blame_node").handler({ fileUrl: OTHER_URL });
+
+				expect(result.isError).toBe(true);
+				expect(JSON.parse(result.content[0].text)).toEqual({
+					error: "no_node_id",
+					message:
+						"No node_id provided and no node is currently selected in Figma. Pass node_id explicitly or select a node first.",
+				});
+			});
+
+			it("figma_blame_node with another file's selection and no target answers invalid_target, as with a node_id", async () => {
+				const s = registerWithSelection(["999:1"]);
+				const result = await s._getTool("figma_blame_node").handler({ fileUrl: OTHER_URL });
+
+				expect(result.isError).toBe(true);
+				expect(JSON.parse(result.content[0].text).error).toBe("invalid_target");
+			});
 		});
 	});
 });

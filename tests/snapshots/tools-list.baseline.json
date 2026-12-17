@@ -4041,7 +4041,7 @@
           "description": "The later version_id to compare to. Use 'current' for HEAD."
         },
         "component_ids": {
-          "description": "Optional. Node IDs (typically COMPONENT_SETs) to diff in detail. If omitted, falls back to the current Figma selection. If neither is available, only the page-structure diff is returned. Use figma_get_design_system_kit or figma_search_components to discover IDs explicitly.",
+          "description": "Optional. Node IDs (typically COMPONENT_SETs) to diff in detail. If omitted, falls back to the current Figma selection when the active file is the one fileUrl names. If neither is available, only the page-structure diff is returned. Use figma_get_design_system_kit or figma_search_components to discover IDs explicitly.",
           "type": "array",
           "items": {
             "type": "string"
@@ -4087,7 +4087,7 @@
           "description": "The version_id to compare against the current HEAD."
         },
         "component_ids": {
-          "description": "Optional. Node IDs to diff in detail. If omitted, falls back to the current Figma selection. Same semantics as figma_diff_versions otherwise.",
+          "description": "Optional. Node IDs to diff in detail. If omitted, falls back to the current Figma selection when the active file is the one fileUrl names. Same semantics as figma_diff_versions otherwise.",
           "type": "array",
           "items": {
             "type": "string"
@@ -4135,7 +4135,7 @@
           "description": "The later version_id. Use 'current' for HEAD."
         },
         "component_ids": {
-          "description": "Optional. Node IDs to include in the per-component changelog section. If omitted, falls back to the current Figma selection.",
+          "description": "Optional. Node IDs to include in the per-component changelog section. If omitted, falls back to the current Figma selection when the active file is the one fileUrl names.",
           "type": "array",
           "items": {
             "type": "string"
@@ -4166,7 +4166,7 @@
   },
   {
     "name": "figma_blame_node",
-    "description": "Find the version that introduced a specific change to a node — answers 'who/when added this'. Walks version history backward via binary search (~log2(N) API calls instead of N) to localize the introduction point. Returns the version's metadata (label/author/timestamp). Default includes autosaves for finer attribution; system 'Figma' user appears occasionally for scheduled snapshots and is flagged via attribution_certainty='system_attributed'. Specify EXACTLY ONE of target_component_property or target_child_node_id. node_id is optional — if omitted, falls back to the first node in the current Figma selection.",
+    "description": "Find the version that introduced a specific change to a node — answers 'who/when added this'. Walks version history backward via binary search (~log2(N) API calls instead of N) to localize the introduction point. Returns the version's metadata (label/author/timestamp). Default includes autosaves for finer attribution; system 'Figma' user appears occasionally for scheduled snapshots and is flagged via attribution_certainty='system_attributed'. Specify EXACTLY ONE of target_component_property or target_child_node_id. node_id is optional — if omitted, falls back to the first node in the current Figma selection when the active file is the one fileUrl names.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4177,7 +4177,7 @@
           "format": "uri"
         },
         "node_id": {
-          "description": "The parent node ID to inspect (typically a COMPONENT_SET). If omitted, falls back to the first node in the current Figma selection.",
+          "description": "The parent node ID to inspect (typically a COMPONENT_SET). If omitted, falls back to the first node in the current Figma selection when the active file is the one fileUrl names.",
           "type": "string"
         },
         "target_component_property": {

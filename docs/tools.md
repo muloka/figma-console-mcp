@@ -3006,6 +3006,8 @@ figma_diff_versions({
 })
 ```
 
+**Selection fallback:** this tool, `figma_get_changes_since_version`, `figma_generate_changelog` and `figma_blame_node` fall back to the current Figma selection only when the active file is the file `fileUrl` names, because node IDs are only unique within a file; otherwise the reply says the selection wasn't used, in a `notes[]` entry or in `figma_blame_node`'s `no_node_id` error.
+
 **Note:** Variable VALUE history is not retrievable from Figma REST API. Variable definition value changes between versions are not represented; only binding-reference changes on scoped nodes are detected. This limitation is surfaced in the response's `notes[]`.
 
 ### `figma_get_changes_since_version`

@@ -2953,9 +2953,12 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			() => this.getCurrentFileUrl(),
 			undefined, // options
 			() => {
-				// Selection fallback for blame/diff/changelog tools
-				const sel = this.wsServer?.getCurrentSelection();
-				return sel?.nodes?.map((n) => n.id) ?? null;
+				// Selection fallback for blame/diff/changelog tools. The active
+				// file is read once, so the IDs and the key come from one file.
+				const fileKey = this.wsServer?.getActiveFileKey();
+				if (!fileKey) return null;
+				const nodeIds = this.wsServer?.getCurrentSelection(fileKey)?.nodes?.map((n) => n.id) ?? [];
+				return nodeIds.length > 0 ? { fileKey, nodeIds } : null;
 			},
 			// v1.25.0: metadata-change buffer reader. Surfaces description/annotation
 			// edits captured by the Desktop Bridge plugin while it was connected.

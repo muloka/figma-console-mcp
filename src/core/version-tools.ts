@@ -160,12 +160,30 @@ export type GetMetadataChanges = (options: {
 	nodeIds?: string[];
 }) => MetadataChangeBufferEntry[];
 
+/**
+ * The active file's selection, with the file it is in. Node IDs are only
+ * unique within a file, so the tools use it only on that file.
+ */
+export interface ActiveSelection {
+	fileKey: string;
+	nodeIds: string[];
+}
+
+/** The note a diff carries when there was a selection it didn't use. */
+function selectionNotUsedNote(selectionFileKey: string, fileKey: string): string {
+	return `The selection in the active file (${selectionFileKey}) wasn't used: fileUrl names file ${fileKey}, and node IDs are only unique within a file. Pass component_ids to scope the diff.`;
+}
+
 export function registerVersionTools(
 	server: McpServer,
 	getFigmaAPI: () => Promise<FigmaAPI>,
 	getCurrentUrl: () => string | null,
 	_options?: { isRemoteMode?: boolean },
-	getCurrentSelectedNodeIds?: () => string[] | null,
+	/**
+	 * The active file's key with its selected node IDs, or null when no file
+	 * is active or nothing is selected.
+	 */
+	getActiveSelection?: () => ActiveSelection | null,
 	/**
 	 * v1.25.0: optional metadata-change buffer reader. When wired (local mode),
 	 * the diff engine consults this to surface description/annotation edits
@@ -175,12 +193,13 @@ export function registerVersionTools(
 	 */
 	getMetadataChanges?: GetMetadataChanges,
 ): void {
-	// Helper: read the current Figma selection as a list of node IDs, or null
-	// if no selection getter is wired or selection is empty.
-	const readSelection = (): string[] | null => {
-		if (!getCurrentSelectedNodeIds) return null;
-		const ids = getCurrentSelectedNodeIds();
-		return ids && ids.length > 0 ? ids : null;
+	// Helper: read the active file's selection, or null if no selection
+	// getter is wired or nothing is selected. A caller uses it only once it
+	// knows the selection is in the file fileUrl names.
+	const readSelection = (): ActiveSelection | null => {
+		if (!getActiveSelection) return null;
+		const selection = getActiveSelection();
+		return selection && selection.nodeIds.length > 0 ? selection : null;
 	};
 
 	// v1.25.0: convert an ISO8601 timestamp to Unix ms. Tolerates missing input.
@@ -511,17 +530,13 @@ export function registerVersionTools(
 		const mode: DiffMode = args.mode ?? "standard";
 
 		// Selection fallback: if caller didn't pass component_ids, use the
-		// current Figma selection (if any). Empty array is treated as "no
-		// scope" (intentional opt-out), undefined triggers the fallback.
+		// current Figma selection (if any), but only on the file it is in.
+		// Empty array is treated as "no scope" (intentional opt-out),
+		// undefined triggers the fallback.
+		const selection = args.component_ids === undefined ? readSelection() : null;
 		let component_ids = args.component_ids;
 		let usedSelection = false;
-		if (component_ids === undefined) {
-			const selectedIds = readSelection();
-			if (selectedIds) {
-				component_ids = selectedIds;
-				usedSelection = true;
-			}
-		}
+		let unusedSelection: ActiveSelection | null = null;
 		try {
 			const url = fileUrl || getCurrentUrl();
 			if (!url) {
@@ -535,6 +550,14 @@ export function registerVersionTools(
 			const fileKey = extractFileKey(url);
 			if (!fileKey) {
 				return { ok: false, error: "invalid_url", message: `Invalid Figma URL: ${url}` };
+			}
+			if (selection) {
+				if (selection.fileKey === fileKey) {
+					component_ids = selection.nodeIds;
+					usedSelection = true;
+				} else {
+					unusedSelection = selection;
+				}
 			}
 			if (from_version === to_version) {
 				return {
@@ -656,6 +679,8 @@ export function registerVersionTools(
 				notes.push(
 					`Auto-scoped to ${component_ids?.length ?? 0} node(s) from the current Figma selection. Pass component_ids explicitly to override.`,
 				);
+			} else if (unusedSelection) {
+				notes.push(selectionNotUsedNote(unusedSelection.fileKey, fileKey));
 			}
 			// Always-on coverage warnings — the failure mode we're guarding against is
 			// the user (or an AI client) believing "no changes found" means "nothing
@@ -901,7 +926,7 @@ export function registerVersionTools(
 				component_ids: z
 					.array(z.string())
 					.optional()
-					.describe("Optional. Node IDs (typically COMPONENT_SETs) to diff in detail. If omitted, falls back to the current Figma selection. If neither is available, only the page-structure diff is returned. Use figma_get_design_system_kit or figma_search_components to discover IDs explicitly."),
+					.describe("Optional. Node IDs (typically COMPONENT_SETs) to diff in detail. If omitted, falls back to the current Figma selection when the active file is the one fileUrl names. If neither is available, only the page-structure diff is returned. Use figma_get_design_system_kit or figma_search_components to discover IDs explicitly."),
 				mode: z
 					.enum(["summary", "standard", "detailed"])
 					.optional()
@@ -931,7 +956,7 @@ export function registerVersionTools(
 				component_ids: z
 					.array(z.string())
 					.optional()
-					.describe("Optional. Node IDs to diff in detail. If omitted, falls back to the current Figma selection. Same semantics as figma_diff_versions otherwise."),
+					.describe("Optional. Node IDs to diff in detail. If omitted, falls back to the current Figma selection when the active file is the one fileUrl names. Same semantics as figma_diff_versions otherwise."),
 				mode: z
 					.enum(["summary", "standard", "detailed"])
 					.optional()
@@ -970,7 +995,7 @@ export function registerVersionTools(
 				component_ids: z
 					.array(z.string())
 					.optional()
-					.describe("Optional. Node IDs to include in the per-component changelog section. If omitted, falls back to the current Figma selection."),
+					.describe("Optional. Node IDs to include in the per-component changelog section. If omitted, falls back to the current Figma selection when the active file is the one fileUrl names."),
 				mode: z
 					.enum(["summary", "standard", "detailed"])
 					.optional()
@@ -1051,7 +1076,7 @@ export function registerVersionTools(
 	server.registerTool(
 		"figma_blame_node",
 		{
-			description: "Find the version that introduced a specific change to a node — answers 'who/when added this'. Walks version history backward via binary search (~log2(N) API calls instead of N) to localize the introduction point. Returns the version's metadata (label/author/timestamp). Default includes autosaves for finer attribution; system 'Figma' user appears occasionally for scheduled snapshots and is flagged via attribution_certainty='system_attributed'. Specify EXACTLY ONE of target_component_property or target_child_node_id. node_id is optional — if omitted, falls back to the first node in the current Figma selection.",
+			description: "Find the version that introduced a specific change to a node — answers 'who/when added this'. Walks version history backward via binary search (~log2(N) API calls instead of N) to localize the introduction point. Returns the version's metadata (label/author/timestamp). Default includes autosaves for finer attribution; system 'Figma' user appears occasionally for scheduled snapshots and is flagged via attribution_certainty='system_attributed'. Specify EXACTLY ONE of target_component_property or target_child_node_id. node_id is optional — if omitted, falls back to the first node in the current Figma selection when the active file is the one fileUrl names.",
 			inputSchema: z.object({
 				fileUrl: z
 					.string()
@@ -1061,7 +1086,7 @@ export function registerVersionTools(
 				node_id: z
 					.string()
 					.optional()
-					.describe("The parent node ID to inspect (typically a COMPONENT_SET). If omitted, falls back to the first node in the current Figma selection."),
+					.describe("The parent node ID to inspect (typically a COMPONENT_SET). If omitted, falls back to the first node in the current Figma selection when the active file is the one fileUrl names."),
 				target_component_property: z
 					.string()
 					.optional()
@@ -1103,20 +1128,14 @@ export function registerVersionTools(
 			const includeAuto = include_autosaves ?? true;
 			const startVer = start_version ?? CURRENT_VERSION_SENTINEL;
 			try {
-				// Selection fallback: if node_id is omitted, use the first selected node.
-				let resolvedNodeId = node_id;
-				let usedSelection = false;
-				if (!resolvedNodeId) {
-					const selectedIds = readSelection();
-					if (selectedIds && selectedIds.length > 0) {
-						resolvedNodeId = selectedIds[0];
-						usedSelection = true;
-					} else {
-						return errorResponse(
-							"no_node_id",
-							"No node_id provided and no node is currently selected in Figma. Pass node_id explicitly or select a node first.",
-						);
-					}
+				// Selection fallback: if node_id is omitted, use the first selected
+				// node, once the selection is known to be in the file fileUrl names.
+				const selection = node_id ? null : readSelection();
+				if (!node_id && !selection) {
+					return errorResponse(
+						"no_node_id",
+						"No node_id provided and no node is currently selected in Figma. Pass node_id explicitly or select a node first.",
+					);
 				}
 
 				// Validate exactly one target type
@@ -1141,6 +1160,15 @@ export function registerVersionTools(
 				if (!fileKey) {
 					return errorResponse("invalid_url", `Invalid Figma URL: ${url}`);
 				}
+				if (selection && selection.fileKey !== fileKey) {
+					return errorResponse(
+						"no_node_id",
+						`No node_id provided. The selection is in the active file (${selection.fileKey}), not in file ${fileKey} that fileUrl names, and node IDs are only unique within a file. Pass node_id explicitly.`,
+					);
+				}
+				const usedSelection = selection !== null;
+				// Without a selection, node_id was given (checked above).
+				const resolvedNodeId = selection ? selection.nodeIds[0] : (node_id as string);
 
 				logger.info(
 					{
