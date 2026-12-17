@@ -517,6 +517,7 @@ figma_get_variables({ refreshCache: true })
 - `export_formats` (optional): Code formats to generate
 - `include_usage` (optional): Include usage in styles/components
 - `include_dependencies` (optional): Include dependency graph
+- `mode` (optional, with `format: 'filtered'`): Keep only the variables that have a value in this mode, looked up in each variable's own collection. A mode ID matches only the mode with that ID. A name matches a mode's exact name first, then its name ignoring case, then part of its name. Variables whose collection has no such mode, or no value in it, are left out. At `verbosity: 'standard'`, each variable returns only that mode's value, with the mode in `selectedMode`
 - `refreshCache` (optional): Force fresh data fetch, bypassing cache
 
 **Returns:**

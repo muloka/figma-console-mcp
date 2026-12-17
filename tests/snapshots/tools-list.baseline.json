@@ -2779,7 +2779,7 @@
           "type": "string"
         },
         "mode": {
-          "description": "Filter variables by mode name or ID. Only returns variables that have values for this mode. Only applies when format='filtered'. Example: 'Light' or 'Dark'",
+          "description": "Filter variables by mode name or ID, looked up in each variable's own collection. A mode ID matches only the mode with that ID. A name matches a mode's exact name first, then its name ignoring case, then part of its name. Variables whose collection has no such mode, or no value in it, are left out. Only applies when format='filtered'. Example: 'Light' or 'Dark'",
           "type": "string"
         },
         "returnAsLinks": {

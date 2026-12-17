@@ -7,7 +7,7 @@
 
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "../src/core/plugin-name";
 import { asRegisterTool } from "./helpers/as-register-tool";
-import { registerFigmaAPITools } from "../src/core/figma-tools";
+import { registerFigmaAPITools, findMode, hasModeValue } from "../src/core/figma-tools";
 import { explainFigmaTimeoutError } from "../src/core/figma-timeout-error";
 import { VariablesCache, setCacheIfCurrent, cacheGeneration } from "../src/core/variables-cache";
 import { restVariablesCacheData } from "../src/core/figma-api";
@@ -552,6 +552,245 @@ describe("Figma API Tools", () => {
 				expect(fallback.local.variables.map((x: any) => x.name)).toEqual(["t/cross"]);
 				expect(fallback.local.variables[0].resolvedValuesByMode.light.value).toBe("#FF0000");
 				expect(fallback.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+			});
+		});
+
+		// #52 item 1: a mode filter is looked up in each variable's own collection.
+		describe("mode filter (#52 item 1)", () => {
+			const rgba = (r: number, g: number, b: number) => ({ r, g, b, a: 1 });
+			const alias = (id: string) => ({ type: "VARIABLE_ALIAS", id });
+			const keyedById = <T extends { id: string }>(rows: T[]) => Object.fromEntries(rows.map((r) => [r.id, r]));
+
+			// Theme is listed first and has a mode named after Surface's Dark ID;
+			// Contrast lists a mode that contains "Dark" before its own Dark.
+			const collections = [
+				{
+					id: "C:theme",
+					name: "Theme",
+					defaultModeId: "m:tl",
+					modes: [
+						{ modeId: "m:tl", name: "Light" },
+						{ modeId: "m:td", name: "Dark" },
+						{ modeId: "m:tp", name: "Preview m:sd" },
+					],
+				},
+				{
+					id: "C:surface",
+					name: "Surface",
+					defaultModeId: "m:sl",
+					modes: [
+						{ modeId: "m:sl", name: "Light" },
+						{ modeId: "m:sd", name: "Dark" },
+					],
+				},
+				{
+					id: "C:contrast",
+					name: "Contrast",
+					defaultModeId: "m:dhc",
+					modes: [
+						{ modeId: "m:dhc", name: "Dark High Contrast" },
+						{ modeId: "m:cd", name: "Dark" },
+					],
+				},
+			];
+			const variable = (name: string, collectionId: string, resolvedType: string, valuesByMode: Record<string, unknown>) => ({
+				id: `V:${name.replace(/\//g, "-")}`,
+				name,
+				resolvedType,
+				variableCollectionId: collectionId,
+				valuesByMode,
+			});
+			const variables = [
+				variable("theme/bg", "C:theme", "COLOR", { "m:tl": rgba(1, 0, 0), "m:td": rgba(0, 0, 1), "m:tp": rgba(0, 1, 0) }),
+				variable("surface/elevation", "C:surface", "FLOAT", { "m:sl": 4, "m:sd": 0 }),
+				variable("surface/radius", "C:surface", "FLOAT", { "m:sl": 2, "m:sd": 8 }),
+				variable("surface/flag", "C:surface", "BOOLEAN", { "m:sl": true, "m:sd": false }),
+				variable("surface/label", "C:surface", "STRING", { "m:sl": "x", "m:sd": "" }),
+				variable("surface/ink", "C:surface", "COLOR", { "m:sl": alias("V:surface-base"), "m:sd": alias("V:surface-base") }),
+				variable("surface/base", "C:surface", "COLOR", { "m:sl": rgba(1, 1, 1), "m:sd": rgba(0, 0, 0) }),
+				variable("contrast/ink", "C:contrast", "COLOR", { "m:dhc": rgba(1, 1, 0), "m:cd": rgba(0, 1, 1) }),
+			];
+			const allNames = variables.map((v) => v.name).sort();
+			const surfaceNames = variables.filter((v) => v.variableCollectionId === "C:surface").map((v) => v.name).sort();
+			/** Each collection's own Dark mode. */
+			const darkOf: Record<string, string> = { "C:theme": "m:td", "C:surface": "m:sd", "C:contrast": "m:cd" };
+			const fixtureOf = (id: string) => variables.find((v) => v.id === id)!;
+			const rowNamed = (rows: any[], name: string) => rows.find((r: any) => r.name === name);
+
+			beforeEach(() => {
+				mockConnector.readVariables.mockResolvedValue({
+					success: true,
+					timestamp: 1,
+					fileKey: "abc123",
+					variables,
+					variableCollections: collections,
+				});
+			});
+
+			/** Two calls on one fresh server: the plugin read, then the variables cache. */
+			async function twice(args: Record<string, unknown>): Promise<[any, any]> {
+				const s = createMockServer();
+				registerFigmaAPITools(s as any, async () => mockApi as any, () => MOCK_FILE_URL, new Map(), undefined, async () => mockConnector as any);
+				const t = s._getTool("figma_get_variables");
+				const cold = parseResult(await t.handler(args));
+				const cached = parseResult(await t.handler(args));
+				expect(cold.source).toBe("desktop_connection");
+				expect(cached.source).toBe("cache");
+				return [cold, cached];
+			}
+
+			it("mode: 'Dark' gives each variable its own collection's Dark value", async () => {
+				for (const reply of await twice({ format: "filtered", verbosity: "standard", mode: "Dark" })) {
+					const rows = reply.data.variables;
+					expect(rows.map((r: any) => r.name).sort()).toEqual(allNames);
+					for (const row of rows) {
+						const fixture = fixtureOf(row.id);
+						const dark = darkOf[fixture.variableCollectionId];
+						expect(row.valuesByMode).toEqual({ [dark]: fixture.valuesByMode[dark] });
+						expect(row.selectedMode).toEqual({ modeId: dark, modeName: "Dark" });
+					}
+				}
+			});
+
+			it("0, false and \"\" are values", async () => {
+				for (const reply of await twice({ format: "filtered", verbosity: "standard", mode: "Dark" })) {
+					const rows = reply.data.variables;
+					for (const [name, value] of [["surface/elevation", 0], ["surface/flag", false], ["surface/label", ""]] as const) {
+						const row = rowNamed(rows, name);
+						expect(row).toBeDefined();
+						expect(row.valuesByMode).toEqual({ "m:sd": value });
+					}
+				}
+			});
+
+			it("an exact mode name wins over a partial one", async () => {
+				for (const mode of ["Dark", "dark"]) {
+					for (const reply of await twice({ format: "filtered", verbosity: "standard", mode })) {
+						const ink = rowNamed(reply.data.variables, "contrast/ink");
+						expect(Object.keys(ink.valuesByMode)).toEqual(["m:cd"]);
+						expect(ink.valuesByMode["m:cd"]).toEqual(rgba(0, 1, 1));
+					}
+				}
+			});
+
+			it("a mode ID matches only as an ID", async () => {
+				// Theme has a mode named "Preview m:sd": it must not match (Review Focus 2).
+				for (const reply of await twice({ format: "filtered", verbosity: "standard", mode: "m:sd" })) {
+					const names = reply.data.variables.map((r: any) => r.name).sort();
+					expect(names).toEqual(surfaceNames);
+					expect(names.some((n: string) => n.startsWith("theme/"))).toBe(false);
+					const radius = rowNamed(reply.data.variables, "surface/radius");
+					expect(radius.valuesByMode).toEqual({ "m:sd": 8 });
+					expect(radius.selectedMode).toEqual({ modeId: "m:sd", modeName: "Dark" });
+				}
+			});
+
+			it("resolveAliases resolves each row in exactly its own mode", async () => {
+				// Review Focus 1: a row's own narrowed valuesByMode is what resolves.
+				for (const reply of await twice({ format: "filtered", verbosity: "standard", resolveAliases: true, mode: "Dark" })) {
+					const rows = reply.data.variables;
+					expect(rowNamed(rows, "surface/ink").resolvedValuesByMode).toEqual({ Dark: { value: "#000000", aliasTo: "surface/base" } });
+					expect(rowNamed(rows, "theme/bg").resolvedValuesByMode).toEqual({ Dark: { value: "#0000FF" } });
+				}
+				// Regression control: at verbosity full, nothing is narrowed, so every mode resolves.
+				for (const reply of await twice({ format: "filtered", verbosity: "full", resolveAliases: true, mode: "Dark" })) {
+					const rows = reply.data.variables;
+					expect(Object.keys(rowNamed(rows, "surface/ink").resolvedValuesByMode)).toEqual(["Light", "Dark"]);
+					expect(Object.keys(rowNamed(rows, "theme/bg").resolvedValuesByMode)).toEqual(["Light", "Dark", "Preview m:sd"]);
+				}
+			});
+
+			it("the cached inventory branch, reached only without verbosity, uses the same lookup", async () => {
+				// No verbosity: an MCP call always sends one, since the schema defaults it.
+				const [, cached] = await twice({ format: "filtered", mode: "Dark" });
+				const rows = cached.data.variables;
+				expect(rowNamed(rows, "surface/elevation")).toEqual(expect.objectContaining({ value: 0, mode: "Dark" }));
+				expect(rowNamed(rows, "contrast/ink")).toEqual(expect.objectContaining({ value: rgba(0, 1, 1), mode: "Dark" }));
+			});
+
+			describe("REST", () => {
+				let savedToken: string | undefined;
+				beforeEach(() => {
+					savedToken = process.env.FIGMA_ACCESS_TOKEN;
+					process.env.FIGMA_ACCESS_TOKEN = "test-token";
+					mockApi.getAllVariables.mockResolvedValue({
+						local: { variables: keyedById(variables), variableCollections: keyedById(collections) },
+						published: { variables: {}, variableCollections: {} },
+					});
+				});
+				afterEach(() => {
+					if (savedToken === undefined) delete process.env.FIGMA_ACCESS_TOKEN;
+					else process.env.FIGMA_ACCESS_TOKEN = savedToken;
+				});
+
+				it("the REST fallback keeps each variable's own Dark", async () => {
+					const args = { format: "filtered", verbosity: "standard", mode: "Dark", refreshCache: true };
+
+					// The fallback the server runs: the desktop read fails and a token is set.
+					mockConnector.readVariables.mockRejectedValue(new Error("plugin refresh failed"));
+					const fallback = parseResult(await server._getTool("figma_get_variables").handler(args));
+					expect(mockApi.getAllVariables).toHaveBeenCalledTimes(1);
+
+					// The first REST block, reached only without a connector factory.
+					const restServer = createMockServer();
+					registerFigmaAPITools(restServer as any, async () => mockApi as any, () => MOCK_FILE_URL, new Map(), undefined, undefined);
+					const first = parseResult(await restServer._getTool("figma_get_variables").handler(args));
+					expect(mockApi.getAllVariables).toHaveBeenCalledTimes(2);
+
+					for (const reply of [fallback, first]) {
+						const rows = reply.local.variables;
+						expect(rows.map((r: any) => r.name).sort()).toEqual(allNames);
+						for (const row of rows) {
+							const dark = darkOf[row.variableCollectionId];
+							expect(row.selectedMode.modeId).toBe(dark);
+							expect(Object.keys(row.valuesByMode)).toEqual([dark]);
+						}
+					}
+				});
+			});
+
+			describe("findMode and hasModeValue", () => {
+				const collection = {
+					modes: [
+						{ modeId: "m:1", name: "Dark High Contrast" },
+						{ modeId: "m:2", name: "DARK" },
+						{ modeId: "m:3", name: "Dark" },
+						{ modeId: "m:4", name: "Preview m:3" },
+					],
+				};
+
+				it("by name: the exact name, then ignoring case, then part of a name, each in mode order", () => {
+					expect(findMode(collection, "Dark", false)?.modeId).toBe("m:3");
+					expect(findMode(collection, "dark", false)?.modeId).toBe("m:2");
+					expect(findMode(collection, "dar", false)?.modeId).toBe("m:1");
+					expect(findMode(collection, "contrast", false)?.modeId).toBe("m:1");
+					expect(findMode(collection, "m:3", false)?.modeId).toBe("m:4"); // a name, so not m:3
+				});
+
+				it("by name: null for no match and for no collection", () => {
+					expect(findMode(collection, "Sepia", false)).toBeNull();
+					expect(findMode(undefined, "Dark", false)).toBeNull();
+					expect(findMode({}, "Dark", false)).toBeNull();
+				});
+
+				it("by ID: only an exact ID matches", () => {
+					expect(findMode(collection, "m:3", true)?.modeId).toBe("m:3");
+					expect(findMode(collection, "Dark", true)).toBeNull();
+					expect(findMode(collection, "M:3", true)).toBeNull();
+					expect(findMode(collection, "m:", true)).toBeNull();
+					expect(findMode(undefined, "m:3", true)).toBeNull();
+				});
+
+				it("hasModeValue: 0, false, \"\" and null are values; a missing key, undefined and a missing modeId aren't", () => {
+					const values: Record<string, unknown> = { zero: 0, no: false, empty: "", nil: null, undef: undefined };
+					for (const key of ["zero", "no", "empty", "nil"]) expect(hasModeValue(values, key)).toBe(true);
+					expect(hasModeValue(values, "missing")).toBe(false);
+					expect(hasModeValue(values, "toString")).toBe(false);
+					expect(hasModeValue(values, "undef")).toBe(false);
+					expect(hasModeValue(values, null)).toBe(false);
+					expect(hasModeValue(values, undefined)).toBe(false);
+					expect(hasModeValue(undefined, "zero")).toBe(false);
+				});
 			});
 		});
 	});

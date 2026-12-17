@@ -397,6 +397,49 @@ function generateSummary(data: any): any {
 }
 
 /**
+ * Whether a variable has a value in a mode: the key is present and its value
+ * isn't `undefined`. `0`, `false`, `""` and `null` are values (upstream's
+ * `hasModeValue`, 584b3871).
+ */
+export function hasModeValue(
+	valuesByMode: Record<string, unknown> | undefined,
+	modeId: string | null | undefined,
+): boolean {
+	return (
+		!!valuesByMode &&
+		!!modeId &&
+		Object.prototype.hasOwnProperty.call(valuesByMode, modeId) &&
+		valuesByMode[modeId] !== undefined
+	);
+}
+
+/**
+ * A collection's mode for a mode filter, or `null`. By ID, only the mode with
+ * exactly that ID. By name: the exact name, then the name ignoring case, then a
+ * name that contains it ignoring case; each tier keeps the collection's mode order.
+ */
+export function findMode(
+	collection: { modes?: Array<{ modeId: string; name?: string }> } | undefined,
+	mode: string,
+	byId: boolean,
+): { modeId: string; name?: string } | null {
+	const modes = collection?.modes ?? [];
+	if (byId) return modes.find((m) => m.modeId === mode) ?? null;
+	const lower = mode.toLowerCase();
+	return (
+		modes.find((m) => m.name === mode) ??
+		modes.find((m) => m.name?.toLowerCase() === lower) ??
+		modes.find((m) => m.name?.toLowerCase().includes(lower)) ??
+		null
+	);
+}
+
+/** A mode filter is an ID when some collection has a mode with exactly that ID; otherwise it is a name. */
+function isModeId(collections: any[], mode: string): boolean {
+	return collections.some((c: any) => c.modes?.some((m: any) => m.modeId === mode));
+}
+
+/**
  * Apply filters to variables data
  */
 function applyFilters(
@@ -441,54 +484,31 @@ function applyFilters(
 		}
 	}
 
-	// Find target mode ID if mode filter specified (needed for both filtering and transformation)
-	let targetModeId: string | null = null;
-	let targetModeName: string | null = null;
-	if (filters.mode) {
-		const modeFilter = filters.mode.toLowerCase();
-		// Try direct mode ID match first
-		if (data.variableCollections || filteredCollections.length > 0) {
-			for (const collection of filteredCollections) {
-				if (collection.modes) {
-					const mode = collection.modes.find((m: any) =>
-						m.modeId === filters.mode ||
-						m.name?.toLowerCase().includes(modeFilter)
-					);
-					if (mode) {
-						targetModeId = mode.modeId;
-						targetModeName = mode.name;
-						break;
-					}
-				}
-			}
-		}
-	}
+	// The file's full collection list, not the collection-filtered one: a mode is
+	// looked up in each variable's own collection, and the transform below needs
+	// mode metadata. Handles both variableCollections and collections.
+	const allCollections: any[] = data.variableCollections || data.collections || [];
+	const collectionOf = (v: any) => allCollections.find((c: any) => c.id === v.variableCollectionId);
 
-	// Filter by mode name or ID
+	// Filter by mode name or ID, in each variable's own collection (#52 item 1).
+	// The mode each kept variable matched, for the standard transform.
+	const selectedModes = new Map<any, { modeId: string; modeName: string | null }>();
 	if (filters.mode) {
+		const mode = filters.mode;
+		const byId = isModeId(allCollections, mode);
 		filteredVariables = filteredVariables.filter((v: any) => {
-			// Check if variable has values for the specified mode
-			if (v.valuesByMode) {
-				// Try to match by mode ID directly
-				if (v.valuesByMode[filters.mode!]) {
-					return true;
-				}
-				// Try using resolved targetModeId
-				if (targetModeId && v.valuesByMode[targetModeId]) {
-					return true;
-				}
-				// Try to match by mode name through collections
-				const collection = filteredCollections.find((c: any) =>
-					c.id === v.variableCollectionId
-				);
-				if (collection?.modes) {
-					const mode = collection.modes.find((m: any) =>
-						m.name?.toLowerCase().includes(filters.mode!.toLowerCase()) || m.modeId === filters.mode
-					);
-					return mode && v.valuesByMode[mode.modeId];
-				}
+			const collection = collectionOf(v);
+			if (collection?.modes?.length) {
+				const match = findMode(collection, mode, byId);
+				if (!match || !hasModeValue(v.valuesByMode, match.modeId)) return false;
+				selectedModes.set(v, { modeId: match.modeId, modeName: match.name ?? null });
+				return true;
 			}
-			return false;
+			// Its collection isn't in the list, or has no modes: match the
+			// filter as a mode ID in the variable's own values.
+			if (!hasModeValue(v.valuesByMode, mode)) return false;
+			selectedModes.set(v, { modeId: mode, modeName: null });
+			return true;
 		});
 	}
 
@@ -498,10 +518,7 @@ function applyFilters(
 	if (verbosity !== "full") {
 		filteredVariables = filteredVariables.map((v: any) => {
 			const variable = { ...v };
-			// Use original collections array for lookup, not filtered, since we need mode metadata
-			// Handle both variableCollections and collections property names
-			const collections = data.variableCollections || data.collections || [];
-			const collection = collections.find((c: any) => c.id === v.variableCollectionId);
+			const collection = collectionOf(v);
 
 			if (verbosity === "inventory") {
 				// Inventory: Remove valuesByMode entirely, add mode count
@@ -517,14 +534,11 @@ function applyFilters(
 				}
 				delete variable.valuesByMode;
 			} else if (verbosity === "standard") {
-				// Standard: If mode parameter specified, filter to that mode only
-				if (targetModeId && variable.valuesByMode) {
-					const singleModeValue = variable.valuesByMode[targetModeId];
-					variable.valuesByMode = { [targetModeId]: singleModeValue };
-					variable.selectedMode = {
-						modeId: targetModeId,
-						modeName: targetModeName,
-					};
+				// Standard: with a mode filter, narrow to the mode this variable matched
+				const selected = selectedModes.get(v);
+				if (selected && variable.valuesByMode) {
+					variable.valuesByMode = { [selected.modeId]: variable.valuesByMode[selected.modeId] };
+					variable.selectedMode = selected;
 				}
 				// If no mode specified, keep all valuesByMode but add metadata for context
 				else if (variable.valuesByMode && collection?.modes) {
@@ -1079,7 +1093,7 @@ export function registerFigmaAPITools(
 				mode: z
 					.string()
 					.optional()
-					.describe("Filter variables by mode name or ID. Only returns variables that have values for this mode. Only applies when format='filtered'. Example: 'Light' or 'Dark'"),
+					.describe("Filter variables by mode name or ID, looked up in each variable's own collection. A mode ID matches only the mode with that ID. A name matches a mode's exact name first, then its name ignoring case, then part of its name. Variables whose collection has no such mode, or no value in it, are left out. Only applies when format='filtered'. Example: 'Light' or 'Dark'"),
 				returnAsLinks: z
 					.boolean()
 					.optional()
@@ -1319,6 +1333,8 @@ export function registerFigmaAPITools(
 						// Apply verbosity filtering to minimize payload size
 						// For filtered results, default to "inventory" for maximum size reduction
 						const effectiveVerbosity = verbosity || "inventory";
+						// ID or name is decided from the full cached list, not this page's collections
+						const modeIsId = !!mode && isModeId(allCollections, mode);
 
 						// CRITICAL FIX: Only include collections referenced by paginated variables
 						const referencedCollectionIds = new Set(
@@ -1339,20 +1355,16 @@ export function registerFigmaAPITools(
 									collectionId: v.variableCollectionId,
 								};
 
-								// If mode filter specified, include just that single mode's value
+								// If mode filter specified, include just that single mode's value,
+								// looked up in the variable's own collection as applyFilters does
 								if (mode && v.valuesByMode) {
-									// Find the mode ID from the collection
-									const collection = responseData.variableCollections.find((c: any) =>
+									const collection = allCollections.find((c: any) =>
 										c.id === v.variableCollectionId
 									);
-									if (collection?.modes) {
-										const modeObj = collection.modes.find((m: any) =>
-											m.name?.toLowerCase().includes(mode.toLowerCase()) || m.modeId === mode
-										);
-										if (modeObj && v.valuesByMode[modeObj.modeId]) {
-											result.value = v.valuesByMode[modeObj.modeId];
-											result.mode = modeObj.name;
-										}
+									const modeObj = findMode(collection, mode, modeIsId);
+									if (modeObj && hasModeValue(v.valuesByMode, modeObj.modeId)) {
+										result.value = v.valuesByMode[modeObj.modeId];
+										result.mode = modeObj.name;
 									}
 								}
 								return result;
@@ -1377,6 +1389,8 @@ export function registerFigmaAPITools(
 									valuesByMode: v.valuesByMode,
 									description: v.description,
 									variableCollectionId: v.variableCollectionId,
+									// The mode filter's mode, as the uncached reply has it
+									...(v.selectedMode && { selectedMode: v.selectedMode }),
 								};
 							}
 							return v; // full
