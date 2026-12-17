@@ -104,6 +104,8 @@ describe("local.ts manifest tools when a load fails", () => {
 			expect(summary.body.warnings).toHaveLength(1);
 			expect(summary.body.warnings[0]).toMatch(VARIABLES_WARNING);
 			expect("error" in summary.body).toBe(false);
+			// Only a failed component scan swaps the summary's hint.
+			expect(summary.body.hint).toContain("figma_search_components");
 		});
 
 		it("search and component details succeed with the variables warning (regression controls)", () => {
