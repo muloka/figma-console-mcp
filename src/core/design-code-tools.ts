@@ -3124,7 +3124,10 @@ export function registerDesignCodeTools(
 				}
 				// Strip any existing query (e.g. the connected file's ?node-id=<page>) before
 				// appending the target node, otherwise the URL ends up with a doubled ?node-id=.
-				const fileUrl_ = `${url.split("?")[0]}?node-id=${nodeId.replace(":", "-")}`;
+				// A query-form branch (?branch-id=) stays, so the link opens the file the doc
+				// was read from.
+				const branchId = /[?&]branch-id=([a-zA-Z0-9]+)(?=&|#|$)/.exec(url)?.[1];
+				const fileUrl_ = `${url.split("?")[0]}?${branchId ? `branch-id=${branchId}&` : ""}node-id=${nodeId.replace(":", "-")}`;
 
 				// Parse the component description for structured content
 				const parsedDesc = parseComponentDescription(description);

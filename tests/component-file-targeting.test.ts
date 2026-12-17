@@ -115,6 +115,16 @@ describe("figma_generate_component_doc reads the plugin in the fileUrl's file", 
 		expect(factory).not.toHaveBeenCalledWith(undefined);
 	});
 
+	it("a query-form branch URL reads the branch and links to it", async () => {
+		const { tools, factory } = setup();
+		const branchUrl = `https://www.figma.com/design/MAIN/Doc?branch-id=${DOC}`;
+		const res = await tools.figma_generate_component_doc({ fileUrl: branchUrl, nodeId: "1:1", enrich: false });
+		const md: string = JSON.parse(res.content[0].text).markdown;
+		expect(keysAsked(factory)).toEqual([DOC]);
+		expect(md).toContain(`https://www.figma.com/design/MAIN/Doc?branch-id=${DOC}&node-id=1-1`);
+		expect(md).not.toContain("https://www.figma.com/design/MAIN/Doc?node-id=");
+	});
+
 	it("without fileUrl, reads the file active when the call started, by its key", async () => {
 		const { tools, factory } = setup();
 		await tools.figma_generate_component_doc({ nodeId: "1:1", enrich: false });
