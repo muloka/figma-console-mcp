@@ -50,6 +50,64 @@ const MAX_PREFIXED_NAME_LEN = 64;
 const MAX_TOOL_NAME_LEN = MAX_PREFIXED_NAME_LEN - MCP_PREFIX_BUDGET; // 44 chars
 const EXPECTED_TOOL_COUNT = 112;
 
+/**
+ * Tools that take neither `fileKey` nor `fileUrl`. Every other tool works on a
+ * Design file and takes one of the two.
+ */
+const NO_FILE_TARGET_TOOLS: readonly string[] = [
+	// Session and connection: about the plugin connection, not a file.
+	// `figma_get_design_changes` reads the active file's change buffer.
+	"figma_get_status",
+	"figma_diagnose",
+	"figma_list_open_files",
+	"figma_navigate",
+	"figma_reconnect",
+	"figma_reload_plugin",
+	"figma_get_console_logs",
+	"figma_watch_console",
+	"figma_clear_console",
+	"figma_get_design_changes",
+	// The manifest tools use the active file until they take `fileKey`.
+	"figma_get_design_system_summary",
+	"figma_search_components",
+	"figma_get_component_details",
+	"figma_get_token_values",
+	// A published library, read by key over the REST API.
+	"figma_get_library_components",
+	"figma_get_library_component_by_key",
+	// Reads code, not a file.
+	"figma_scan_code_accessibility",
+	// FigJam tools work in the active board.
+	"figjam_create_sticky",
+	"figjam_create_stickies",
+	"figjam_create_connector",
+	"figjam_create_shape_with_text",
+	"figjam_create_section",
+	"figjam_create_table",
+	"figjam_create_code_block",
+	"figjam_auto_arrange",
+	"figjam_get_board_contents",
+	"figjam_get_connections",
+	// Slides tools work in the active deck (`figma_get_text_styles` also works
+	// in a Design file and takes `fileKey`).
+	"figma_list_slides",
+	"figma_get_slide_content",
+	"figma_get_slide_grid",
+	"figma_get_slide_transition",
+	"figma_get_focused_slide",
+	"figma_create_slide",
+	"figma_delete_slide",
+	"figma_duplicate_slide",
+	"figma_reorder_slides",
+	"figma_set_slide_transition",
+	"figma_skip_slide",
+	"figma_add_text_to_slide",
+	"figma_add_shape_to_slide",
+	"figma_set_slide_background",
+	"figma_set_slides_view_mode",
+	"figma_focus_slide",
+];
+
 /** Every tool that exposes a top-level `fileKey`. */
 const WRITE_TOOLS_WITH_FILE_KEY = [
 	"figma_execute",
@@ -425,6 +483,33 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 				.map((t) => t.name)
 				.sort();
 			expect(withFileKey).toEqual([...WRITE_TOOLS_WITH_FILE_KEY].sort());
+		});
+
+		it("every tool takes fileKey or fileUrl, or is a named exception", () => {
+			const untargeted = tools
+				.filter((t) => {
+					const props = (t.inputSchema.properties as Record<string, unknown> | undefined) ?? {};
+					return !("fileKey" in props) && !("fileUrl" in props);
+				})
+				.map((t) => t.name)
+				.filter((name) => !NO_FILE_TARGET_TOOLS.includes(name));
+			expect(untargeted).toEqual([]);
+		});
+
+		it("every named exception is registered and takes neither", () => {
+			expect(NO_FILE_TARGET_TOOLS).toHaveLength(43);
+			const byName = new Map(tools.map((t) => [t.name, t]));
+			const wrong: string[] = [];
+			for (const name of NO_FILE_TARGET_TOOLS) {
+				const tool = byName.get(name);
+				if (!tool) {
+					wrong.push(`${name}: tool not registered`);
+					continue;
+				}
+				const props = (tool.inputSchema.properties as Record<string, unknown> | undefined) ?? {};
+				if ("fileKey" in props || "fileUrl" in props) wrong.push(`${name}: takes fileKey or fileUrl`);
+			}
+			expect(wrong).toEqual([]);
 		});
 
 		it("keeps inputSchema.properties.fileUrl top-level on figma_get_variables", () => {

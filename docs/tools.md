@@ -766,10 +766,21 @@ figma_get_file_for_plugin({
 
 ### Targeting a file (`fileKey`)
 
-*Fork addition.* When the plugin is open in several files, the 31 tools registered in `src/core/write-tools.ts`, the two screenshot tools `figma_take_screenshot` and `figma_capture_screenshot`, and the two token tools `figma_import_tokens` and `figma_export_tokens` take an optional `fileKey` and run only in that file, whichever file is active and even when the target is locked. They are `figma_execute`, the variable, collection and mode tools, node editing, component instantiation, properties and sets, two read-only tools, `figma_lint_design` and `figma_audit_component_accessibility`, and token import and export. Other write tools, such as the FigJam, Slides and slot tools, `figma_set_instance_properties` and `figma_set_annotations`, don't take `fileKey` and run in the active file.
+*Fork addition.* When the plugin is open in several files, every tool that works on a Design file takes an optional `fileKey` or `fileUrl`, and sends its plugin calls only to that file, whichever file is active and even when the target is locked. Leave both out to use the active file, as before.
+
+When the named file isn't connected, the tool is refused and sends nothing, unless it can read the same file over the REST API: the `fileUrl` tools, `figma_take_screenshot` and `figma_get_design_system_kit` do that instead. None of them falls back to the active file.
+
+The exceptions:
+- the FigJam (`figjam_*`) and Slides tools, which work in the active board or deck (`figma_get_text_styles` takes `fileKey`);
+- the session tools, which are about the connection rather than a file: `figma_get_status`, `figma_diagnose`, `figma_list_open_files`, `figma_navigate`, `figma_reconnect`, `figma_reload_plugin`, the console tools, and `figma_get_design_changes`, which reads the active file's change buffer;
+- `figma_get_design_system_summary`, `figma_search_components`, `figma_get_component_details` and `figma_get_token_values`, which use the active file;
+- `figma_get_library_components` and `figma_get_library_component_by_key`, which read a published library over the REST API;
+- `figma_scan_code_accessibility`, which reads code.
 
 - Leave `fileKey` out to use the active file, as before.
 - If that file's plugin isn't connected, the call is refused and nothing runs (`figma_take_screenshot` with a REST token may still render that same file through the REST API). The error names the file and lists the connected files with their keys. It never falls back to the active file.
+- `figma_get_design_system_kit` reads the tokens through the plugin in that file when the plugin is connected there, and over the REST API otherwise. Components and styles always come over the REST API.
+- A `fileUrl` for a branch names the branch, in either of Figma's forms: `/design/<key>/branch/<branch key>/<name>` or `/design/<key>/<name>?branch-id=<branch key>`.
 - `figma_list_open_files` lists the connected files and their keys.
 - The token tools also read `tokens.config.json`'s `figmaFile` (a file key, or a figma.com URL; a branch URL names the branch). `fileKey` wins over it; without either, they use the file that's active when the call starts, and keep using it for the whole call. Their replies name the file in `file: { fileKey, fileName, from }`.
 
