@@ -454,6 +454,18 @@ describe("overwrite checks", () => {
     expect(readRecordedFileKey(readFileSync(join(dir, file.path), "utf-8"))).toBe("A");
   });
 
+  it("overwrites a DTCG file exported from another Figma file when it records none (#95)", async () => {
+    const dir = folder();
+    const [file] = exported(figmaState(), { fileKey: "OTHER" });
+    writeAll(dir, [
+      { path: file.path, content: edit(file.content, (doc) => delete doc.$extensions["figma-console-mcp"].figmaFileKey) },
+    ]);
+    const { handler } = harness();
+
+    expectWritten(await run(handler, { format: "dtcg", outputPath: dir }));
+    expect(readRecordedFileKey(readFileSync(join(dir, file.path), "utf-8"))).toBe("A");
+  });
+
   itUnlessRoot("refuses to overwrite a file it can't read, and replace overrides it", async () => {
     const dir = folder();
     writeAll(dir, exported(figmaState()));
