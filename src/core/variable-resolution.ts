@@ -28,6 +28,8 @@ export interface ResolveContext {
 	variablesById: Map<string, ResolvableVariable>;
 	collectionsById: Map<string, ResolvableCollection>;
 	pins: Map<string, string>; // collectionId -> modeId
+	/** collectionId -> its key in `AliasModes`: its name, or its ID when another collection here has the same name. */
+	aliasModeKeys: Map<string, string>;
 }
 /** One hop of an alias chain, by names. */
 export interface AliasHop {
@@ -50,8 +52,12 @@ export interface ResolvedModeEntry {
 	reason?: string;
 	aliasChain?: AliasHop[];
 }
-/** The mode each foreign multi-mode collection was read in, keyed by collection name. */
-export type AliasModes = Record<string, { mode: string; source: "default" | "resolveModes" }>;
+/**
+ * The mode each foreign multi-mode collection was read in. Keyed by collection
+ * name, or by collection ID when another collection in the context has exactly
+ * the same name, so neither entry overwrites the other.
+ */
+export type AliasModes = Record<string, { mode: string; source: "default" | "resolveModes"; collectionId: string }>;
 
 const MAX_HOPS = 10;
 
@@ -62,10 +68,19 @@ export function buildResolveContext(
 	collections: ResolvableCollection[],
 	pins: Map<string, string> = new Map(),
 ): ResolveContext {
+	const collectionsById = new Map(collections.map((c) => [c.id, c]));
+	// Each collection's aliasModes key, worked out once over the context's
+	// collections (one per ID), so it doesn't change with the rows a page or
+	// filter leaves, and a name two collections share is never a key.
+	const nameCounts = new Map<string, number>();
+	for (const c of collectionsById.values()) nameCounts.set(c.name, (nameCounts.get(c.name) ?? 0) + 1);
+	const aliasModeKeys = new Map<string, string>();
+	for (const c of collectionsById.values()) aliasModeKeys.set(c.id, nameCounts.get(c.name)! > 1 ? c.id : c.name);
 	return {
 		variablesById: new Map(variables.map((x) => [x.id, x])),
-		collectionsById: new Map(collections.map((c) => [c.id, c])),
+		collectionsById,
 		pins,
+		aliasModeKeys,
 	};
 }
 
@@ -171,7 +186,11 @@ export function resolveVariableValue(
 			if (source !== "row" && (collection?.modes?.length ?? 0) > 1) {
 				if (source === "default") defaulted = true;
 				if (aliasModes && collection) {
-					aliasModes[collection.name] = { mode: readModeName, source: source === "pin" ? "resolveModes" : "default" };
+					aliasModes[ctx.aliasModeKeys.get(target.variableCollectionId) ?? collection.name] = {
+						mode: readModeName,
+						source: source === "pin" ? "resolveModes" : "default",
+						collectionId: target.variableCollectionId,
+					};
 				}
 			}
 
@@ -234,7 +253,8 @@ export function resolveVariablesForResponse<T extends { id: string } & Partial<R
 	ctx: ResolveContext,
 	opts: { includeChain: boolean },
 ): { variables: Array<T & { resolvedValuesByMode: Record<string, ResolvedModeEntry> }>; aliasModes?: AliasModes } {
-	const aliasModes: AliasModes = {};
+	// No prototype, so a collection named "__proto__" is an ordinary key.
+	const aliasModes: AliasModes = Object.create(null);
 	const out = variables.map((row) => {
 		const full = ctx.variablesById.get(row.id);
 		const collectionId = full?.variableCollectionId ?? row.variableCollectionId ?? "";

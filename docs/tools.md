@@ -518,6 +518,7 @@ figma_get_variables({ refreshCache: true })
 - `include_usage` (optional): Include usage in styles/components
 - `include_dependencies` (optional): Include dependency graph
 - `mode` (optional, with `format: 'filtered'`): Keep only the variables that have a value in this mode, looked up in each variable's own collection. A mode ID matches only the mode with that ID. A name matches a mode's exact name first, then its name ignoring case, then part of its name. Variables whose collection has no such mode, or no value in it, are left out. At `verbosity: 'standard'`, each variable returns only that mode's value, with the mode in `selectedMode`
+- `resolveAliases` (optional): Resolve aliases to final values in each variable's `resolvedValuesByMode`, one entry per mode of its own collection. An alias into another collection reads the mode `resolveModes` pins, or else that collection's default mode, and the response's `aliasModes` names the mode each such multi-mode collection was read in, as `{ mode, source, collectionId }`. `aliasModes` is keyed by collection name, or by collection ID when two collections share the name
 - `refreshCache` (optional): Force fresh data fetch, bypassing cache
 
 **Returns:**

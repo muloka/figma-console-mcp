@@ -401,7 +401,7 @@ describe("Figma API Tools", () => {
 				const parsed = parseResult(await tool.handler({ format: "full", verbosity: "standard", resolveAliases: true }));
 				const same = parsed.data.variables.find((x: any) => x.name === "t/same");
 				expect(same.resolvedValuesByMode.dark.value).toBe("#000000");
-				expect(parsed.data.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+				expect(parsed.data.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } });
 			});
 
 			it("resolveModes pins another collection and implies resolveAliases", async () => {
@@ -413,7 +413,7 @@ describe("Figma API Tools", () => {
 			it("resolveModes alone selects format 'full'", async () => {
 				const parsed = parseResult(await tool.handler({ resolveModes: { "zz-probe-brands": "brand-b" } }));
 				expect(parsed.format).toBe("full");
-				expect(parsed.data.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes" } });
+				expect(parsed.data.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes", collectionId: "C:brand" } });
 			});
 
 			it("an unknown resolveModes collection is an error result, not a REST fallback", async () => {
@@ -436,7 +436,7 @@ describe("Figma API Tools", () => {
 				const parsed = parseResult(await restTool.handler({ format: "full", page: 1, pageSize: 1, resolveAliases: true }));
 				expect(parsed.local.variables.map((x: any) => x.name)).toEqual(["t/cross"]);
 				expect(parsed.local.variables[0].resolvedValuesByMode.light.value).toBe("#FF0000"); // 0.6.8: null
-				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } });
 			});
 
 			it("REST: a collection's defaultModeId is its default mode", async () => {
@@ -448,7 +448,7 @@ describe("Figma API Tools", () => {
 				const parsed = parseResult(await restTool.handler({ format: "full", resolveAliases: true }));
 				const cross = parsed.local.variables.find((x: any) => x.name === "t/cross");
 				expect(cross.resolvedValuesByMode.light).toEqual({ value: "#0000FF", aliasTo: "b/accent", defaulted: true });
-				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "default" } });
+				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "default", collectionId: "C:brand" } });
 			});
 
 			it("refuses an ambiguous collection name", async () => {
@@ -508,8 +508,8 @@ describe("Figma API Tools", () => {
 					}),
 				);
 				const parsed = parseResult(await restTool.handler({ format: "full", includePublished: true, resolveAliases: true }));
-				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
-				expect(parsed.published.aliasModes).toEqual({ "zz-lib-sizes": { mode: "small", source: "default" } });
+				expect(parsed.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } });
+				expect(parsed.published.aliasModes).toEqual({ "zz-lib-sizes": { mode: "small", source: "default", collectionId: "C:lib" } });
 				const gap = parsed.published.variables.find((x: any) => x.name === "pub/gap");
 				expect(gap.resolvedValuesByMode).toEqual({ "Mode 1": { value: 10, aliasTo: "lib/size", defaulted: true } });
 
@@ -517,7 +517,7 @@ describe("Figma API Tools", () => {
 				const pinned = parseResult(
 					await restTool.handler({ format: "full", includePublished: true, refreshCache: true, resolveModes: { "zz-lib-sizes": "large" } }),
 				);
-				expect(pinned.published.aliasModes).toEqual({ "zz-lib-sizes": { mode: "large", source: "resolveModes" } });
+				expect(pinned.published.aliasModes).toEqual({ "zz-lib-sizes": { mode: "large", source: "resolveModes", collectionId: "C:lib" } });
 				expect(pinned.published.variables.find((x: any) => x.name === "pub/gap").resolvedValuesByMode).toEqual({
 					"Mode 1": { value: 20, aliasTo: "lib/size" },
 				});
@@ -551,7 +551,97 @@ describe("Figma API Tools", () => {
 				expect(mockApi.getAllVariables).toHaveBeenCalledTimes(1);
 				expect(fallback.local.variables.map((x: any) => x.name)).toEqual(["t/cross"]);
 				expect(fallback.local.variables[0].resolvedValuesByMode.light.value).toBe("#FF0000");
-				expect(fallback.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+				expect(fallback.local.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } });
+			});
+
+			// #47: two collections that share a name are keyed by ID, so neither overwrites the other.
+			describe("aliasModes' keys (#47)", () => {
+				const alias = (id: string) => ({ type: "VARIABLE_ALIAS", id });
+				/** A collection; its default is the mode named `defaultMode`. */
+				const collection = (id: string, name: string, modes: string[], defaultMode: string) => ({
+					id,
+					name,
+					defaultModeId: `m:${defaultMode}`,
+					modes: modes.map((m) => ({ modeId: `m:${m}`, name: m })),
+				});
+				const size = (name: string, collectionId: string, valuesByMode: Record<string, unknown>) => ({
+					id: `V:${name.replace(/\//g, "-")}`,
+					name,
+					resolvedType: "FLOAT",
+					variableCollectionId: collectionId,
+					valuesByMode,
+				});
+
+				it("REST fallback: aliasModes keys two local collections with one name by ID", async () => {
+					const collections = [
+						collection("C:brands-1", "Brands", ["one-a", "one-b"], "one-a"),
+						collection("C:brands-2", "Brands", ["two-a", "two-b"], "two-b"),
+						collection("C:tokens", "Tokens", ["Mode 1"], "Mode 1"),
+					];
+					const variables = [
+						size("brands/one", "C:brands-1", { "m:one-a": 1, "m:one-b": 2 }),
+						size("brands/two", "C:brands-2", { "m:two-a": 3, "m:two-b": 4 }),
+						size("tokens/one", "C:tokens", { "m:Mode 1": alias("V:brands-one") }),
+						size("tokens/two", "C:tokens", { "m:Mode 1": alias("V:brands-two") }),
+					];
+					mockApi.getAllVariables.mockResolvedValue({
+						local: { variables: keyedById(variables), variableCollections: keyedById(collections) },
+						published: { variables: {}, variableCollections: {} },
+					});
+
+					// The fallback the server runs: the desktop read fails and a token is set.
+					mockConnector.readVariables.mockRejectedValue(new Error("plugin refresh failed"));
+					const fallback = parseResult(
+						await tool.handler({ format: "full", verbosity: "standard", resolveAliases: true, refreshCache: true }),
+					);
+					expect(mockApi.getAllVariables).toHaveBeenCalledTimes(1);
+					expect(fallback.local.aliasModes).toEqual({
+						"C:brands-1": { mode: "one-a", source: "default", collectionId: "C:brands-1" },
+						"C:brands-2": { mode: "two-b", source: "default", collectionId: "C:brands-2" },
+					});
+					const valueOf = (name: string) =>
+						fallback.local.variables.find((x: any) => x.name === name).resolvedValuesByMode["Mode 1"].value;
+					expect([valueOf("tokens/one"), valueOf("tokens/two")]).toEqual([1, 4]);
+				});
+
+				it("REST: aliasModes keys a local and a published collection with one name by ID", async () => {
+					// The first REST block, reached only without a connector factory. It resolves
+					// against local and published merged by ID, so the two "Brands" share a context.
+					const localCollections = [
+						collection("C:brands-local", "Brands", ["local-a", "local-b"], "local-a"),
+						collection("C:tokens-local", "Tokens", ["Mode 1"], "Mode 1"),
+					];
+					const localVariables = [
+						size("brands/local", "C:brands-local", { "m:local-a": 1, "m:local-b": 2 }),
+						size("tokens/local", "C:tokens-local", { "m:Mode 1": alias("V:brands-local") }),
+					];
+					const publishedCollections = [
+						collection("C:brands-pub", "Brands", ["pub-a", "pub-b"], "pub-b"),
+						collection("C:tokens-pub", "Library Tokens", ["Mode 1"], "Mode 1"),
+					];
+					const publishedVariables = [
+						size("brands/pub", "C:brands-pub", { "m:pub-a": 3, "m:pub-b": 4 }),
+						size("tokens/pub", "C:tokens-pub", { "m:Mode 1": alias("V:brands-pub") }),
+					];
+					mockApi.getAllVariables.mockResolvedValue({
+						local: { variables: keyedById(localVariables), variableCollections: keyedById(localCollections) },
+						published: { variables: keyedById(publishedVariables), variableCollections: keyedById(publishedCollections) },
+					});
+
+					const parsed = parseResult(
+						await restTool.handler({ format: "full", verbosity: "standard", includePublished: true, refreshCache: true, resolveAliases: true }),
+					);
+					expect(mockApi.getAllVariables).toHaveBeenCalledTimes(1);
+					expect(parsed.local.aliasModes).toEqual({
+						"C:brands-local": { mode: "local-a", source: "default", collectionId: "C:brands-local" },
+					});
+					expect(parsed.published.aliasModes).toEqual({
+						"C:brands-pub": { mode: "pub-b", source: "default", collectionId: "C:brands-pub" },
+					});
+					const valueOf = (rows: any[], name: string) => rows.find((x: any) => x.name === name).resolvedValuesByMode["Mode 1"].value;
+					expect(valueOf(parsed.local.variables, "tokens/local")).toBe(1);
+					expect(valueOf(parsed.published.variables, "tokens/pub")).toBe(4);
+				});
 			});
 		});
 

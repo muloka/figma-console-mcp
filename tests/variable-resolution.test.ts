@@ -26,14 +26,14 @@ it("a cross-collection alias without a pin reads the default and says so", () =>
 	const r = resolveVariableValue(v("t/cross"), "m:d", ctx(), aliasModes);
 	expect(r.value).toBe("#FF0000");
 	expect(r.defaulted).toBe(true);
-	expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+	expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } });
 });
 it("a pin picks the other collection's mode", () => {
 	const aliasModes = {};
 	const r = resolveVariableValue(v("t/cross"), "m:l", ctx({ "C:brand": "m:b" }), aliasModes);
 	expect(r.value).toBe("#0000FF"); // 0.6.8 gave #FF0000
 	expect(r.defaulted).toBeUndefined();
-	expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes" } });
+	expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes", collectionId: "C:brand" } });
 });
 it("a pin on the row's own collection changes nothing", () => {
 	expect(resolveVariableValue(v("t/same"), "m:l", ctx({ "C:theme": "m:d" })).value).toBe("#FFFFFF");
@@ -129,7 +129,7 @@ describe("a chain that leaves the row's collection and comes back", () => {
 			{ variable: "t/base", collection: "zz-probe-themes", mode: "dark" },
 		]);
 		expect(r.defaulted).toBe(true);
-		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } }); // the theme hop isn't reported
+		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } }); // the theme hop isn't reported
 	});
 	it("a pin on the foreign collection changes the detour but not the return", () => {
 		const r = resolveVariableValue(row, "m:d", buildResolveContext(all, fixtureCollections, new Map([["C:brand", "m:b"]])));
@@ -180,7 +180,7 @@ describe("a composed colour whose opacity aliases into a multi-mode collection",
 		expect(r.rgba).toEqual({ r: 1, g: 0, b: 0, a: 0.4 });
 		expect(r.defaulted).toBe(true);
 		expect(r.aliasTo).toBe("b/op");
-		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } });
 	});
 	it("reads the pinned mode and reports resolveModes", () => {
 		const aliasModes = {};
@@ -188,7 +188,7 @@ describe("a composed colour whose opacity aliases into a multi-mode collection",
 		expect(r.value).toBe("#FF0000CC");
 		expect(r.rgba).toEqual({ r: 1, g: 0, b: 0, a: 0.8 });
 		expect(r.defaulted).toBeUndefined();
-		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes" } });
+		expect(aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-b", source: "resolveModes", collectionId: "C:brand" } });
 	});
 });
 it("a negative opacity on a composed colour gives alpha 0, not a negative or an opaque one", () => {
@@ -303,13 +303,77 @@ it("resolveVariablesForResponse decorates rows and reports aliasModes once", () 
 		light: { value: "#FF0000", aliasTo: "b/accent", defaulted: true },
 		dark: { value: "#FF0000", aliasTo: "b/accent", defaulted: true },
 	});
-	expect(out.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default" } });
+	expect(out.aliasModes).toEqual({ "zz-probe-brands": { mode: "brand-a", source: "default", collectionId: "C:brand" } });
 	const full = resolveVariablesForResponse([v("t/chain")], ctx(), { includeChain: true });
 	expect(full.variables[0].resolvedValuesByMode.dark.aliasChain).toEqual([
 		{ variable: "t/same", collection: "zz-probe-themes", mode: "dark" },
 		{ variable: "t/base", collection: "zz-probe-themes", mode: "dark" },
 	]);
 	expect(resolveVariablesForResponse([v("t/same")], ctx(), { includeChain: false }).aliasModes).toBeUndefined();
+});
+describe("aliasModes' keys (#47)", () => {
+	const alias = (id: string) => ({ type: "VARIABLE_ALIAS", id });
+	const collection = (id: string, name: string, modes: string[], defaultMode: string): ResolvableCollection => ({
+		id,
+		name,
+		defaultModeId: `m:${defaultMode}`,
+		modes: modes.map((m) => ({ modeId: `m:${m}`, name: m })),
+	});
+	const make = (name: string, collectionId: string, valuesByMode: Record<string, unknown>): ResolvableVariable => ({
+		id: `V:${name}`,
+		name,
+		resolvedType: "FLOAT",
+		variableCollectionId: collectionId,
+		valuesByMode,
+	});
+
+	it("aliasModes keys two collections with one name by ID, each with its own mode", () => {
+		const collections = [
+			collection("C:b1", "Brands", ["a1", "a2"], "a1"),
+			collection("C:b2", "Brands", ["b1", "b2"], "b2"),
+			collection("C:t", "Tokens", ["t"], "t"),
+			collection("C:s", "Sizes", ["s1", "s2"], "s1"),
+		];
+		const variables = [
+			make("brand-one", "C:b1", { "m:a1": 1, "m:a2": 2 }),
+			make("brand-two", "C:b2", { "m:b1": 3, "m:b2": 4 }),
+			make("size-gap", "C:s", { "m:s1": 8, "m:s2": 16 }),
+			make("tokens-one", "C:t", { "m:t": alias("V:brand-one") }),
+			make("tokens-two", "C:t", { "m:t": alias("V:brand-two") }),
+			make("tokens-gap", "C:t", { "m:t": alias("V:size-gap") }),
+		];
+		const c = buildResolveContext(variables, collections);
+		const row = (name: string) => variables.find((x) => x.name === name)!;
+
+		const brands = resolveVariablesForResponse([row("tokens-one"), row("tokens-two")], c, { includeChain: false });
+		expect(brands.aliasModes).toEqual({
+			"C:b1": { mode: "a1", source: "default", collectionId: "C:b1" },
+			"C:b2": { mode: "b2", source: "default", collectionId: "C:b2" },
+		});
+		// Each chain still reads its own collection's default.
+		expect(brands.variables.map((x) => x.resolvedValuesByMode.t.value)).toEqual([1, 4]);
+
+		// A third multi-mode collection whose name no other collection has keeps its name as the key.
+		const all = resolveVariablesForResponse([row("tokens-one"), row("tokens-two"), row("tokens-gap")], c, { includeChain: false });
+		expect(all.aliasModes).toEqual({
+			"C:b1": { mode: "a1", source: "default", collectionId: "C:b1" },
+			"C:b2": { mode: "b2", source: "default", collectionId: "C:b2" },
+			Sizes: { mode: "s1", source: "default", collectionId: "C:s" },
+		});
+	});
+
+	it("aliasModes keeps a collection named __proto__", () => {
+		const collections = [collection("C:proto", "__proto__", ["p1", "p2"], "p2"), collection("C:t", "Tokens", ["t"], "t")];
+		const variables = [make("proto-size", "C:proto", { "m:p1": 1, "m:p2": 2 }), make("tokens-size", "C:t", { "m:t": alias("V:proto-size") })];
+		const out = resolveVariablesForResponse([variables[1]], buildResolveContext(variables, collections), { includeChain: false });
+		expect(out.variables[0].resolvedValuesByMode.t.value).toBe(2);
+		expect(Object.keys(out.aliasModes ?? {})).toEqual(["__proto__"]);
+		expect(Object.getOwnPropertyDescriptor(out.aliasModes, "__proto__")?.value).toEqual({
+			mode: "p2",
+			source: "default",
+			collectionId: "C:proto",
+		});
+	});
 });
 it("a row stripped by verbosity still resolves from the context's full variable", () => {
 	const stripped = { id: "V:t-same", name: "t/same", collectionId: "C:theme" };
