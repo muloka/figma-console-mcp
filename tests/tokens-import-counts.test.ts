@@ -605,7 +605,6 @@ describe("figma_import_tokens says when a new collection couldn't be rolled back
   });
 });
 
-
 // ============================================================================
 // One shape for every apply error (decision 5)
 // ============================================================================
