@@ -23,6 +23,7 @@
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import {
+  ambiguousAliasWarnings,
   buildTokenIndex,
   isOpaqueReference,
   opaqueLibraryId,
@@ -52,7 +53,8 @@ export function formatScss(
 
   // Whole-document index so set-qualified alias references resolve to the
   // target token's own path when generating $variable names.
-  const tokenIndex = buildTokenIndex(doc, warnings);
+  const tokenIndex = buildTokenIndex(doc);
+  warnings.push(...ambiguousAliasWarnings(doc));
 
   if (splitByMode && splitByCollection) {
     for (const set of doc.sets) {

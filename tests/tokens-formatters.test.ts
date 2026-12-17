@@ -416,3 +416,50 @@ describe("CSS functions and motion values (#51 items 1 and 3)", () => {
     ['f("a)', false],
   ])("isFunctionalExpression(%j) is %s", (s, expected) => expect(isFunctionalExpression(s)).toBe(expected));
 });
+
+describe("export ambiguity warnings (#96)", () => {
+  const brand = (name: string, primary: string, link: string) => ({
+    name,
+    modes: ["Default"],
+    tokens: [
+      { path: ["color", "primary"], type: "color", values: { Default: { literal: primary } } },
+      { path: ["color", "link"], type: "color", values: { Default: { reference: link } } },
+    ],
+  });
+  const SHARED_DOC: TokenDocument = {
+    sets: [
+      brand("Brand A", "#111111", "{brand-a.color.primary}"),
+      brand("Brand B", "#222222", "{brand-b.color.primary}"),
+    ],
+  };
+  const BARE_DOC: TokenDocument = {
+    sets: [
+      SHARED_DOC.sets[0],
+      brand("Brand B", "#222222", "{color.primary}"),
+    ],
+  };
+  const ambiguity = (r: { warnings: string[] }) =>
+    r.warnings.filter((w) => w.includes("exists in multiple collections"));
+
+  const formatters: Array<[string, (d: TokenDocument) => { warnings: string[] }]> = [
+    ["css-vars", (d) => formatCssVars(d, { target: { format: "css-vars" } })],
+    ["scss", (d) => formatScss(d, { target: { format: "scss" } })],
+    ["tailwind-v4", (d) => formatTailwindV4(d, { target: { format: "tailwind-v4" } })],
+    ["style-dictionary-v3", (d) => formatStyleDictionaryV3(d, { target: { format: "style-dictionary-v3" } })],
+    ["tokens-studio", (d) => formatTokensStudio(d, { target: { format: "tokens-studio" } })],
+  ];
+
+  describe.each(formatters)("%s", (_name, run) => {
+    it("two collections that share paths, with set-qualified aliases, give no ambiguity warning", () => {
+      expect(ambiguity(run(SHARED_DOC))).toEqual([]);
+    });
+
+    it("a bare reference to a shared path gives one warning", () => {
+      const w = ambiguity(run(BARE_DOC));
+      expect(w).toHaveLength(1);
+      expect(w[0]).toContain(
+        'Token path "color.primary" exists in multiple collections ("Brand A", "Brand B")',
+      );
+    });
+  });
+});

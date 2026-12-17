@@ -42,6 +42,7 @@
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import { FIGMA_MCP_EXTENSION_KEY } from "../types.js";
 import {
+  ambiguousAliasWarnings,
   buildTokenIndex,
   isOpaqueReference,
   referenceTargetPath,
@@ -60,7 +61,8 @@ export function formatTokensStudio(
 
   // Whole-document index so set-qualified alias references resolve to the
   // target token's own path (Tokens Studio references are set-relative).
-  const tokenIndex = buildTokenIndex(doc, warnings);
+  const tokenIndex = buildTokenIndex(doc);
+  warnings.push(...ambiguousAliasWarnings(doc));
 
   // Track which (setName, mode) → filename pairs exist so $metadata + $themes
   // can reference them.

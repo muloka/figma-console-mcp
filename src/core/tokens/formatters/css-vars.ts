@@ -21,6 +21,7 @@
 
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import {
+  ambiguousAliasWarnings,
   buildTokenIndex,
   opaqueLibraryId,
   referenceTargetPath,
@@ -42,7 +43,8 @@ export function formatCssVars(
   // Index over the WHOLE document (not per-file subsets) so set-qualified
   // alias references ({set-slug.path}) resolve to their target token's own
   // path when generating var(--...) names.
-  const tokenIndex = buildTokenIndex(doc, warnings);
+  const tokenIndex = buildTokenIndex(doc);
+  warnings.push(...ambiguousAliasWarnings(doc));
 
   const splitByMode = opts.target.splitByMode ?? false;
   const splitByCollection = opts.target.splitByCollection ?? false;

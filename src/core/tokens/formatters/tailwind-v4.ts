@@ -39,6 +39,7 @@
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
 import {
   bareReference,
+  ambiguousAliasWarnings,
   buildTokenIndex,
   opaqueLibraryId,
   referenceTargetPath,
@@ -59,7 +60,8 @@ export function formatTailwindV4(
 
   // Whole-document index so set-qualified alias references resolve to the
   // target token's own path when generating var(--...) names.
-  const tokenIndex = buildTokenIndex(doc, warnings);
+  const tokenIndex = buildTokenIndex(doc);
+  warnings.push(...ambiguousAliasWarnings(doc));
 
   const splitByMode = opts.target.splitByMode ?? false;
   const splitByCollection = opts.target.splitByCollection ?? false;
