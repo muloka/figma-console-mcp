@@ -1114,6 +1114,44 @@ describe("Figma API Tools", () => {
 			expect(parsed.error).toContain("Node locked");
 		});
 	});
+
+	describe("figma_get_component's description says reconstruction needs a token, in each mode (#104)", () => {
+		const descriptionIn = (isRemoteMode: boolean): string => {
+			const s = createMockServer();
+			registerFigmaAPITools(
+				s as any,
+				async () => mockApi as any,
+				() => MOCK_FILE_URL,
+				new Map(),
+				{ isRemoteMode },
+				async () => mockConnector as any,
+			);
+			return s._getTool("figma_get_component").description;
+		};
+
+		it.each([
+			["local", false],
+			["remote", true],
+		])("the %s text names the REST read, the plugin alternative and what it isn't", (_mode, isRemoteMode) => {
+			const description = descriptionIn(isRemoteMode);
+			expect(description).toContain("reads the whole node tree from the Figma REST API");
+			expect(description).toContain("figma_get_component_for_development_deep");
+			expect(description).toContain("not a reconstruction spec");
+			// control: the sentence it follows is still there
+			expect(description).toContain("compatible with Figma Component Reconstructor plugin");
+		});
+
+		it("the local text names FIGMA_ACCESS_TOKEN", () => {
+			expect(descriptionIn(false)).toContain("FIGMA_ACCESS_TOKEN");
+		});
+
+		it("the remote text names OAuth and a Bearer token, not FIGMA_ACCESS_TOKEN", () => {
+			const description = descriptionIn(true);
+			expect(description).toContain("OAuth");
+			expect(description).toContain("Bearer");
+			expect(description).not.toContain("FIGMA_ACCESS_TOKEN");
+		});
+	});
 });
 
 // ============================================================================

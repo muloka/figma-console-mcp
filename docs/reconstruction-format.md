@@ -7,6 +7,8 @@ description: "Generate node tree specifications for programmatic component creat
 
 The reconstruction format generates node tree construction specifications compatible with the Figma Component Reconstructor plugin, enabling programmatic component creation.
 
+**It needs a Figma access token.** The reconstruction format reads the component's whole node tree (sizes, positions, auto-layout, min/max constraints) from the Figma REST API, so it needs `FIGMA_ACCESS_TOKEN` in your MCP client. The plugin can't stand in: its component lookup returns metadata only. Without a token, `figma_get_component` with `format: 'reconstruction'` returns an error. For structured component data without one, use `figma_get_component_for_development_deep` with the plugin running in the component's file (pass `fileKey` for a file that isn't active). It returns development data, not a reconstruction spec.
+
 ## Overview
 
 ### Two Export Formats
