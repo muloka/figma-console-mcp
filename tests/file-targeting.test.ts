@@ -38,6 +38,7 @@ describe("file targeting through local.ts", () => {
 		it(`${transport}: each of the 14 tools sends every command to the fileKey file while another is active`, () => {
 			for (const tool of FOURTEEN) {
 				const r = result[transport][`${tool}:D`];
+				expect({ tool, isError: r.isError }).toEqual({ tool, isError: false });
 				expect({ tool, sent: r.sent.length > 0 }).toEqual({ tool, sent: true });
 				expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => "D") });
 			}
@@ -45,6 +46,7 @@ describe("file targeting through local.ts", () => {
 		it(`${transport}: without fileKey each sends to the active file, as before`, () => {
 			for (const tool of FOURTEEN) {
 				const r = result[transport][`${tool}:active`];
+				expect({ tool, isError: r.isError }).toEqual({ tool, isError: false });
 				expect({ tool, sent: r.sent.length > 0 }).toEqual({ tool, sent: true });
 				expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => null) });
 			}

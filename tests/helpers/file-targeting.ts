@@ -7,8 +7,7 @@
  * Each case's arguments go through the tool's inputSchema first, as the SDK's
  * validateToolInput does, so an argument the schema lacks fails the run.
  *
- * Executed via `tsx` from Jest, like editor-guards.ts. Later tasks extend
- * CASES and the fake bridge.
+ * Executed via `tsx` from Jest, like editor-guards.ts.
  */
 import { LocalFigmaConsoleMCP } from "../../src/local.js";
 import { PLUGIN_NAME } from "../../src/core/plugin-name.js";
