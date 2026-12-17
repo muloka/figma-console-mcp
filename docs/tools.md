@@ -1452,7 +1452,7 @@ figma_get_library_component_by_key({
 - `name`, `description`, `thumbnail_url`, `containing_frame`, `user`, `created_at`, `updated_at`
 - `properties`: `componentPropertyDefinitions` (VARIANT / BOOLEAN / TEXT / INSTANCE_SWAP)
 - `variants[]`: each with `name`, `nodeId`, `key` (the value to pass to `figma_instantiate_component`), and optional `visualSpec`
-- `visualSpec`: root-level fills/strokes/effects/padding/typography (colours are `#RRGGBB`, or `#RRGGBBAA` below full alpha; a paint's `opacity` sits next to its colour)
+- `visualSpec`: root-level fills/strokes/effects/padding/typography (colours are `#RRGGBB`, or `#RRGGBBAA` below full alpha; a paint's `opacity` sits next to its colour; `effects` are in Figma's order, where the last is drawn on top, so CSS `box-shadow` needs them reversed; a shadow with `spreadDrawn: false` has a `spread` Figma doesn't draw on that layer, and an effect style's shadow with `spreadDependsOnLayer: true` has a spread drawn only on some layers)
 - `bounds`: width × height of the component set
 - `compression` (only when stripped): `{ originalSizeKB, finalSizeKB, strippedVisualSpecs: true }`
 - `warnings[]`: non-fatal issues (e.g. variant-key resolution skipped)

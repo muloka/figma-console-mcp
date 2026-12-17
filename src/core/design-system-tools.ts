@@ -37,10 +37,38 @@ interface TokenCollection {
 	}>;
 }
 
+/**
+ * Whether Figma draws a shadow's spread on this node (REST node fields).
+ * Rectangles and ellipses draw it; frames, components, instances and component
+ * sets draw it only with Clip content on and a visible fill; other types never.
+ */
+export function spreadIsDrawn(node: {
+	type?: string;
+	clipsContent?: boolean;
+	fills?: Array<{ visible?: boolean; opacity?: number }>;
+}): boolean {
+	switch (node.type) {
+		case "RECTANGLE":
+		case "ELLIPSE":
+			return true;
+		case "FRAME":
+		case "COMPONENT":
+		case "INSTANCE":
+		case "COMPONENT_SET":
+			return (
+				node.clipsContent === true &&
+				Array.isArray(node.fills) &&
+				node.fills.some((f) => f.visible !== false && (f.opacity === undefined || f.opacity > 0))
+			);
+		default:
+			return false;
+	}
+}
+
 interface VisualSpec {
 	fills?: Array<{ type: string; color?: string; opacity?: number }>;
 	strokes?: Array<{ type: string; color?: string; opacity?: number; weight?: number; align?: string }>;
-	effects?: Array<{ type: string; color?: string; offset?: { x: number; y: number }; radius?: number; spread?: number }>;
+	effects?: Array<{ type: string; color?: string; offset?: { x: number; y: number }; radius?: number; spread?: number; spreadDrawn?: false }>;
 	cornerRadius?: number;
 	rectangleCornerRadii?: number[];
 	opacity?: number;
@@ -186,6 +214,7 @@ export function extractVisualSpec(node: any): VisualSpec | undefined {
 
 	// Effects → shadows, blurs
 	if (node.effects && Array.isArray(node.effects) && node.effects.length > 0) {
+		const drawn = spreadIsDrawn(node);
 		spec.effects = node.effects
 			.filter((e: any) => e.visible !== false)
 			.map((e: any) => {
@@ -194,6 +223,7 @@ export function extractVisualSpec(node: any): VisualSpec | undefined {
 				if (e.offset) effect.offset = e.offset;
 				if (e.radius !== undefined) effect.radius = e.radius;
 				if (e.spread !== undefined) effect.spread = e.spread;
+				if (e.spread && !drawn) effect.spreadDrawn = false;
 				return effect;
 			});
 		if (spec.effects!.length > 0) hasData = true;
@@ -342,6 +372,7 @@ async function resolveStyleValues(
 								offset: e.offset,
 								radius: e.radius,
 								spread: e.spread,
+								...(e.spread ? { spreadDependsOnLayer: true } : {}),
 							}));
 					}
 
@@ -958,9 +989,13 @@ export function registerDesignSystemTools(
 					"1. ONLY use colors, spacing, and typography values from this data. " +
 					"Do NOT invent, guess, or add any visual properties not explicitly present.\n" +
 					"2. Map 'visualSpec' directly to CSS:\n" +
-					"   - fills[].color → background-color (e.g. #181818)\n" +
+					"   - fills[].color → background-color (e.g. #181818). A colour is #RRGGBB, or #RRGGBBAA when the colour itself is translucent. " +
+					"A paint's 'opacity', when present, is the paint's own opacity, reported apart from the colour; the node's 'opacity' is the layer's.\n" +
 					"   - strokes[].color/weight → border (e.g. 1px solid #9747FF)\n" +
-					"   - effects[] → box-shadow (type DROP_SHADOW: offset.x offset.y radius spread color)\n" +
+					"   - effects[] → box-shadow (type DROP_SHADOW: offset.x offset.y radius spread color; INNER_SHADOW is inset). " +
+					"The shadows in effects[] are in Figma's order, where the last is drawn on top, and CSS box-shadow draws its first shadow on top, so reverse the shadows when you write them into box-shadow. " +
+					"Leave out the spread of a shadow with spreadDrawn: false, because Figma doesn't draw it on that layer. " +
+					"A style's shadow with spreadDependsOnLayer: true has its spread drawn only on a rectangle, an ellipse, or a frame, component, instance or component set with Clip content on and a visible fill.\n" +
 					"   - cornerRadius → border-radius\n" +
 					"   - layout.mode HORIZONTAL → flex-direction:row, VERTICAL → flex-direction:column\n" +
 					"   - layout.paddingTop/Right/Bottom/Left → padding\n" +

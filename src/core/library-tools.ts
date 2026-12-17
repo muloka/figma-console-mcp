@@ -156,7 +156,7 @@ export function registerLibraryTools(
 					.optional()
 					.default(true)
 					.describe(
-						"Include per-variant visual specs (fills, strokes, padding, typography). Default true. Auto-stripped if response exceeds 500KB.",
+						"Include per-variant visual specs (fills, strokes, padding, typography). Effects are in Figma's order, where the last shadow is drawn on top, so CSS box-shadow needs them reversed; a shadow with spreadDrawn: false has a spread Figma doesn't draw on that layer. Default true. Auto-stripped if response exceeds 500KB.",
 					),
 				format: z
 					.enum(["full", "summary"])

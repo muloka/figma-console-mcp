@@ -304,7 +304,7 @@ const MOCK_NODE_RESPONSE = (nodeId: string) => {
 						id: nodeId,
 						name: "Shadow/Soft",
 						type: "RECTANGLE",
-						effects: [{ type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.15 }, offset: { x: 0, y: 4 }, radius: 8, spread: 0, visible: true }],
+						effects: [{ type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.15 }, offset: { x: 0, y: 4 }, radius: 8, spread: 0, visible: true }, { type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.3 }, offset: { x: 0, y: 8 }, radius: 16, spread: 4, visible: true }],
 					},
 				},
 			},
@@ -925,7 +925,9 @@ describe("Design System Kit Tool", () => {
 			const effectStyle = data.styles.items.find((s: any) => s.name === "Shadow/Soft");
 
 			expect(effectStyle.resolvedValue).toBeDefined();
-			expect(effectStyle.resolvedValue.effects).toHaveLength(1);
+			expect(effectStyle.resolvedValue.effects).toHaveLength(2);
+			expect(effectStyle.resolvedValue.effects[0]).not.toHaveProperty("spreadDependsOnLayer");
+			expect(effectStyle.resolvedValue.effects[1].spreadDependsOnLayer).toBe(true);
 			expect(effectStyle.resolvedValue.effects[0].type).toBe("DROP_SHADOW");
 			expect(effectStyle.resolvedValue.effects[0].color).toBe("#00000026");
 			expect(effectStyle.resolvedValue.effects[0].radius).toBe(8);
@@ -933,6 +935,22 @@ describe("Design System Kit Tool", () => {
 	});
 
 	describe("AI instruction", () => {
+		it("rule 2 says CSS needs the shadows reversed, marks inset and the spread marks, and doesn't say to multiply opacity", async () => {
+			const tool = server._getTool("figma_get_design_system_kit");
+			const result = await tool.handler({
+				include: ["tokens", "components", "styles"],
+				format: "full",
+				includeImages: false,
+			});
+			const ai: string = JSON.parse(result.content[0].text).ai_instruction;
+			expect(ai).toMatch(/shadows[^.]*reverse[^.]*box-shadow|box-shadow[^.]*reverse[^.]*shadows/i);
+			expect(ai).toContain("inset");
+			expect(ai).toContain("spreadDrawn: false");
+			expect(ai).toContain("spreadDependsOnLayer");
+			expect(ai).toContain("STRICT VISUAL FIDELITY REQUIRED");
+			expect(ai).not.toContain("multipl");
+		});
+
 		it("includes summary counts in ai_instruction", async () => {
 			const tool = server._getTool("figma_get_design_system_kit");
 			const result = await tool.handler({
