@@ -100,6 +100,8 @@ describe("file targeting through local.ts", () => {
 					expect({ tool, isError: r.isError, methods: methods(r) }).toEqual({ tool, isError: false, methods: MANIFEST_BUILD });
 					expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => "D") });
 				}
+				// The summary's reply names the file it describes.
+				expect(JSON.parse(result[transport]["figma_get_design_system_summary:D"].text).fileKey).toBe("D");
 			});
 			it("without fileKey, build the active file's manifest, pinned to its key", () => {
 				for (const tool of MANIFEST_TOOLS) {

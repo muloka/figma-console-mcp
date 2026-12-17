@@ -112,6 +112,26 @@ const StdioMcpServer = withToolIdentity(McpServer, { maxResponseBytes: MAX_TOOL_
 /** Largest JSON-RPC body the MCP_HTTP_PORT endpoint reads (both protocol eras). */
 const MAX_HTTP_BODY_BYTES = 4 * 1024 * 1024;
 
+/**
+ * The reply when a `libraryFileUrl` doesn't name a file. figma_search_components
+ * and figma_get_library_components share it, so the two refusals can't drift.
+ */
+function libraryUrlNotAFileReply() {
+	return {
+		content: [
+			{
+				type: "text" as const,
+				text: JSON.stringify({
+					error:
+						"Could not extract file key from URL. Please provide a valid Figma file URL or use libraryFileKey directly.",
+					example: "https://www.figma.com/design/abc123/My-Design-System",
+				}),
+			},
+		],
+		isError: true,
+	};
+}
+
 /** Read and parse a JSON request body, refusing oversized or malformed ones. */
 function readJsonBody(req: IncomingMessage): Promise<unknown> {
 	return new Promise((resolve, reject) => {
@@ -2163,20 +2183,7 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 						// searching the connected file instead would answer with
 						// another file's components.
 						if (!resolvedLibraryKey) {
-							return {
-								content: [
-									{
-										type: "text",
-										text: JSON.stringify({
-											error:
-												"Could not extract file key from URL. Please provide a valid Figma file URL or use libraryFileKey directly.",
-											example:
-												"https://www.figma.com/design/abc123/My-Design-System",
-										}),
-									},
-								],
-								isError: true,
-							};
+							return libraryUrlNotAFileReply();
 						}
 					}
 
@@ -2324,7 +2331,7 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 					}
 
 					// LOCAL SEARCH PATH: Use cached design system manifest (existing behavior)
-					// Auto-load design system cache if needed (no error returned to user).
+					// Auto-load design system cache if needed; a fileKey that isn't connected is refused.
 					// Only this path uses fileKey: a library search reads the library.
 					const { cacheEntry, warning: cacheWarning } =
 						await ensureDesignSystemCache({ fileKey });
@@ -2687,20 +2694,7 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 					if (!fileKey && libraryFileUrl) {
 						fileKey = extractFileKey(libraryFileUrl) ?? undefined;
 						if (!fileKey) {
-							return {
-								content: [
-									{
-										type: "text",
-										text: JSON.stringify({
-											error:
-												"Could not extract file key from URL. Please provide a valid Figma file URL or use libraryFileKey directly.",
-											example:
-												"https://www.figma.com/design/abc123/My-Design-System",
-										}),
-									},
-								],
-								isError: true,
-							};
+							return libraryUrlNotAFileReply();
 						}
 					}
 
