@@ -1,8 +1,11 @@
 /**
  * Builds the real stdio and HTTP servers over a fake bridge and prints, for
  * each case, the commands the tool sent and where it sent them. The bridge has
- * two design files, A (active) and D, both connected. Any other file key is
- * not connected, so a command aimed at it is refused.
+ * three design files, A (active), D and E, all connected. Any other file key
+ * is not connected, so a command aimed at it is refused.
+ *
+ * The REST client is a fake too, so no call reaches the network. Each case
+ * also lists its REST calls, with the file key each one was given.
  *
  * Each case's arguments go through the tool's inputSchema first, as the SDK's
  * validateToolInput does, so an argument the schema lacks fails the run.
@@ -18,7 +21,8 @@ type Registered = {
 };
 type Tools = Record<string, Registered>;
 type Sent = { method: string; to: string | null; refused: boolean };
-type CaseResult = { sent: Sent[]; isError: boolean; text: string };
+type Rest = { method: string; fileKey: string };
+type CaseResult = { sent: Sent[]; isError: boolean; text: string; rest: Rest[] };
 type Case = { name: string; tool: string; args: Record<string, unknown> };
 
 const FILES = [
@@ -66,7 +70,92 @@ CASES.push(
 	{ name: "selection:E", tool: "figma_get_selection", args: { fileKey: "E" } },
 );
 
+// The fileUrl tools: the URL names the file, or the active file's URL does.
+CASES.push(
+	{ name: "component:D", tool: "figma_get_component", args: { fileUrl: "https://www.figma.com/design/D/Doc", nodeId: "1:1" } },
+	{ name: "component:active", tool: "figma_get_component", args: { nodeId: "1:1" } },
+	{
+		name: "component:branch",
+		tool: "figma_get_component",
+		args: { fileUrl: "https://www.figma.com/design/A/branch/BR/Doc", nodeId: "1:1" },
+	},
+	{
+		name: "component:branch-query",
+		tool: "figma_get_component",
+		args: { fileUrl: "https://www.figma.com/design/A/Doc?branch-id=BR", nodeId: "1:1" },
+	},
+	{
+		name: "component:reconstruction",
+		tool: "figma_get_component",
+		args: { fileUrl: "https://www.figma.com/design/D/Doc", nodeId: "1:1", format: "reconstruction" },
+	},
+	{
+		name: "for-development:D",
+		tool: "figma_get_component_for_development",
+		args: { fileUrl: "https://www.figma.com/design/D/Doc", nodeId: "1:1" },
+	},
+	{
+		name: "component-doc:D",
+		tool: "figma_generate_component_doc",
+		args: { fileUrl: "https://www.figma.com/design/D/Doc", nodeId: "1:1", enrich: false },
+	},
+);
+
 let sent: Sent[] = [];
+let rest: Rest[] = [];
+
+const CHIP = {
+	id: "1:1",
+	name: "Chip",
+	type: "COMPONENT",
+	absoluteBoundingBox: { x: 0, y: 0, width: 320, height: 48 },
+	children: [],
+};
+
+// What each REST method the cases reach answers. Any other method throws,
+// naming itself, so a case's text shows which one to add.
+const REST_ANSWERS: Record<string, (...args: any[]) => unknown> = {
+	getNodes: (_fileKey: string, ids: string[]) => ({
+		nodes: Object.fromEntries(ids.map((id) => [id, { document: CHIP, components: {}, componentSets: {} }])),
+	}),
+	getComponentData: () => ({ document: CHIP }),
+	getFile: () => ({
+		name: "Doc",
+		version: "v",
+		lastModified: "2026-01-01T00:00:00Z",
+		document: {
+			id: "0:0",
+			name: "Document",
+			type: "DOCUMENT",
+			children: [{ id: "0:1", name: "Page", type: "CANVAS", children: [] }],
+		},
+		components: {},
+		componentSets: {},
+	}),
+	getComponents: () => ({ meta: { components: [] } }),
+	getComponentSets: () => ({ meta: { component_sets: [] } }),
+	getImages: () => ({ images: {} }),
+};
+
+const fakeFigmaAPI = new Proxy(
+	{},
+	{
+		get(_target, name) {
+			// getFigmaAPI is async: resolving its result reads `then`.
+			if (name === "then" || typeof name === "symbol") return undefined;
+			const answer = REST_ANSWERS[name];
+			if (!answer) {
+				return () => {
+					throw new Error(`fake figmaAPI: ${name}`);
+				};
+			}
+			return async (...args: unknown[]) => {
+				rest.push({ method: name, fileKey: args[0] as string });
+				return answer(...args);
+			};
+		},
+	},
+);
 
 const targetNotConnectedMessage = (k: string) =>
 	`File ${k} is not connected to the ${PLUGIN_NAME} plugin, so nothing was sent.`;
@@ -99,9 +188,11 @@ const fakeWsServer = {
 async function main(): Promise<void> {
 	const instance = new LocalFigmaConsoleMCP() as unknown as {
 		wsServer: unknown;
+		figmaAPI: unknown;
 		createRequestServer(t: "stdio" | "http"): { _registeredTools: Tools };
 	};
 	instance.wsServer = fakeWsServer;
+	instance.figmaAPI = fakeFigmaAPI;
 	const out: Record<string, Record<string, CaseResult>> = {};
 	for (const transport of ["stdio", "http"] as const) {
 		const tools = instance.createRequestServer(transport)._registeredTools;
@@ -110,9 +201,15 @@ async function main(): Promise<void> {
 			const tool = tools[c.tool];
 			if (!tool) throw new Error(`${c.tool} is not registered on the ${transport} server`);
 			sent = [];
+			rest = [];
 			const parsed = await tool.inputSchema.parseAsync(c.args);
 			const r = await tool.executor(parsed, {});
-			out[transport][c.name] = { sent: [...sent], isError: r.isError === true, text: r.content[0].text };
+			out[transport][c.name] = {
+				sent: [...sent],
+				isError: r.isError === true,
+				text: r.content[0].text,
+				rest: [...rest],
+			};
 		}
 	}
 	process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

@@ -3,7 +3,26 @@ import { join } from "node:path";
 import { childEnv, testRunMarker } from "./helpers/raw-stdio";
 
 type Sent = { method: string; to: string | null; refused: boolean };
-type CaseResult = { sent: Sent[]; isError: boolean; text: string };
+type Rest = { method: string; fileKey: string };
+type CaseResult = { sent: Sent[]; isError: boolean; text: string; rest: Rest[] };
+
+/** The distinct commands a case sent, sorted. */
+const methods = (c: CaseResult) => [...new Set(c.sent.map((s) => s.method))].sort();
+/** The distinct files a case's commands went to (null: untargeted). */
+const to = (c: CaseResult) => [...new Set(c.sent.map((s) => s.to))];
+
+// What each fileUrl case must send, and where. Only reconstruction sends
+// nothing, so any other case that sends nothing fails.
+const FILE_URL_CASES: Array<{ name: string; methods: string[]; to: Array<string | null> }> = [
+	{ name: "component:D", methods: ["GET_COMPONENT"], to: ["D"] },
+	// No fileUrl: bound to the active file's key, not sent untargeted.
+	{ name: "component:active", methods: ["GET_COMPONENT"], to: ["A"] },
+	{ name: "for-development:D", methods: ["GET_ANNOTATIONS", "GET_COMPONENT"], to: ["D"] },
+	{ name: "component-doc:D", methods: ["GET_COMPONENT", "REFRESH_VARIABLES"], to: ["D"] },
+	{ name: "component:branch", methods: ["GET_COMPONENT"], to: ["BR"] },
+	{ name: "component:branch-query", methods: ["GET_COMPONENT"], to: ["BR"] },
+	{ name: "component:reconstruction", methods: [], to: [] },
+];
 
 const FOURTEEN = [
 	"figma_create_slot",
@@ -98,6 +117,38 @@ describe("file targeting through local.ts", () => {
 				expect(r.isError).toBe(false);
 				expect(JSON.parse(r.text).count).toBe(0);
 				expect(r.text).toContain("Nothing is selected");
+			});
+		});
+	}
+
+	for (const transport of ["stdio", "http"] as const) {
+		describe(`${transport}: the fileUrl tools`, () => {
+			it("send their plugin calls only to the URL's file, or to the active file's key without one", () => {
+				for (const want of FILE_URL_CASES) {
+					const r = result[transport][want.name];
+					expect({ name: want.name, isError: r.isError, methods: methods(r), to: to(r) }).toEqual({
+						name: want.name,
+						isError: false,
+						methods: want.methods,
+						to: want.to,
+					});
+				}
+			});
+			for (const name of ["component:branch", "component:branch-query"]) {
+				it(`${name}: a branch that isn't connected is refused, and REST reads the branch`, () => {
+					const r = result[transport][name];
+					expect(r.sent.length).toBeGreaterThan(0);
+					expect(r.sent).toEqual(r.sent.map((s) => ({ ...s, to: "BR", refused: true })));
+					expect(r.isError).toBe(false);
+					expect(JSON.parse(r.text).source).toBe("rest_api");
+					expect(r.rest.length).toBeGreaterThan(0);
+					expect(r.rest).toEqual(r.rest.map((c) => ({ ...c, fileKey: "BR" })));
+				});
+			}
+			it("reconstruction asks the plugin nothing and reads the URL's file over REST", () => {
+				const r = result[transport]["component:reconstruction"];
+				expect(r.rest).toContainEqual({ method: "getComponentData", fileKey: "D" });
+				expect(r.rest).toEqual(r.rest.map((c) => ({ ...c, fileKey: "D" })));
 			});
 		});
 	}

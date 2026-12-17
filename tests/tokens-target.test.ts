@@ -130,6 +130,20 @@ describe("parseFigmaFileRef", () => {
     expect(parseFigmaFileRef("https://www.figma.com/design/aBc123/branch/zZz999/Name")).toBe("zZz999"));
   it("refuses a branch path with no branch key", () =>
     expect(() => parseFigmaFileRef("https://www.figma.com/design/aBc123/branch/")).toThrow(/figmaFile/));
+  it("reads the branch key from a ?branch-id= query, with or without other params", () => {
+    expect(parseFigmaFileRef("https://www.figma.com/design/abc123/My-File?branch-id=br456")).toBe("br456");
+    expect(parseFigmaFileRef("https://www.figma.com/design/abc123/My-File?branch-id=br456&node-id=1-2")).toBe("br456");
+  });
+  it("prefers a /branch/ path over a ?branch-id= query", () =>
+    expect(parseFigmaFileRef("https://www.figma.com/design/abc123/branch/xyz789/File?branch-id=br456")).toBe("xyz789"));
+  it("refuses an empty or malformed ?branch-id=", () => {
+    expect(() => parseFigmaFileRef("https://www.figma.com/design/abc123/My-File?branch-id=")).toThrow(
+      /is neither a Figma file key nor a Figma file URL/,
+    );
+    expect(() => parseFigmaFileRef("https://www.figma.com/design/abc123/My-File?branch-id=a-b")).toThrow(
+      /is neither a Figma file key nor a Figma file URL/,
+    );
+  });
   it("refuses a URL on another host", () =>
     expect(() => parseFigmaFileRef("https://example.com/design/aBc123")).toThrow(/figmaFile/));
   it("refuses a host that only ends in figma.com", () =>

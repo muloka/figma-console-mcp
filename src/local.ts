@@ -2936,7 +2936,7 @@ Without libraryFileKey/libraryFileUrl, searches the currently open file (local c
 			() => this.getCurrentFileUrl(),
 			this.variablesCache,
 			undefined, // options
-			() => this.getDesktopConnector(), // Desktop Bridge for description fallback
+			(fileKey) => this.getDesktopConnector(fileKey), // Desktop Bridge for description fallback
 		);
 
 		// Register Comment tools

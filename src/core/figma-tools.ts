@@ -2554,11 +2554,17 @@ export function registerFigmaAPITools(
 				logger.info({ fileKey, nodeId, format, enrich }, "Fetching component data");
 
 				// PRIORITY 1: Try Desktop Bridge plugin UI first (has reliable description field!)
-				if (getDesktopConnector) {
+				// Metadata only. The plugin's GET_COMPONENT result carries no geometry or
+				// layout, so building a reconstruction spec from it produced 50x50
+				// placeholder nodes. Reconstruction always uses the REST node tree below.
+				if (getDesktopConnector && format !== "reconstruction") {
 					try {
 						logger.info({ nodeId }, "Attempting to get component via Desktop Bridge plugin UI");
 
-						const connector = await getDesktopConnector();
+						// Bound to the URL's file: node IDs are unique only within a file, so
+						// the active file could answer with another component that shares this
+						// ID. If that file isn't connected the call is refused and REST reads it.
+						const connector = await getDesktopConnector(fileKey);
 
 						const desktopResult = await connector.getComponentFromPluginUI(nodeId);
 
@@ -2572,53 +2578,6 @@ export function registerFigmaAPITools(
 								},
 								"Successfully retrieved component via Desktop Bridge plugin UI!"
 							);
-
-							// Handle reconstruction format
-							if (format === "reconstruction") {
-								const reconstructionSpec = extractNodeSpec(desktopResult.component);
-								const validation = validateReconstructionSpec(reconstructionSpec);
-
-								if (!validation.valid) {
-									logger.warn({ errors: validation.errors }, "Reconstruction spec validation warnings");
-								}
-
-								// Check if this is a COMPONENT_SET - plugin cannot create these
-								if (reconstructionSpec.type === 'COMPONENT_SET') {
-									const variants = listVariants(desktopResult.component);
-
-									return {
-										content: [
-											{
-												type: "text",
-												text: JSON.stringify({
-													error: "COMPONENT_SET_NOT_SUPPORTED",
-													message: "The Figma Component Reconstructor plugin cannot create COMPONENT_SET nodes (variant containers). Please select a specific variant component instead.",
-													componentName: reconstructionSpec.name,
-													availableVariants: variants,
-													instructions: [
-														"1. In Figma, expand the component set to see individual variants",
-														"2. Select the specific variant you want to reconstruct",
-														"3. Copy the node ID of that variant",
-														"4. Use figma_get_component with that variant's node ID"
-													],
-													note: "COMPONENT_SET is automatically created by Figma when you have variants. The plugin can only create individual COMPONENT nodes."
-												}),
-											},
-										],
-									};
-								}
-
-								// Return spec directly for plugin compatibility
-								// Plugin expects name, type, etc. at root level
-								return {
-									content: [
-										{
-											type: "text",
-											text: JSON.stringify(reconstructionSpec),
-										},
-									],
-								};
-							}
 
 							// Handle metadata format (original behavior)
 							let formatted = desktopResult.component;
@@ -2686,6 +2645,13 @@ export function registerFigmaAPITools(
 					api = await getFigmaAPI();
 				} catch (apiError) {
 					const errorMessage = apiError instanceof Error ? apiError.message : String(apiError);
+					if (format === "reconstruction") {
+						throw restAuthError(
+							"Cannot build a reconstruction spec. It reads the node tree (sizes, positions, auto-layout, min/max constraints) from the Figma REST API, which needs a Figma access token.",
+							`REST API: ${errorMessage}`,
+							"The " + PLUGIN_NAME + " plugin can't substitute here: its component lookup returns metadata only. For token-free structured data, use figma_get_component_for_development_deep.",
+						);
+					}
 					const dbStatus = getDesktopConnector
 						? "Failed (see logs above)"
 						: "Not available";
@@ -2696,7 +2662,9 @@ export function registerFigmaAPITools(
 					);
 				}
 
-				const componentData = await api.getComponentData(fileKey, nodeId);
+				// Reconstruction needs the whole tree: at depth 4, deeper layers came
+				// back with no children key and were rebuilt as leaves.
+				const componentData = await api.getComponentData(fileKey, nodeId, format === "reconstruction" ? null : 4);
 
 				if (!componentData) {
 					throw new Error(`Component not found: ${nodeId}`);
@@ -3344,7 +3312,8 @@ export function registerFigmaAPITools(
 				let annotationSummary: any = { count: 0 };
 				if (getDesktopConnector) {
 					try {
-						const connector = await getDesktopConnector();
+						// Bound to the URL's file: node IDs are unique only within a file.
+						const connector = await getDesktopConnector(fileKey);
 						// Fetch annotations with child traversal (depth matches REST traversal)
 						const annotResult = await connector.getAnnotations(nodeId, true, 4);
 						if (annotResult?.success !== false && annotResult?.data) {

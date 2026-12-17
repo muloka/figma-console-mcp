@@ -51,6 +51,20 @@ describe("extractFileKey", () => {
 	it("returns null for Figma URLs without file path", () => {
 		expect(extractFileKey("https://www.figma.com/")).toBeNull();
 	});
+
+	it("returns the branch key from a ?branch-id= query, with or without other params", () => {
+		expect(extractFileKey("https://www.figma.com/design/abc123/My-File?branch-id=br456")).toBe("br456");
+		expect(extractFileKey("https://www.figma.com/design/abc123/My-File?branch-id=br456&node-id=1-2")).toBe("br456");
+	});
+
+	it("prefers a /branch/ path over a ?branch-id= query, as extractFigmaUrlInfo does", () => {
+		expect(extractFileKey("https://www.figma.com/design/abc123/branch/xyz789/File?branch-id=br456")).toBe("xyz789");
+	});
+
+	it("returns null for an empty or malformed ?branch-id=", () => {
+		expect(extractFileKey("https://www.figma.com/design/abc123/My-File?branch-id=")).toBeNull();
+		expect(extractFileKey("https://www.figma.com/design/abc123/My-File?branch-id=a-b")).toBeNull();
+	});
 });
 
 // ============================================================================

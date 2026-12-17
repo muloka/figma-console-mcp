@@ -17,10 +17,13 @@ const FILE_PATH_RE = /^\/(?:design|file|board|slides)\/([^/]+)(?:\/(.*))?$/;
 
 /**
  * A Figma file key, or a figma.com file URL (branch-aware). A URL must be on
- * figma.com or a subdomain, with a `/design|file|board|slides/<key>` path; a
- * `/branch/<branchKey>` after the key wins, and a branch segment with no key
- * after it is refused rather than read as the main file. Throws on anything
- * else, naming the value and where it came from (decision 4).
+ * figma.com or a subdomain, with a `/design|file|board|slides/<key>` path. A
+ * branch URL names the branch in either of Figma's forms: a
+ * `/branch/<branchKey>` after the key, or a `?branch-id=<branchKey>` query.
+ * The path form wins when a URL has both. A branch segment with no key after
+ * it, or a `branch-id` that isn't a key, is refused rather than read as the
+ * main file. Throws on anything else, naming the value and where it came from
+ * (decision 4).
  */
 export function parseFigmaFileRef(ref: string, source: "figmaFile" | "fileKey" = "figmaFile"): string {
   if (KEY_RE.test(ref)) return ref;
@@ -49,6 +52,10 @@ function keyFromUrl(ref: string): string | null {
   const rest = (match[2] ?? "").split("/");
   if (rest[0] === "branch") {
     return rest[1] && KEY_RE.test(rest[1]) ? rest[1] : null;
+  }
+  if (url.searchParams.has("branch-id")) {
+    const branchId = url.searchParams.get("branch-id") ?? "";
+    return KEY_RE.test(branchId) ? branchId : null;
   }
   return match[1];
 }

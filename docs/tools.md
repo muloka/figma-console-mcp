@@ -599,6 +599,7 @@ figma_get_component({
 - Use for: Documentation, style guides, design system references
 
 **Reconstruction Format**:
+- Needs a Figma access token (`FIGMA_ACCESS_TOKEN`): it reads the node tree from the REST API. Without one, use `figma_get_component_for_development_deep`.
 - Complete node tree specification
 - All visual properties (fills, strokes, effects)
 - Layout properties (auto-layout, padding, spacing)

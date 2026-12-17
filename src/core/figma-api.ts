@@ -20,11 +20,17 @@ export interface FigmaAPIConfig {
 
 /**
  * Extract file key from Figma URL
- * Branch-aware: for branch URLs (/design/KEY/branch/BRANCHKEY/Name) returns the
- * BRANCH key — the branch is its own file in the REST API, and returning the
- * main key would silently target the wrong file (comments/diffs/file-data).
+ * Branch-aware: for branch URLs, in either of Figma's forms
+ * (/design/KEY/branch/BRANCHKEY/Name or /design/KEY/Name?branch-id=BRANCHKEY),
+ * returns the BRANCH key — the branch is its own file in the REST API, and
+ * returning the main key would silently target the wrong file
+ * (comments/diffs/file-data). The path form wins when a URL has both, as in
+ * extractFigmaUrlInfo. A `branch-id` that isn't a key gives null rather than
+ * the main file.
  * @example https://www.figma.com/design/abc123/My-File -> abc123
  * @example https://www.figma.com/design/abc123/branch/xyz789/My-File -> xyz789
+ * @example https://www.figma.com/design/abc123/My-File?branch-id=xyz789 -> xyz789
+ * @example https://www.figma.com/design/abc123/My-File?branch-id=a-b -> null
  */
 export function extractFileKey(url: string): string | null {
   try {
@@ -37,7 +43,13 @@ export function extractFileKey(url: string): string | null {
     }
     // Match patterns like /design/FILE_KEY, /file/FILE_KEY, /board/FILE_KEY (FigJam), /slides/FILE_KEY
     const match = urlObj.pathname.match(/\/(design|file|board|slides)\/([a-zA-Z0-9]+)/);
-    return match ? match[2] : null;
+    if (!match) return null;
+    // Query-form branch URLs: /design/FILE_KEY/Name?branch-id=BRANCH_KEY.
+    if (urlObj.searchParams.has('branch-id')) {
+      const branchId = urlObj.searchParams.get('branch-id') ?? '';
+      return /^[a-zA-Z0-9]+$/.test(branchId) ? branchId : null;
+    }
+    return match[2];
   } catch (error) {
     logger.error({ error, url }, 'Failed to extract file key from URL');
     return null;
@@ -557,9 +569,10 @@ export class FigmaAPI {
    * Normalizes dashed node IDs ("695-313") to colon form ("695:313") so the
    * response-map lookup matches Figma's colon-keyed response.
    */
-  async getComponentData(fileKey: string, nodeId: string, depth = 4): Promise<any> {
+  async getComponentData(fileKey: string, nodeId: string, depth: number | null = 4): Promise<any> {
     const normalizedId = normalizeNodeId(nodeId);
-    const response = await this.getNodes(fileKey, [normalizedId], { depth });
+    // depth null = the whole subtree (no depth parameter sent)
+    const response = await this.getNodes(fileKey, [normalizedId], depth === null ? undefined : { depth });
     return response.nodes?.[normalizedId] ?? response.nodes?.[nodeId];
   }
 

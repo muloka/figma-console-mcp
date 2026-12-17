@@ -2691,7 +2691,7 @@ export function registerDesignCodeTools(
 	getCurrentUrl: () => string | null,
 	variablesCache?: Map<string, VariablesCacheEntry>,
 	options?: { isRemoteMode?: boolean },
-	getDesktopConnector?: () => Promise<any>,
+	getDesktopConnector?: (fileKey?: string) => Promise<any>,
 ): void {
 	const isRemoteMode = options?.isRemoteMode ?? false;
 
@@ -3071,9 +3071,12 @@ export function registerDesignCodeTools(
 						}
 					}
 				}
+				// Bound to the documented file: variable and node IDs are unique only
+				// within a file, so the active file could answer with other names. If that
+				// file isn't connected, colours fall back to hex.
 				if (getDesktopConnector) {
 					try {
-						const connector = await getDesktopConnector();
+						const connector = await getDesktopConnector(fileKey);
 						const varsResult = await connector.readVariables(fileKey);
 						const varList = varsResult?.variables;
 						if (Array.isArray(varList)) {
@@ -3099,7 +3102,7 @@ export function registerDesignCodeTools(
 				let description = node.descriptionMarkdown || node.description || componentMeta?.description || "";
 				if (getDesktopConnector) {
 					try {
-						const connector = await getDesktopConnector();
+						const connector = await getDesktopConnector(fileKey);
 						const bridgeResult = await connector.getComponentFromPluginUI(nodeId);
 						if (bridgeResult.success && bridgeResult.component) {
 							// Fetch description from bridge if REST API returned empty
