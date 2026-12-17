@@ -1443,7 +1443,7 @@ figma_get_library_component_by_key({
 
 **Parameters:**
 - `componentKey` (required): The 40-char hex component key from search results. Works for both COMPONENT_SET and standalone COMPONENT keys.
-- `includeVisualSpecs` (optional, default `true`): Include per-variant fills/strokes/padding/typography. Auto-stripped if the response would exceed 500KB.
+- `includeVisualSpecs` (optional, default `true`): Include per-variant fills/strokes/padding/typography. Colours are `#RRGGBB`, or `#RRGGBBAA` when the colour itself is translucent; a fill's or stroke's paint `opacity` is reported next to its colour, never folded into it. Auto-stripped if the response would exceed 500KB.
 - `format` (optional, `"full"` | `"summary"`, default `"full"`): `summary` omits per-variant visual specs. Auto-downgrades on large responses.
 
 **Returns:**
@@ -1452,7 +1452,7 @@ figma_get_library_component_by_key({
 - `name`, `description`, `thumbnail_url`, `containing_frame`, `user`, `created_at`, `updated_at`
 - `properties`: `componentPropertyDefinitions` (VARIANT / BOOLEAN / TEXT / INSTANCE_SWAP)
 - `variants[]`: each with `name`, `nodeId`, `key` (the value to pass to `figma_instantiate_component`), and optional `visualSpec`
-- `visualSpec`: root-level fills/strokes/effects/padding/typography
+- `visualSpec`: root-level fills/strokes/effects/padding/typography (colours are `#RRGGBB`, or `#RRGGBBAA` below full alpha; a paint's `opacity` sits next to its colour)
 - `bounds`: width × height of the component set
 - `compression` (only when stripped): `{ originalSizeKB, finalSizeKB, strippedVisualSpecs: true }`
 - `warnings[]`: non-fatal issues (e.g. variant-key resolution skipped)

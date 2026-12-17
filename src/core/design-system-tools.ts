@@ -12,6 +12,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
 import { extractFileKey, formatComponentData } from "./figma-api.js";
+import { formatColorHex } from "./variable-resolution.js";
 import { resolveFormattedVariables, type ResolvedVariables } from "./variable-resolver.js";
 import { cacheGeneration, isVariablesCacheData, setCacheIfCurrent, type VariablesCacheEntry } from "./variables-cache.js";
 import { createChildLogger } from "./logger.js";
@@ -38,7 +39,7 @@ interface TokenCollection {
 
 interface VisualSpec {
 	fills?: Array<{ type: string; color?: string; opacity?: number }>;
-	strokes?: Array<{ type: string; color?: string; weight?: number; align?: string }>;
+	strokes?: Array<{ type: string; color?: string; opacity?: number; weight?: number; align?: string }>;
 	effects?: Array<{ type: string; color?: string; offset?: { x: number; y: number }; radius?: number; spread?: number }>;
 	cornerRadius?: number;
 	rectangleCornerRadii?: number[];
@@ -138,14 +139,11 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 }
 
 /**
- * Convert Figma RGBA (0-1 range) to hex string
+ * Convert Figma RGBA (0-1 range) to hex: #RRGGBB, or #RRGGBBAA below full alpha.
+ * Carries only `color.a`; a paint's `opacity` is reported apart from it.
  */
 function rgbaToHex(color: { r: number; g: number; b: number; a?: number }): string {
-	const r = Math.round(color.r * 255);
-	const g = Math.round(color.g * 255);
-	const b = Math.round(color.b * 255);
-	const hex = `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
-	return hex.toUpperCase();
+	return formatColorHex(color);
 }
 
 /**
@@ -178,6 +176,7 @@ export function extractVisualSpec(node: any): VisualSpec | undefined {
 			.map((s: any) => {
 				const stroke: any = { type: s.type };
 				if (s.color) stroke.color = rgbaToHex(s.color);
+				if (s.opacity !== undefined) stroke.opacity = s.opacity;
 				return stroke;
 			});
 		if (node.strokeWeight !== undefined) spec.strokes!.forEach((s: any) => s.weight = node.strokeWeight);
