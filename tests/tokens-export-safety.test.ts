@@ -940,6 +940,7 @@ describe("collections whose names slugify alike", () => {
     const second = await run(handler, { format: "dtcg", outputPath: path, collectionIds: ["VariableCollectionId:6:1"] });
     expect(second.res.isError).toBe(true);
     expect(second.body.error).toMatch(/^\[figma-console-mcp\] Nothing was written\./);
+    expect(second.body.error).toContain("from collections this export doesn't write");
     expect(readFileSync(path, "utf8")).toBe(afterFirst);
   });
 

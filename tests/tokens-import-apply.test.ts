@@ -391,6 +391,50 @@ describe("import apply phase — a set-qualified alias that is also a shared bar
   });
 });
 
+describe("import apply phase — a set-qualified alias whose target only Figma has", () => {
+  const live = (id: string) => ({ "figma-console-mcp": { variableId: id } });
+  const tok = (path: string[], id: string, reference?: string) => ({
+    path,
+    type: "color" as const,
+    values: { Default: reference ? { reference } : { literal: "#FF0000" } },
+    extensions: live(id),
+  });
+  const light = {
+    name: "Light",
+    modes: ["Default"],
+    tokens: [
+      tok(["color", "red"], "VariableID:l:red"),
+      tok(["color", "blue"], "VariableID:l:blue"),
+      tok(["alias", "red"], "VariableID:l:ar", "{color.red}"),
+      tok(["alias", "blue"], "VariableID:l:ab", "{color.blue}"),
+    ],
+  };
+  const dark = {
+    name: "Dark",
+    modes: ["Default"],
+    tokens: [tok(["color", "red"], "VariableID:d:red"), tok(["color", "blue"], "VariableID:d:blue")],
+  };
+  const codeDoc: TokenDocument = { sets: [light, dark] };
+  const figmaDoc: TokenDocument = {
+    sets: [{ name: "Color", modes: ["Default"], tokens: [tok(["red"], "VariableID:c:red")] }, light, dark],
+  };
+  const resolve = makeAliasIdResolver(figmaDoc, codeDoc, new Set(), new Map());
+
+  it("resolves {color.red} to Color::red, which only Figma has", () => {
+    expect(resolve("{color.red}")).toEqual({ id: "VariableID:c:red" });
+  });
+
+  it("gives no ambiguity warning for {color.red} when Figma holds its qualified owner", () => {
+    expect(ambiguousAliasWarnings(codeDoc, figmaDoc).some((w) => w.includes('"color.red"'))).toBe(false);
+    expect(ambiguousAliasWarnings(codeDoc).some((w) => w.includes('"color.red"'))).toBe(true);
+  });
+
+  it("keeps {color.blue} unresolved and warned: Figma has only the bare-path match", () => {
+    expect(resolve("{color.blue}")).toBeNull();
+    expect(ambiguousAliasWarnings(codeDoc, figmaDoc).some((w) => w.includes('"color.blue"'))).toBe(true);
+  });
+});
+
 // ============================================================================
 // Handler end-to-end (mocked connector)
 // ============================================================================

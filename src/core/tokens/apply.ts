@@ -5,7 +5,7 @@
  */
 
 import { sandboxSafeJson } from "../plugin-script-helpers.js";
-import { buildTokenLookup } from "./alias-resolver.js";
+import { buildTokenLookup, isQualifiedOwner } from "./alias-resolver.js";
 import { clamp01, hexToRawRgba } from "./dialect.js";
 import { tokensByDiffKey } from "./pairing.js";
 import type { Token, TokenDocument } from "./types.js";
@@ -180,7 +180,8 @@ export function makeAliasIdResolver(
   // find one unique match and bind the alias to the wrong collection.
   // handleImport warns about the ones a token uses (ambiguousAliasWarnings).
   const ambiguous = new Set<string>();
-  const codeLookup = buildTokenLookup(codeDoc, undefined, ambiguous);
+  const bareAmbiguous = new Set<string>();
+  const codeLookup = buildTokenLookup(codeDoc, undefined, ambiguous, bareAmbiguous);
   const figmaLookup = buildTokenLookup(figmaDoc);
   // "SetName::dot.path" → live Figma variable ID.
   const figmaIdByKey = new Map<string, string>();
@@ -200,7 +201,17 @@ export function makeAliasIdResolver(
     if (bare.startsWith("__library:")) {
       return { id: bare.slice("__library:".length) };
     }
-    if (ambiguous.has(bare)) return null;
+    // An ambiguous reference never binds to a bare-path match, but a Figma
+    // token whose set-qualified key is this text owns it, as in 0.6.10.
+    if (ambiguous.has(bare)) {
+      // (Not a `<slug>.<path>` two same-slug sets both define: Figma's one
+      // match there could be the wrong collection.)
+      const owner = bareAmbiguous.has(bare) ? figmaLookup.get(bare) : undefined;
+      const ownerId = isQualifiedOwner(owner, bare)
+        ? owner?.token.extensions?.["figma-console-mcp"]?.variableId
+        : undefined;
+      return typeof ownerId === "string" ? { id: ownerId } : null;
+    }
     const codeEntry = codeLookup.get(bare);
     if (codeEntry) {
       const key = `${codeEntry.setName}::${codeEntry.token.path.join(".")}`;

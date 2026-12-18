@@ -75,16 +75,20 @@ export interface TokenLookupEntry {
  *
  * `ambiguous`, when given, collects every key left out of the index because
  * two sets could answer it (bare or set-qualified), so a caller can refuse
- * to resolve it some other way.
+ * to resolve it some other way. `bareAmbiguous` collects the subset that is a
+ * bare path several sets share (not a clash of same-slug set names), the only
+ * kind a set-qualified owner on the Figma side may still answer.
  */
 export function buildTokenLookup(
   doc: TokenDocument,
   warnings?: string[],
   ambiguous?: Set<string>,
+  bareAmbiguous?: Set<string>,
 ): Map<string, TokenLookupEntry> {
   const { index, ambiguities } = indexTokens(doc);
-  for (const { key, message } of ambiguities) {
+  for (const { key, message, bare } of ambiguities) {
     ambiguous?.add(key);
+    if (bare) bareAmbiguous?.add(key);
     warnings?.push(message);
   }
   return index;
@@ -98,7 +102,11 @@ export function buildTokenLookup(
  * references gets no warning: per-brand and per-theme collections share
  * every path, and that alone is fine.
  */
-export function ambiguousAliasWarnings(doc: TokenDocument): string[] {
+export function ambiguousAliasWarnings(
+  doc: TokenDocument,
+  figmaDoc?: TokenDocument,
+): string[] {
+  const figmaLookup = figmaDoc ? buildTokenLookup(figmaDoc) : undefined;
   const referenced = new Set<string>();
   for (const set of doc.sets) {
     for (const token of set.tokens) {
@@ -109,11 +117,25 @@ export function ambiguousAliasWarnings(doc: TokenDocument): string[] {
   }
   // One warning per key, even when a key is ambiguous both ways.
   const byKey = new Map<string, string[]>();
-  for (const { key, message } of indexTokens(doc).ambiguities) {
+  for (const { key, message, bare } of indexTokens(doc).ambiguities) {
     if (!referenced.has(key)) continue;
+    // The import resolves a shared bare path to a set-qualified owner only
+    // Figma has.
+    if (bare && isQualifiedOwner(figmaLookup?.get(key), key)) continue;
     byKey.set(key, [...(byKey.get(key) ?? []), message]);
   }
   return [...byKey.values()].map((messages) => messages.join(" "));
+}
+
+/**
+ * True when `entry` owns `key` by its set-qualified name (`<slug>.<path>`),
+ * not merely because its bare path is `key`.
+ */
+export function isQualifiedOwner(entry: TokenLookupEntry | undefined, key: string): boolean {
+  return (
+    entry !== undefined &&
+    `${slugifySetName(entry.setName)}.${entry.token.path.join(".")}` === key
+  );
 }
 
 /**
@@ -122,10 +144,10 @@ export function ambiguousAliasWarnings(doc: TokenDocument): string[] {
  */
 function indexTokens(doc: TokenDocument): {
   index: Map<string, TokenLookupEntry>;
-  ambiguities: Array<{ key: string; message: string }>;
+  ambiguities: Array<{ key: string; message: string; bare: boolean }>;
 } {
   const index = new Map<string, TokenLookupEntry>();
-  const ambiguities: Array<{ key: string; message: string }> = [];
+  const ambiguities: Array<{ key: string; message: string; bare: boolean }> = [];
   // barePath → owning entries, used to detect cross-set ambiguity.
   const bareOwners = new Map<string, TokenLookupEntry[]>();
 
@@ -164,6 +186,7 @@ function indexTokens(doc: TokenDocument): {
     const slug = slugifySetName(names[0]);
     ambiguities.push({
       key,
+      bare: false,
       message: `Collections ${names
         .map((n) => `"${n}"`)
         .join(", ")} all slugify to "${
@@ -192,6 +215,7 @@ function indexTokens(doc: TokenDocument): {
         : `Use a set-qualified reference like {${suggestedKey}}.`;
       ambiguities.push({
         key: bare,
+        bare: true,
         message: `Token path "${bare}" exists in multiple collections (${owners
           .map((o) => `"${o.setName}"`)
           .join(", ")}) — bare alias references to it are ambiguous and will not resolve. ${suggestion}`,

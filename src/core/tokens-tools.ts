@@ -110,7 +110,7 @@ ZERO-ARG USAGE: With a tokens.config.json at your project root, just call the to
 
 TARGET FILE: Reads one Figma file per call, \`fileKey\` if given, else tokens.config.json's \`figmaFile\` (a file key or figma.com URL; a branch URL names the branch), else the file active when the call starts, and fails if the plugin isn't connected in that file rather than falling back to another file.
 
-WRITE SAFETY: Export replaces each target file's contents with what it read from Figma; it doesn't merge into them. Every check runs before the first write, for \`dry-run\` too, and a refusal writes nothing. Under any strategy it refuses a requested collectionId the file doesn't have; an export with no tokens, or a collection with no values in the requested \`modes\` (returned inline, these two are warnings); two outputs with the same destination; two collections whose names become the same set key in token files ("Brand/Light" and "Brand Light", or two collections with one name), which would merge into one; and a destination something is in the way of (a regular file where a folder should be, or a folder where the file goes). Unless \`strategy\` is \`replace\`, which overrides these checks on existing files, it also refuses to overwrite an existing file it can't read; a DTCG file that isn't valid JSON, or that output in another format would replace; a DTCG file exported from a different Figma file (a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export (a split-by-collection file speaks only for its own collection). A variable deleted in Figma drops out of the file as normal. Only DTCG files record their source Figma file (\`figmaFileKey\`), so text formats aren't checked for it, and neither is a DTCG file that records none: one exported before 0.6.11 without a pinned \`figmaFile\`, or one made by hand. Tokens it shares with this export are overwritten with this file's values, so before exporting over one, make sure the export reads the Figma file it came from (\`fileKey\`, or tokens.config.json's \`figmaFile\`). That export records the file, and later exports are checked.
+WRITE SAFETY: Export replaces each target file's contents with what it read from Figma; it doesn't merge into them. Every check runs before the first write, for \`dry-run\` too, and a refusal writes nothing. Under any strategy it refuses a requested collectionId the file doesn't have; an export with no tokens, or a collection with no values in the requested \`modes\` (returned inline, these two are warnings); two outputs with the same destination; two collections whose names become the same set key in token files ("Brand/Light" and "Brand Light", or two collections with one name), which would merge into one; and a destination something is in the way of (a regular file where a folder should be, or a folder where the file goes). Unless \`strategy\` is \`replace\`, which overrides these checks on existing files, it also refuses to overwrite an existing file it can't read; an existing file at a file \`outputPath\` that isn't empty, a DTCG token file or one this server exported; a DTCG file that isn't valid JSON, or that output in another format would replace; a DTCG file exported from a different Figma file (a branch and its main file are different files); and a DTCG file holding tokens this export doesn't manage, such as tokens added by hand or from collections it didn't export (a split-by-collection file speaks only for its own collection). A variable deleted in Figma drops out of the file as normal. Only DTCG files record their source Figma file (\`figmaFileKey\`), so text formats aren't checked for it, and neither is a DTCG file that records none: one exported before 0.6.11 without a pinned \`figmaFile\`, or one made by hand. Tokens it shares with this export are overwritten with this file's values, so before exporting over one, make sure the export reads the Figma file it came from (\`fileKey\`, or tokens.config.json's \`figmaFile\`). That export records the file, and later exports are checked.
 
 OPACITY TYPE: A \`FLOAT\` the opacity rule picks exports as a plain number, the percent Figma stores (40, not 0.4). The rule picks scopes limited to \`OPACITY\` or \`COLOR_OPACITY\`, a composed colour's opacity part, or, with no specific scopes, a name containing "opacity" or "alpha".
 
@@ -766,7 +766,7 @@ async function handleImport(
   // falls back to Figma for it). Warn once per such key a token's alias
   // uses, the same way in a dry-run, an ask stop and an apply. Paths that
   // collections merely share, as per-brand collections do, aren't warned.
-  parseWarnings.push(...ambiguousAliasWarnings(codeDoc));
+  parseWarnings.push(...ambiguousAliasWarnings(codeDoc, figmaDoc));
 
   // Slim the diff for the response: full entries blow past LLM context for
   // large design systems. Show counts + a sample of first N entries from
@@ -1586,6 +1586,11 @@ const OWN_EXPORT_HEADER = "Generated by figma-console-mcp";
 function isOwnExportOutput(content: string): boolean {
   if (stripBom(content).trim() === "") return true;
   if (dtcgTokenCount(content) > 0) return true;
+  return hasOwnExportHeader(content);
+}
+
+/** True when this server's header is in the first lines of `content`. */
+function hasOwnExportHeader(content: string): boolean {
   return stripBom(content).split(/\r?\n/).slice(0, 5).some((line) => line.includes(OWN_EXPORT_HEADER));
 }
 
@@ -1725,13 +1730,22 @@ function checkExportPlan(opts: {
     }
 
     // A file named by outputPath that this server didn't write (a
-    // package.json, a README) isn't ours to replace.
-    if (write.fileTarget && !isOwnExportOutput(existing)) {
-      const unmarked = write.content.split(/\r?\n/).slice(0, 5).some((line) => line.includes(OWN_EXPORT_HEADER))
-        ? ""
-        : ` The ${write.format} format carries no "${OWN_EXPORT_HEADER}" header, so its own earlier export can't be told from another file: pass strategy: "replace" to write it again.`;
+    // package.json, a README) isn't ours to replace. A DTCG export over a
+    // DTCG file that doesn't parse is left to the invalid-JSON check below,
+    // which says what's wrong with it.
+    if (
+      write.fileTarget &&
+      !isOwnExportOutput(existing) &&
+      !(write.format === "dtcg" && !parseJsonContent(existing))
+    ) {
+      // DTCG is recognised by its tokens, so only the other formats can be
+      // told apart by a header, and only when their output carries one.
+      const unmarked =
+        write.format === "dtcg" || hasOwnExportHeader(write.content)
+          ? ""
+          : ` If it's this format's own earlier export: the ${write.format} format carries no "${OWN_EXPORT_HEADER}" header, so it can't be told from another file, and strategy: "replace" writes it again.`;
       throw new Error(
-        `[figma-console-mcp] Nothing was written. "${write.fullPath}" already exists, and it isn't a token file or a file this server exported, so this export from ${read} would replace everything in it. Choose a path that doesn't exist yet, or pass strategy: "replace" to overwrite it.${unmarked}`,
+        `[figma-console-mcp] Nothing was written. "${write.fullPath}" already exists, and nothing in it marks it as a token file or a file this server exported, so this export from ${read} would replace everything in it. Choose a path that doesn't exist yet, or pass strategy: "replace" to overwrite it.${unmarked}`,
       );
     }
 

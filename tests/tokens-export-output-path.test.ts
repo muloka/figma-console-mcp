@@ -235,6 +235,29 @@ describe("figma_export_tokens at a file outputPath that already exists and isn't
     expect(readFileSync(path, "utf8")).toBe(body);
   });
 
+  it("refuses a DTCG file with merge-conflict markers with the invalid-JSON message, not the header suffix", async () => {
+    const path = join(folder(), "tokens.json");
+    const conflicted =
+      '{\n<<<<<<< HEAD\n  "theme": { "a": { "$type": "color", "$value": "#000000" } }\n=======\n  "theme": { "a": { "$type": "color", "$value": "#111111" } }\n>>>>>>> branch\n}\n';
+    writeFileSync(path, conflicted);
+    const { res, body: reply } = await run(harness(), { format: "dtcg", outputPath: path });
+    expect(res.isError).toBe(true);
+    expect(reply.error).toContain("isn't valid JSON");
+    expect(reply.error).not.toContain("carries no");
+    expect(readFileSync(path, "utf8")).toBe(conflicted);
+  });
+
+  it("refuses a DTCG export over a package.json without the header suffix", async () => {
+    const path = join(folder(), "package.json");
+    const body = '{ "name": "app" }\n';
+    writeFileSync(path, body);
+    const { res, body: reply } = await run(harness(), { format: "dtcg", outputPath: path });
+    expect(res.isError).toBe(true);
+    expect(reply.error).toContain(`"${path}" already exists`);
+    expect(reply.error).not.toContain("carries no");
+    expect(readFileSync(path, "utf8")).toBe(body);
+  });
+
   it("overwrites its own earlier css-vars export at a file outputPath", async () => {
     const path = join(folder(), "tokens.css");
     const handler = harness();
