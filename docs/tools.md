@@ -2077,7 +2077,7 @@ figma_get_design_system_kit({
 **Returns:**
 - `tokens` — Variables grouped by collection, with full mode support (light/dark/etc.)
 - `components` — Published components with property definitions, variant specs, and visual specs (fills, strokes, effects, corner radius, layout, typography). Colours are `#RRGGBB`, or `#RRGGBBAA` when the colour itself is translucent, and a paint's `opacity` is reported next to its colour, never folded into it. A solid paint's CSS colour is its colour with its alpha multiplied by the paint's `opacity` (1 when absent). `effects` are in Figma's order, where the last is drawn on top, so CSS `box-shadow` needs them reversed. A shadow with `spreadDrawn: false` has a `spread` Figma doesn't draw on that layer
-- `styles` — Color, text, and effect styles with resolved values. An effect style's shadow with `spreadDependsOnLayer: true` has its spread drawn only on a rectangle, an ellipse, or a frame, component, instance or component set with Clip content on and a visible fill
+- `styles` — Color, text, and effect styles with resolved values. A style's `resolvedValue` fills report a paint's `opacity` next to its colour, never folded into it. A solid paint's CSS colour is its colour with its alpha multiplied by the paint's `opacity` (1 when absent). An effect style's shadow with `spreadDependsOnLayer: true` has its spread drawn only on a rectangle, an ellipse, or a frame, component, instance or component set with Clip content on and a visible fill
 - `ai_instruction` — Guidance for the AI on how to use the extracted data
 - `errors` — Any sections that failed to extract (partial results are still returned)
 
