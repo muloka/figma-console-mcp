@@ -1058,12 +1058,15 @@ describe("Library Variable Tools — team library that never answers", () => {
 	describe("the tools, with the real deadlines", () => {
 		let server: ReturnType<typeof createMockServer>;
 		let figma: any;
+		let targetFile: { fileKey?: string; fileName?: string } | undefined;
 
 		beforeEach(() => {
 			jest.useFakeTimers();
 			server = createMockServer();
+			targetFile = undefined;
 			// The connector runs the script against the fake Figma, as the bridge would.
 			const connector = {
+				getTargetFile: () => targetFile,
 				executeCodeViaUI: jest.fn(async (code: string) => {
 					try {
 						return { success: true, result: await runPluginScript(code, figma) };
@@ -1174,6 +1177,33 @@ describe("Library Variable Tools — team library that never answers", () => {
 			expect(data.hint).toMatch(/again is safe/);
 			expect(data.hint).toMatch(/focus/);
 			expect(data.hint).toMatch(/click into the file/);
+		});
+
+		it("figma_import_library_variable names the file a timed-out import went to, and says to pass its fileKey", async () => {
+			figma = { variables: { importVariableByKeyAsync: never } };
+			targetFile = { fileKey: "FILE-A", fileName: "A" };
+			const result = await settleWithin(
+				server._getTool("figma_import_library_variable").handler({ variableKey: "k-bg" }),
+				LIBRARY_LOOKUP_LIMITS.importMs,
+			);
+			const data = parseResult(result);
+			expect(result.isError).toBe(true);
+			expect(data.fileKey).toBe("FILE-A");
+			expect(data.fileName).toBe("A");
+			expect(data.hint).toContain('fileKey: "FILE-A"');
+		});
+
+		it("figma_import_library_variable leaves fileKey out of a time-out when the connector reports no file", async () => {
+			figma = { variables: { importVariableByKeyAsync: never } };
+			targetFile = {};
+			const result = await settleWithin(
+				server._getTool("figma_import_library_variable").handler({ variableKey: "k-bg" }),
+				LIBRARY_LOOKUP_LIMITS.importMs,
+			);
+			const data = parseResult(result);
+			expect(data).not.toHaveProperty("fileKey");
+			expect(data).not.toHaveProperty("fileName");
+			expect(data.hint).not.toContain("Pass fileKey");
 		});
 
 		it("every deadline ends before the bridge would time out", () => {

@@ -869,11 +869,15 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 
 				if ("error" in unwrapped) {
 					const errMsg = unwrapped.error;
+					const target = unwrapped.timedOut ? connector.getTargetFile?.() : undefined;
 					let hint =
 						"Verify the variableKey was returned by figma_get_library_variables and that the source library is subscribed by the current file.";
 					if (unwrapped.timedOut) {
 						hint =
 							"Figma's team library didn't answer. The import may still finish in the background. Importing is idempotent, so running this tool again is safe: it returns the variable's id once the import has finished. The file's own variables are unaffected. Figma can hold an import until its file is the one focused in Figma Desktop: if this keeps timing out, ask the user to click into the file's canvas, then run this tool again.";
+						if (target?.fileKey) {
+							hint += ` Pass fileKey: "${target.fileKey}" when you run it again, so the retry goes to the same file even if another file is active by then.`;
+						}
 					} else if (/not subscribed|not enabled|access/i.test(errMsg)) {
 						hint =
 							"The library containing this variable is not subscribed by the current file. Subscribe it via Figma > Assets panel > Libraries, then retry.";
@@ -887,6 +891,8 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 									error: errMsg,
 									hint,
 									variableKey,
+									...(target?.fileKey ? { fileKey: target.fileKey } : {}),
+									...(target?.fileKey && target.fileName ? { fileName: target.fileName } : {}),
 								}),
 							},
 						],
