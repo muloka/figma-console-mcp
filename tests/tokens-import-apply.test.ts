@@ -17,6 +17,7 @@
 
 import { asRegisterTool } from "./helpers/as-register-tool";
 import {
+  ambiguousAliasWarnings,
   convertFigmaVariablesToDocument,
   type TokenDocument,
 } from "../src/core/tokens/index.js";
@@ -332,6 +333,61 @@ describe("import apply phase — alias ID resolver", () => {
   it("returns null for unresolvable references", () => {
     const resolve = makeAliasIdResolver(figmaDoc, codeDoc, new Set(), new Map());
     expect(resolve("{ghost.color.void}")).toBeNull();
+  });
+});
+
+describe("import apply phase — a set-qualified alias that is also a shared bare path", () => {
+  const live = (id: string) => ({ "figma-console-mcp": { variableId: id } });
+  const tok = (path: string[], id: string, reference?: string) => ({
+    path,
+    type: "color" as const,
+    values: {
+      Default: reference ? { reference } : { literal: "#FF0000" },
+    },
+    extensions: live(id),
+  });
+  const doc: TokenDocument = {
+    sets: [
+      { name: "Color", modes: ["Default"], tokens: [tok(["red"], "VariableID:c:red")] },
+      {
+        name: "Light",
+        modes: ["Default"],
+        tokens: [
+          tok(["color", "red"], "VariableID:l:red"),
+          tok(["color", "blue"], "VariableID:l:blue"),
+          tok(["alias", "red"], "VariableID:l:ar", "{color.red}"),
+          tok(["alias", "blue"], "VariableID:l:ab", "{color.blue}"),
+        ],
+      },
+      {
+        name: "Dark",
+        modes: ["Default"],
+        tokens: [
+          tok(["color", "red"], "VariableID:d:red"),
+          tok(["color", "blue"], "VariableID:d:blue"),
+        ],
+      },
+    ],
+  };
+  const resolve = makeAliasIdResolver(
+    { sets: [] },
+    doc,
+    new Set(),
+    new Map(),
+  );
+
+  it("resolves {color.red} to Color::red, though Light and Dark share the bare path color.red", () => {
+    expect(resolve("{color.red}")).toEqual({ id: "VariableID:c:red" });
+  });
+
+  it("still leaves {color.blue} unresolved, a bare path Light and Dark share with no qualified key of that text", () => {
+    expect(resolve("{color.blue}")).toBeNull();
+  });
+
+  it("ambiguousAliasWarnings warns for {color.blue} and not for {color.red}", () => {
+    const warnings = ambiguousAliasWarnings(doc);
+    expect(warnings.some((w) => w.includes('"color.red"'))).toBe(false);
+    expect(warnings.some((w) => w.includes('"color.blue"'))).toBe(true);
   });
 });
 

@@ -180,7 +180,10 @@ function indexTokens(doc: TokenDocument): {
       if (!index.has(bare) && !clashingKeys.has(bare)) {
         index.set(bare, owners[0]);
       }
-    } else {
+    } else if (!index.has(bare)) {
+      // (A set-qualified key with this text already owns it and wins, as in
+      // 0.6.10, so the bare path isn't ambiguous: `{color.red}` is
+      // Color::red though Light and Dark share `color.red`.)
       // If the suggested set-qualified key is itself a clash, suggesting it
       // would be no better than the bare reference.
       const suggestedKey = `${slugifySetName(owners[0].setName)}.${bare}`;
