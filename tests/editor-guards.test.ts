@@ -360,4 +360,30 @@ describe("local.ts editor guards", () => {
 			expect(toDev).toMatchObject({ isError: true, error: DEV_REFUSAL("figma_rename_node"), sends: [] });
 		}
 	});
+
+	it("a reply carrying Figma's read-only error explains Dev Mode and keeps Figma's text in figmaError", () => {
+		for (const transport of ["stdio", "http"]) {
+			const execute = result.explanations[transport]["execute:read-only"];
+			expect({ isError: execute.isError, threw: execute.threw }).toEqual({ isError: false, threw: null });
+			expect(execute.body.error).toBe(DEV_MODE_EXPLANATION);
+			expect(execute.body.figmaError).toBe('Error: in createRectangle: Can\'t call "createRectangle" in read-only mode');
+			expect(execute.body).not.toHaveProperty("hint");
+			const rename = result.explanations[transport]["rename:read-only"];
+			expect({ isError: rename.isError, threw: rename.threw }).toEqual({ isError: true, threw: null });
+			expect(rename.body.error).toBe(DEV_MODE_EXPLANATION);
+			expect(rename.body.figmaError).toBe('in set_name: Can\'t set "name" in read-only mode');
+		}
+	});
+
+	it("a cancelled command's reply keeps its cause and drops the 'is running' hint, through every wrapper (Review Focus 1)", () => {
+		for (const transport of ["stdio", "http"]) {
+			for (const name of ["update:replaced", "execute:replaced"]) {
+				const call = result.explanations[transport][name];
+				expect({ name, isError: call.isError, threw: call.threw }).toEqual({ name, isError: true, threw: null });
+				expect(call.body.error.startsWith("Connection replaced by same file reconnection: ")).toBe(true);
+				expect(call.body).not.toHaveProperty("hint");
+			}
+			expect(result.explanations[transport]["execute:replaced"].body.outcomeUnknown).toBe(true);
+		}
+	});
 });

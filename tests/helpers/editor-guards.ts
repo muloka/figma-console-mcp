@@ -16,7 +16,10 @@
  * the REST API. With D active, it prints what an import answers when a
  * tokens.config.json names V, with and without dryRun; and what
  * figma_rename_node answers and sends with fileKey D while V is active, and
- * with fileKey V while D is active. B is active again afterwards.
+ * with fileKey V while D is active. Still with D active, it prints what
+ * figma_execute, figma_rename_node and figma_update_variable answer when the
+ * bridge answers with Figma's read-only error or rejects with a cancellation
+ * (`explanations`). B is active again afterwards.
  *
  * Executed via `tsx` from Jest, like write-invalidation.ts.
  */
@@ -24,6 +27,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalFigmaConsoleMCP } from "../../src/local.js";
+import { CancelledCommandError } from "../../src/core/cancelled-command.js";
 import { DEV_MODE_ALLOWED, DEV_MODE_EXPLANATION, VARIABLE_TOOLS } from "../../src/core/editor-guards.js";
 import { TOOL_KINDS } from "../../src/core/tool-annotations.js";
 
@@ -41,6 +45,9 @@ const clearCalls = () => {
 	sends.length = 0;
 	rest.length = 0;
 };
+
+// A case's own answer to a command, by method: it resolves or rejects in the bridge's place.
+const answers: Record<string, () => Promise<unknown>> = {};
 
 // Each open file's editor type, and the active file.
 const editorTypes: Record<string, string> = { B: "figjam", D: "figma", S: "slides", V: "dev" };
@@ -68,6 +75,8 @@ const fakeWsServer = {
 	sendCommand: async (method: string, _params?: unknown, _timeoutMs?: number, targetFileKey?: string) => {
 		sentTo.push(targetFileKey);
 		sends.push({ method, to: targetFileKey });
+		const answer = answers[method];
+		if (answer) return answer();
 		if (method === "REFRESH_VARIABLES") {
 			// readVariables returns `data`, which figma_get_variables reads only when data.success is set.
 			return {
@@ -132,6 +141,60 @@ async function run(tools: Tools, tool: string, args: Record<string, unknown>) {
 	}
 }
 
+/** One call's isError and parsed reply; a throw is caught. */
+async function replyOf(tools: Tools, tool: string, args: Record<string, unknown>) {
+	try {
+		const r = await tools[tool].executor(args, {});
+		return { isError: r.isError === true, body: JSON.parse(r.content[0].text), threw: null };
+	} catch (err) {
+		return { isError: false, body: null, threw: err instanceof Error ? err.message : String(err) };
+	}
+}
+
+/** Each case: a call, and how the bridge answers its command (decision 10). */
+const EXPLANATION_CASES: Array<{
+	name: string;
+	tool: string;
+	args: Record<string, unknown>;
+	method: string;
+	answer: () => Promise<unknown>;
+}> = [
+	{
+		name: "execute:read-only",
+		tool: "figma_execute",
+		args: { code: "x" },
+		method: "EXECUTE_CODE",
+		answer: async () => ({ success: false, error: 'Error: in createRectangle: Can\'t call "createRectangle" in read-only mode' }),
+	},
+	{
+		name: "rename:read-only",
+		tool: "figma_rename_node",
+		args: { nodeId: "1:1", newName: "x" },
+		method: "RENAME_NODE",
+		answer: async () => {
+			throw new Error('in set_name: Can\'t set "name" in read-only mode');
+		},
+	},
+	{
+		name: "update:replaced",
+		tool: "figma_update_variable",
+		args: { variableId: "VariableID:1:1", modeId: "1:0", value: 1 },
+		method: "UPDATE_VARIABLE",
+		answer: async () => {
+			throw new CancelledCommandError("replaced");
+		},
+	},
+	{
+		name: "execute:replaced",
+		tool: "figma_execute",
+		args: { code: "x" },
+		method: "EXECUTE_CODE",
+		answer: async () => {
+			throw new CancelledCommandError("replaced");
+		},
+	},
+];
+
 async function main(): Promise<void> {
 	const instance = new LocalFigmaConsoleMCP() as unknown as {
 		wsServer: unknown;
@@ -153,6 +216,7 @@ async function main(): Promise<void> {
 	const devExempt: Record<string, Record<string, unknown>> = {};
 	const devConfig: Record<string, Record<string, unknown>> = {};
 	const devFileKey: Record<string, Record<string, unknown>> = {};
+	const explanations: Record<string, Record<string, unknown>> = {};
 	const dir = mkdtempSync(join(tmpdir(), "editor-guards-config-"));
 	const configPath = join(dir, "tokens.config.json");
 	writeFileSync(configPath, JSON.stringify({ figmaFile: "D" }), "utf-8");
@@ -225,6 +289,16 @@ async function main(): Promise<void> {
 		// fileKey names V while D is active.
 		const toDev = await run(tools, "figma_rename_node", { fileKey: "V", nodeId: "1:1", newName: "x" });
 		devFileKey[transport] = { toDesign, toDev };
+		// Still with D active, the bridge answers each case's command its own way.
+		explanations[transport] = {};
+		for (const { name, tool, args, method, answer } of EXPLANATION_CASES) {
+			answers[method] = answer;
+			try {
+				explanations[transport][name] = await replyOf(tools, tool, args);
+			} finally {
+				delete answers[method];
+			}
+		}
 		active = "B";
 	}
 	rmSync(dir, { recursive: true, force: true });
@@ -251,6 +325,7 @@ async function main(): Promise<void> {
 			devExempt,
 			devConfig,
 			devFileKey,
+			explanations,
 		}) + "\n",
 		() => process.exit(0),
 	);

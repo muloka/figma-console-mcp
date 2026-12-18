@@ -30,6 +30,7 @@ import { terminalStyle, streamHasColors } from "./core/terminal-style.js";
 import { readRelayRecord, rememberConnectedRelay, startState } from "./core/relay-record.js";
 import { attachCacheInvalidation, attachWriteInvalidation } from "./core/cache-invalidation.js";
 import { attachEditorGuards, inputFileKey } from "./core/editor-guards.js";
+import { attachReplyExplanations } from "./core/reply-explanations.js";
 import { onStdinClosed } from "./core/stdin-lifecycle.js";
 import {
 	FigmaAPI,
@@ -3503,6 +3504,9 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 
 		const unclassified = applyToolAnnotations(server);
 		attachWriteInvalidation(server, { variablesCache: this.variablesCache, manifestCache: this.manifestCache });
+		// Between the two: outside the tool and its cache clearing, whose replies it
+		// rewrites, and inside the guards, so a refusal passes through nothing.
+		attachReplyExplanations(server);
 		// Outermost, so a refused call sends nothing. figma_import_tokens is checked
 		// against the file its own resolver will pick, config's figmaFile included.
 		attachEditorGuards(server, {

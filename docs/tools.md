@@ -813,6 +813,8 @@ These run in Dev Mode all the same:
 
 The tools that read, the session tools and the tools that write local files (`figma_export_tokens`, `figma_generate_component_doc`) run as usual.
 
+A reply that carries Figma's read-only error (`Can't set "name" in read-only mode`, `Can't call "createRectangle" in read-only mode`), such as a failed `figma_execute` script's, says what to do instead: its `error` (or the annotation tools' `message`) is the part of the refusal above that starts "This file is open in Dev Mode", and Figma's own text is in `figmaError`. Advice written for other causes (`hint`, `hints`, `suggestions`) is left out. A plain-text error reads the explanation, then `Figma's error:` and Figma's text.
+
 Switching a file between Design mode and Dev Mode closes Toko Relay, so run it again after switching. Until it reconnects, the file isn't connected, and a call aimed at it is refused as not connected.
 
 ### `figma_execute`
