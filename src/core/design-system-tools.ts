@@ -309,6 +309,10 @@ async function resolveStyleValues(
 ): Promise<Map<string, any>> {
 	const resolved = new Map<string, any>();
 	const nodeIds = styles.filter((s) => s.nodeId).map((s) => s.nodeId as string);
+	// A style's REST node has fills and effects whatever the style's type (an effect
+	// style's node has the fill of the node Figma shows it on), so each style takes
+	// only what its own type has (#115).
+	const styleTypes = new Map(styles.filter((s) => s.nodeId).map((s) => [s.nodeId as string, s.styleType]));
 
 	if (nodeIds.length === 0) return resolved;
 
@@ -327,9 +331,10 @@ async function resolveStyleValues(
 					if (!doc) continue;
 
 					const value: any = {};
+					const styleType = styleTypes.get(nodeId);
 
 					// FILL styles → extract colors
-					if (doc.fills && Array.isArray(doc.fills)) {
+					if (styleType === "FILL" && Array.isArray(doc.fills)) {
 						value.fills = doc.fills
 							.filter((f: any) => f.visible !== false)
 							.map((f: any) => ({
@@ -340,7 +345,7 @@ async function resolveStyleValues(
 					}
 
 					// TEXT styles → extract typography
-					if (doc.type === "TEXT" && doc.style) {
+					if (styleType === "TEXT" && doc.type === "TEXT" && doc.style) {
 						value.typography = {
 							fontFamily: doc.style.fontFamily,
 							fontSize: doc.style.fontSize,
@@ -351,7 +356,7 @@ async function resolveStyleValues(
 					}
 
 					// EFFECT styles → extract shadows/blurs
-					if (doc.effects && Array.isArray(doc.effects)) {
+					if (styleType === "EFFECT" && Array.isArray(doc.effects)) {
 						value.effects = doc.effects
 							.filter((e: any) => e.visible !== false)
 							.map((e: any) => ({

@@ -261,7 +261,9 @@ const MOCK_NODE_RESPONSE = (nodeId: string) => {
 		};
 	}
 
-	// Style nodes
+	// Style nodes, as REST returns them: each carries fills and effects whatever
+	// its style's type. Live check 2 read an effect style whose node had a
+	// #D9D9D9 fill, the fill of the node Figma shows the style on (#115).
 	if (nodeId === "s-1") {
 		return {
 			nodes: {
@@ -270,6 +272,8 @@ const MOCK_NODE_RESPONSE = (nodeId: string) => {
 						id: nodeId,
 						name: "Heading/H1",
 						type: "TEXT",
+						fills: [{ blendMode: "NORMAL", type: "SOLID", color: { r: 0, g: 0, b: 0, a: 1 } }],
+						effects: [],
 						style: {
 							fontFamily: "Inter",
 							fontSize: 32,
@@ -291,6 +295,7 @@ const MOCK_NODE_RESPONSE = (nodeId: string) => {
 						name: "Fill/Primary",
 						type: "RECTANGLE",
 						fills: [{ type: "SOLID", color: { r: 0, g: 0.4, b: 1, a: 1 }, visible: true }],
+						effects: [],
 					},
 				},
 			},
@@ -304,6 +309,7 @@ const MOCK_NODE_RESPONSE = (nodeId: string) => {
 						id: nodeId,
 						name: "Shadow/Soft",
 						type: "RECTANGLE",
+						fills: [{ blendMode: "NORMAL", type: "SOLID", color: { r: 0.8509804, g: 0.8509804, b: 0.8509804, a: 1 } }],
 						effects: [{ type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.15 }, offset: { x: 0, y: 4 }, radius: 8, spread: 0, visible: true }, { type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.3 }, offset: { x: 0, y: 8 }, radius: 16, spread: 4, visible: true }],
 					},
 				},
@@ -931,6 +937,24 @@ describe("Design System Kit Tool", () => {
 			expect(effectStyle.resolvedValue.effects[0].type).toBe("DROP_SHADOW");
 			expect(effectStyle.resolvedValue.effects[0].color).toBe("#00000026");
 			expect(effectStyle.resolvedValue.effects[0].radius).toBe(8);
+		});
+
+		it.each([
+			["Fill/Primary", ["fills"]],
+			["Heading/H1", ["typography"]],
+			["Shadow/Soft", ["effects"]],
+		])("%s's resolvedValue holds only its type's key %j, though its REST node has more (#115)", async (name, keys) => {
+			const tool = server._getTool("figma_get_design_system_kit");
+			const result = await tool.handler({
+				include: ["styles"],
+				format: "full",
+				includeImages: false,
+			});
+
+			const data = JSON.parse(result.content[0].text);
+			const style = data.styles.items.find((s: any) => s.name === name);
+
+			expect(Object.keys(style.resolvedValue)).toEqual(keys);
 		});
 	});
 
