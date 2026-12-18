@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { registerWriteTools, sandboxSafeJson } from "../src/core/write-tools";
+import { COMMAND_MAY_HAVE_RUN, CancelledCommandError } from "../src/core/cancelled-command";
+import { FigmaWebSocketServer } from "../src/core/websocket-server";
 import { sliceSection } from "./helpers/plugin-sections";
 import {
 	componentSetTimeoutMs,
@@ -154,6 +156,36 @@ describe("Write Tools", () => {
 			const failed = parseResult(await tool.handler({ code: "return figma.mixed", timeout: 5000 }));
 			expect(failed.scriptRan).toBe(true);
 			expect(failed.hint).toMatch(/^The script ran to completion/);
+			expect(failed).not.toHaveProperty("outcomeUnknown");
+		});
+
+		it("marks the outcome unknown when the command was cancelled (#87)", async () => {
+			const cancelled = new CancelledCommandError("replaced");
+			mockConnector.executeCodeViaUI.mockRejectedValueOnce(cancelled);
+			const tool = server._getTool("figma_execute");
+			const result = await tool.handler({ code: "figma.saveVersionHistoryAsync('x')", timeout: 5000 });
+
+			expect(result.isError).toBe(true);
+			const parsed = parseResult(result);
+			expect(parsed.error).toBe(cancelled.message);
+			expect(parsed.outcomeUnknown).toBe(true);
+		});
+
+		it.each([
+			["a time-out", new Error("Request timed out")],
+			[
+				"a not-connected refusal for a file key that is the marker's words",
+				new Error(new FigmaWebSocketServer({ port: 0 }).targetNotConnectedMessage(COMMAND_MAY_HAVE_RUN)),
+			],
+		])("doesn't mark the outcome unknown for %s", async (_name, error) => {
+			mockConnector.executeCodeViaUI.mockRejectedValueOnce(error);
+			const tool = server._getTool("figma_execute");
+			const result = await tool.handler({ code: "return 1", timeout: 5000 });
+
+			expect(result.isError).toBe(true);
+			const parsed = parseResult(result);
+			expect(parsed.error).toBe(error.message);
+			expect(parsed).not.toHaveProperty("outcomeUnknown");
 		});
 
 		it("returns resultAnalysis and fileContext in response", async () => {

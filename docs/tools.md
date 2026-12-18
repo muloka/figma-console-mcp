@@ -793,6 +793,10 @@ figma_rename_node({
 })
 ```
 
+**Cancelled commands:** a command already sent to a file is cancelled when that file's connection changes before the reply arrives: Toko Relay connects again from the same file and replaces the connection, the connection moves to another file, or Toko Relay closes and doesn't reconnect within 5 s. Each cancellation keeps its old reason as its first words (`Connection replaced by same file reconnection:`, `Plugin switched files:` or `WebSocket client disconnected:`), then says the command may have run, since only its reply was lost. Check the file before running a command that writes again. `figma_execute` also marks such a reply with `outcomeUnknown: true`. A refusal that says "so nothing was sent" is different: that command never left the server.
+
+Two copies of Toko Relay in two windows of one file cause the first of these: they take the connection from each other every few seconds, and each swap cancels the file's waiting commands. Close Toko Relay in all but one window.
+
 ### Dev Mode
 
 *Fork addition.* A file open in Dev Mode is read-only for plugins: Figma refuses a plugin that creates a node or sets a property there. So when the file a call would change is open in Dev Mode, the tools that change a file (the create, update and delete tools) are refused before anything is sent. The file checked is the one the call would use, as in [Targeting a file](#targeting-a-file-filekey): its `fileKey`, `tokens.config.json`'s `figmaFile` for the token import, or else the active file. The reply is an error:
@@ -831,6 +835,7 @@ Switching a file between Design mode and Dev Mode closes Toko Relay, so run it a
 - Append to an auto-layout parent before setting `layoutSizingHorizontal`/`layoutSizingVertical` to `'FILL'`, and set it after any `resize()`, which resets FILL and HUG to FIXED.
 - Load fonts before editing text. `fontName` can be `figma.mixed`, and style names are exact (`"Semi Bold"`).
 - A reply with `scriptRan: true` means the script's changes are in the file, so don't run it again. `resultAnalysis.warning` flags values that came back as `{ id }` only.
+- A reply with `outcomeUnknown: true` means the connection to Toko Relay was replaced or lost while the script ran, so the script may have run. Check the file before running it again. See "Cancelled commands" in [Targeting a file](#targeting-a-file-filekey).
 
 **Usage:**
 ```javascript

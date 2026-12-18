@@ -24,6 +24,7 @@ import { join } from 'path';
 import { isDeepStrictEqual } from 'node:util';
 import { createChildLogger } from './logger.js';
 import { recordCommandTarget } from './call-context.js';
+import { CancelledCommandError, type CancelReason } from './cancelled-command.js';
 import { explainFigmaTimeoutError, explainShortTimeout, nodeLookupOf, type NodeLookup } from './figma-timeout-error.js';
 import { PACKAGE_ROOT } from './resolve-package-root.js';
 import type { ConsoleLogEntry } from './types/index.js';
@@ -777,7 +778,7 @@ export class FigmaWebSocketServer extends EventEmitter {
       // In-flight commands to the old file can never receive a response now —
       // reject them immediately instead of leaving them to hang until timeout
       // (mirrors the same-file replacement path below).
-      this.rejectPendingRequestsForFile(previousEntry.fileKey, 'Plugin switched files');
+      this.rejectPendingRequestsForFile(previousEntry.fileKey, 'switched');
       logger.info(
         { oldFileKey: previousEntry.fileKey, newFileKey: fileKey },
         'WebSocket client switched files'
@@ -798,7 +799,7 @@ export class FigmaWebSocketServer extends EventEmitter {
       // Reject any in-flight commands before replacing — the old ws close event
       // won't find this fileKey in the map after overwrite, so pending requests
       // would hang until timeout otherwise.
-      this.rejectPendingRequestsForFile(fileKey, 'Connection replaced by same file reconnection');
+      this.rejectPendingRequestsForFile(fileKey, 'replaced');
       if (existing.ws.readyState === WebSocket.OPEN || existing.ws.readyState === WebSocket.CONNECTING) {
         existing.ws.close(1000, 'Replaced by same file reconnection');
       }
@@ -954,7 +955,7 @@ export class FigmaWebSocketServer extends EventEmitter {
       const current = this.clients.get(fileKey);
       if (current && current.ws === ws) {
         this.clients.delete(fileKey);
-        this.rejectPendingRequestsForFile(fileKey, 'WebSocket client disconnected');
+        this.rejectPendingRequestsForFile(fileKey, 'closed');
 
         // If the active file disconnected: hold the pin when locked so commands
         // aren't silently routed elsewhere; otherwise fall back to another open file.
@@ -1485,13 +1486,15 @@ export class FigmaWebSocketServer extends EventEmitter {
   // ============================================================================
 
   /**
-   * Reject pending requests that were sent to a specific file
+   * Reject pending requests that were sent to a specific file. They were
+   * already sent, so each rejects with a CancelledCommandError saying it may
+   * have run (#87).
    */
-  private rejectPendingRequestsForFile(fileKey: string, reason: string): void {
+  private rejectPendingRequestsForFile(fileKey: string, reason: CancelReason): void {
     for (const [id, pending] of this.pendingRequests) {
       if (pending.targetFileKey === fileKey) {
         clearTimeout(pending.timeoutId);
-        pending.reject(new Error(reason));
+        pending.reject(new CancelledCommandError(reason));
         this.pendingRequests.delete(id);
       }
     }

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createChildLogger } from "./logger.js";
 import { NODE_LOOKUP_TIMEOUT_MS } from "./figma-timeout-error.js";
 import { reviewExecuteReply } from "./execute-reply.js";
+import { CancelledCommandError } from "./cancelled-command.js";
 import { isComposedColor } from "./variable-resolution.js";
 import { HEX_TO_RGBA_HELPER, sandboxSafeJson } from "./plugin-script-helpers.js";
 import { buildSetPaintsScript } from "./paint-scripts.js";
@@ -270,7 +271,7 @@ export function registerWriteTools(
 
 **COMPONENT INSTANCES:** For instances (node.type === 'INSTANCE'), use figma_set_instance_properties — direct text editing FAILS SILENTLY. Check instance.componentProperties for available props (may have #nodeId suffixes).
 
-**RESULT ANALYSIS:** Check resultAnalysis.warning for silent failures (empty arrays, null returns, values that came back as { id } only). If the reply has scriptRan: true, the script's changes are in the file: don't run it again.
+**RESULT ANALYSIS:** Check resultAnalysis.warning for silent failures (empty arrays, null returns, values that came back as { id } only). If the reply has scriptRan: true, the script's changes are in the file: don't run it again. If it has outcomeUnknown: true, the connection to the plugin was replaced or lost while the script ran, so it may have run: check the file before running it again.
 
 **RUNTIME (${PLUGIN_NAME} runs with documentAccess "dynamic-page"):**
 - Look nodes up with await figma.getNodeByIdAsync(id). The sync lookups throw: use getMainComponentAsync(), getStyleByIdAsync() and setCurrentPageAsync(), and await page.loadAsync() before reading another page.
@@ -354,6 +355,8 @@ Layers: If your code creates helper frames, placeholder nodes, or intermediate l
 								{
 									error:
 										error instanceof Error ? error.message : String(error),
+									// A cancelled command was already sent, so the script may have run (#87).
+									...(error instanceof CancelledCommandError ? { outcomeUnknown: true } : {}),
 									message: "Failed to execute code in Figma plugin context",
 									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running in Figma",
 								},

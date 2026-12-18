@@ -22,6 +22,7 @@ import {
   type FigmaState,
 } from "./helpers/fake-figma";
 import { captureImportHandler, edit, exportFrom, runImportRaw } from "./helpers/token-bridge";
+import { cancelledCommandMessage } from "../src/core/cancelled-command";
 
 // ============================================================================
 // Fixtures
@@ -191,7 +192,7 @@ describe("figma_import_tokens after a plugin call that timed out or got no answe
     // [who, how it arrives, message, timedOut]
     ["the relay's time-out", "failDelete", "DELETE_VARIABLE request timed out after 15000ms", true],
     ["the server's time-out", "rejectDelete", "WebSocket command DELETE_VARIABLE timed out after 17000ms", true],
-    ["a lost connection", "rejectDelete", "Connection replaced by same file reconnection", false],
+    ["a lost connection", "rejectDelete", cancelledCommandMessage("replaced"), false],
   ] as const)("%s stops the remaining deletes and lists them, keeping the earlier phases", async (_who, how, message, timedOut) => {
     // Theme's a, b and c (1:11–1:13) are deleted, in that order, and b's delete fails.
     const state = themeState(["bg", "a", "b", "c"]);

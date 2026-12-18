@@ -8,6 +8,7 @@
  */
 
 import { FigmaWebSocketServer, heldPinStatusWarning } from '../src/core/websocket-server';
+import { CancelledCommandError, cancelledCommandMessage } from '../src/core/cancelled-command';
 import { WebSocketConnector } from '../src/core/websocket-connector';
 import { WebSocket } from 'ws';
 
@@ -1050,12 +1051,16 @@ describe('FigmaWebSocketServer edge cases', () => {
     // Send command (don't await yet)
     const commandPromise = server.sendCommand('EXECUTE_CODE', { code: 'test' }, 10000);
 
+    const rejected = commandPromise.catch((e: unknown) => e);
+
     // Immediately close client to simulate mid-request disconnect
     client.terminate();
 
-    // The grace period is 5s, so the request should reject after that
-    // Use a shorter assertion timeout since we just need to verify it rejects
-    await expect(commandPromise).rejects.toThrow();
+    // The grace period is 5s, so the request rejects after that, saying the
+    // command may have run (#87).
+    const error = await rejected;
+    expect(error).toBeInstanceOf(CancelledCommandError);
+    expect((error as Error).message).toBe(cancelledCommandMessage('closed'));
   }, 15000);
 
   test('stop() rejects all pending requests immediately', async () => {
@@ -1126,6 +1131,7 @@ describe('FigmaWebSocketServer edge cases', () => {
 
     // Client 1 sends a command (no response)
     const cmd = server.sendCommand('EXECUTE_CODE', { code: 'test' }, 30000);
+    const rejected = cmd.catch((e: unknown) => e);
 
     // Disconnect client 1
     const disconnectedPromise = new Promise<void>((resolve) => {
@@ -1141,10 +1147,50 @@ describe('FigmaWebSocketServer edge cases', () => {
     // When a same-file reconnection occurs, in-flight commands to the old
     // ws are rejected immediately (the old ws is gone, so they can't get
     // a response). This prevents commands from hanging until timeout.
-    await expect(cmd).rejects.toThrow('Connection replaced');
+    // The message says the command may have run (#87).
+    const error = await rejected;
+    expect(error).toBeInstanceOf(CancelledCommandError);
+    expect((error as Error).message).toBe(cancelledCommandMessage('replaced'));
 
     await server.stop();
   }, 15000);
+
+  test('a second connection from the same file cancels the first one\'s pending command', async () => {
+    server = new FigmaWebSocketServer({ port: TEST_PORT });
+    await server.start();
+
+    const client1 = await connectClient(server, TEST_PORT);
+    clients.push(client1);
+
+    // Client 1 never answers; it stays open while client 2 takes over.
+    const cmd = server.sendCommand('EXECUTE_CODE', { code: 'test' }, 30000);
+    const rejected = cmd.catch((e: unknown) => e);
+
+    const client2 = await connectClient(server, TEST_PORT);
+    clients.push(client2);
+
+    const error = await rejected;
+    expect(error).toBeInstanceOf(CancelledCommandError);
+    expect((error as Error).message).toBe(cancelledCommandMessage('replaced'));
+  });
+
+  test('a connection that reports another file cancels the command pending on the file it left', async () => {
+    server = new FigmaWebSocketServer({ port: TEST_PORT });
+    await server.start();
+
+    const client = await connectClient(server, TEST_PORT, { fileKey: 'file-k', fileName: 'Altitude' });
+    clients.push(client);
+
+    const cmd = server.sendCommand('EXECUTE_CODE', { code: 'test' }, 30000, 'file-k');
+    const rejected = cmd.catch((e: unknown) => e);
+
+    // The same socket now reports another file.
+    client.send(JSON.stringify({ type: 'FILE_INFO', data: { fileKey: 'file-k2', fileName: 'Northright' } }));
+
+    const error = await rejected;
+    expect(error).toBeInstanceOf(CancelledCommandError);
+    expect((error as Error).message).toBe(cancelledCommandMessage('switched'));
+  });
 
   test('handles malformed JSON from client gracefully', async () => {
     server = new FigmaWebSocketServer({ port: TEST_PORT });
