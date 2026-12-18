@@ -1161,7 +1161,7 @@ describe("Library Variable Tools — team library that never answers", () => {
 			expect(data).not.toHaveProperty("warnings");
 		});
 
-		it("figma_import_library_variable gives up and says a retry is safe", async () => {
+		it("figma_import_library_variable gives up, says a retry is safe, and says Figma can wait for the file to be focused", async () => {
 			figma = { variables: { importVariableByKeyAsync: never } };
 			const result = await settleWithin(
 				server._getTool("figma_import_library_variable").handler({ variableKey: "k-bg" }),
@@ -1172,6 +1172,8 @@ describe("Library Variable Tools — team library that never answers", () => {
 			expect(data.error).toBe("Figma didn't finish importing the variable within 15 s.");
 			expect(data.hint).toMatch(/idempotent/);
 			expect(data.hint).toMatch(/again is safe/);
+			expect(data.hint).toMatch(/focus/);
+			expect(data.hint).toMatch(/click into the file/);
 		});
 
 		it("every deadline ends before the bridge would time out", () => {

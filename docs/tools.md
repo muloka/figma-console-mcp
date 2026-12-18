@@ -1567,7 +1567,7 @@ await figma_set_fills({
 
 **Errors:**
 - If the source library isn't subscribed by the current file, returns a specific hint pointing to **Figma > Assets panel > Libraries**. The Plugin API rejects with a generic message; this tool detects the pattern and explains it.
-- If Figma doesn't finish the import within 15 s, returns an error saying so. The import may still finish in the background. Importing is idempotent, so running the tool again is safe: it returns the variable's id once the import has finished.
+- If Figma doesn't finish the import within 15 s, returns an error saying so. The import may still finish in the background. Importing is idempotent, so running the tool again is safe: it returns the variable's id once the import has finished. Figma can hold an import until its file is the one focused in Figma Desktop: if this keeps timing out, ask the user to click into the file's canvas, then run this tool again.
 
 **Plan requirements:** Works on **all Figma plans**. Requires the Toko Relay plugin.
 
