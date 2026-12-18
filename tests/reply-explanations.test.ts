@@ -128,6 +128,27 @@ describe("attachReplyExplanations: Figma's read-only error", () => {
 		}
 	});
 
+	it("without isError, items are read one by one: a success: false item is explained, and plain text beside it isn't", async () => {
+		const reply = {
+			content: [
+				{ type: "text", text: JSON.stringify({ ...MCP, success: false, error: RAW }) },
+				{ type: "text", text: `Renamed to ${RAW}` },
+			],
+		};
+		const r = await setup("figma_execute", reply).call();
+		expect(r.isError).toBeUndefined();
+		expect(JSON.parse(r.content[0].text)).toEqual({ ...MCP, success: false, error: DEV_MODE_EXPLANATION, figmaError: RAW });
+		expect(r.content[1]).toEqual(reply.content[1]);
+	});
+
+	it("an error item whose JSON is an array or a primitive comes back byte-for-byte", async () => {
+		for (const value of [[RAW], RAW]) {
+			const reply = { content: [{ type: "text", text: JSON.stringify(value) }], isError: true };
+			const r = await setup("figma_create_child", reply).call();
+			expect(JSON.stringify(r)).toBe(JSON.stringify(reply));
+		}
+	});
+
 	it("a non-JSON error text is explained, with Figma's text after it", async () => {
 		const r = await setup("figma_create_child", { content: [{ type: "text", text: RAW }], isError: true }).call();
 		expect(r).toEqual({ content: [{ type: "text", text: DEV_MODE_EXPLANATION + " Figma's error: " + RAW }], isError: true });
@@ -139,6 +160,19 @@ describe("attachReplyExplanations: Figma's read-only error", () => {
 			await expect(setup("figma_create_child", err).call()).rejects.toBe(err);
 			expect(err.message).toBe("[figma-console-mcp] " + DEV_MODE_EXPLANATION + " Figma's error: " + RAW);
 		}
+	});
+
+	it("a thrown error already explained is rethrown unchanged, as when one rejection reaches two calls", async () => {
+		const explained = "[figma-console-mcp] " + DEV_MODE_EXPLANATION + " Figma's error: " + RAW;
+		const err = new Error(explained);
+		await expect(setup("figma_create_child", err).call()).rejects.toBe(err);
+		expect(err.message).toBe(explained);
+		// The same Error through one server twice.
+		const shared = new Error(RAW);
+		const s = setup("figma_create_child", shared);
+		await expect(s.call()).rejects.toBe(shared);
+		await expect(s.call()).rejects.toBe(shared);
+		expect(shared.message).toBe(explained);
 	});
 
 	it("a thrown error without the phrase, and a thrown cancellation, are rethrown as they were", async () => {

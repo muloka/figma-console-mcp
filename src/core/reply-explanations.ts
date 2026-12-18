@@ -130,7 +130,12 @@ export function attachReplyExplanations(server: McpServer): void {
 			try {
 				result = await prev(...args);
 			} catch (err) {
-				if (err instanceof Error && READ_ONLY_ERROR.test(err.message)) {
+				// Explained once: a rejection shared by concurrent calls reaches this wrapper once per call.
+				if (
+					err instanceof Error &&
+					READ_ONLY_ERROR.test(err.message) &&
+					!err.message.includes(DEV_MODE_EXPLANATION)
+				) {
 					const figmaError = err.message.startsWith(`${ERROR_PREFIX} `)
 						? err.message.slice(ERROR_PREFIX.length + 1)
 						: err.message;
