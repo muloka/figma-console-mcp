@@ -1410,7 +1410,11 @@ export interface UnmanagedTokenLoss {
  *   • code-only tokens (no record) someone added by hand, and
  *   • tokens from collections outside this export: a scoped export over a
  *     shared file, or another collection's token pasted into a
- *     split-by-collection file.
+ *     split-by-collection file. These count even when the new output has a
+ *     token at the same path: it would replace another collection's token
+ *     (names that slugify alike, such as "Brand Light" and "Brand/Light").
+ *     A path the new output keeps is skipped otherwise: no record, a record
+ *     with no collectionId, or a record from an exported collection.
  *
  * Returns null when nothing unmanaged is lost, or when either side isn't
  * JSON (CSS, SCSS and TS outputs are generated files).
@@ -1448,13 +1452,17 @@ export function findUnmanagedTokenLoss(
 
   const loss: UnmanagedTokenLoss = { codeOnly: [], otherCollections: [] };
   for (const [path, record] of before) {
-    if (after.has(path)) continue;
+    const otherCollection =
+      typeof record?.collectionId === "string" && !exportedCollectionIds.has(record.collectionId);
+    if (after.has(path)) {
+      // The new output still has this path, but it's another collection's
+      // token this export would overwrite (two names that slugify alike).
+      if (otherCollection) loss.otherCollections.push(path);
+      continue;
+    }
     if (!record || typeof record.variableId !== "string") {
       loss.codeOnly.push(path);
-    } else if (
-      typeof record.collectionId !== "string" ||
-      !exportedCollectionIds.has(record.collectionId)
-    ) {
+    } else if (typeof record.collectionId !== "string" || otherCollection) {
       loss.otherCollections.push(path);
     }
     // else: recorded, its collection exported, and gone: deleted in Figma.

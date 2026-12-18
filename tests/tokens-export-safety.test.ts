@@ -869,6 +869,21 @@ describe("findUnmanagedTokenLoss", () => {
     expect(findUnmanagedTokenLoss(J({ stale: true }), J({}), new Set())).toBeNull();
   });
 
+  it("counts a token recorded with an unexported collection that the new output overwrites at the same path", () => {
+    const before = J({ "brand-light": { fg: tok(stamp("V:1", "C:1")) } });
+    const after = J({ "brand-light": { fg: tok(stamp("V:2", "C:2")) } });
+    expect(findUnmanagedTokenLoss(before, after, new Set(["C:2"]))).toEqual({
+      codeOnly: [],
+      otherCollections: ["brand-light.fg"],
+    });
+  });
+
+  it("finds no loss when the same collection writes the same path again", () => {
+    const before = J({ "brand-light": { fg: tok(stamp("V:1", "C:1")) } });
+    const after = J({ "brand-light": { fg: tok(stamp("V:1", "C:1")) } });
+    expect(findUnmanagedTokenLoss(before, after, new Set(["C:1"]))).toBeNull();
+  });
+
   it("keeps a preserved token out of the loss list, after a BOM too", () => {
     const before = J({ g: { mine: tok() } });
     expect(findUnmanagedTokenLoss(before, before, new Set())).toBeNull();
@@ -912,6 +927,20 @@ describe("collections whose names slugify alike", () => {
       }
       expect(snapshot(dir)).toEqual(before);
     }
+  });
+
+  it("refuses to export Brand/Light over the file Brand Light was just exported to, and leaves it as it was", async () => {
+    const dir = folder();
+    const path = join(dir, "brand.tokens.json");
+    const state = namedPair("Brand Light", "Brand/Light");
+    state.variables[1].valuesByMode = { m6: { r: 0, g: 0, b: 1, a: 1 } };
+    const { handler } = harness(state);
+    expectWritten(await run(handler, { format: "dtcg", outputPath: path, collectionIds: ["VariableCollectionId:5:1"] }));
+    const afterFirst = readFileSync(path, "utf8");
+    const second = await run(handler, { format: "dtcg", outputPath: path, collectionIds: ["VariableCollectionId:6:1"] });
+    expect(second.res.isError).toBe(true);
+    expect(second.body.error).toMatch(/^\[figma-console-mcp\] Nothing was written\./);
+    expect(readFileSync(path, "utf8")).toBe(afterFirst);
   });
 
   it("exports each of them alone with collectionIds", async () => {
