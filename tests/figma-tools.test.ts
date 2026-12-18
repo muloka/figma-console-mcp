@@ -840,12 +840,89 @@ describe("Figma API Tools", () => {
 				}
 			});
 
-			it("the cached inventory branch, reached only without verbosity, uses the same lookup", async () => {
-				// No verbosity: an MCP call always sends one, since the schema defaults it.
-				const [, cached] = await twice({ format: "filtered", mode: "Dark" });
-				const rows = cached.data.variables;
-				expect(rowNamed(rows, "surface/elevation")).toEqual(expect.objectContaining({ value: 0, mode: "Dark" }));
-				expect(rowNamed(rows, "contrast/ink")).toEqual(expect.objectContaining({ value: rgba(0, 1, 1), mode: "Dark" }));
+			it("without verbosity, both calls give standard rows, the schema's default", async () => {
+				// An MCP call always sends a verbosity, so this is the default the server applies.
+				const [cold, cached] = await twice({ format: "filtered", mode: "Dark" });
+				expect(cached.data.variables).toEqual(cold.data.variables);
+				for (const row of cached.data.variables) {
+					expect(row.selectedMode).toBeDefined();
+					expect(row).not.toHaveProperty("value");
+				}
+			});
+
+			// #109: a filtered page has one shape, whether it read the plugin or its cache.
+			describe("one shape (#109)", () => {
+				beforeEach(() => {
+					mockConnector.readVariables.mockResolvedValue({
+						success: true,
+						timestamp: 1,
+						fileKey: "abc123",
+						variables: variables.map((v) => ({ ...v, scopes: ["ALL_SCOPES"], description: "" })),
+						variableCollections: collections.map((c) => ({
+							...c,
+							key: "k-" + c.id,
+							variableIds: variables.filter((v) => v.variableCollectionId === c.id).map((v) => v.id),
+						})),
+					});
+				});
+				const verbosities = ["inventory", "summary", "standard", "full"] as const;
+				const sorted = (o: object) => Object.keys(o).sort();
+
+				it("a cached page has the first page's rows and collections (#109)", async () => {
+					for (const verbosity of verbosities) {
+						for (const mode of [undefined, "Dark"]) {
+							const [cold, cached] = await twice({ format: "filtered", verbosity, mode });
+							expect(cached.data.variables).toEqual(cold.data.variables);
+							expect(cached.data.variableCollections).toEqual(cold.data.variableCollections);
+						}
+					}
+				});
+
+				it("a filtered page's shape at each verbosity (#109)", async () => {
+					for (const mode of [undefined, "Dark"]) {
+						const replies = [
+							...(await twice({ format: "filtered", verbosity: "inventory", mode })),
+						];
+						for (const r of replies) {
+							for (const row of r.data.variables) expect(sorted(row)).toEqual(["collectionId", "id", "name"]);
+							for (const c of r.data.variableCollections) expect(sorted(c)).toEqual(["id", "modeNames", "name"]);
+						}
+						for (const r of await twice({ format: "filtered", verbosity: "summary", mode })) {
+							for (const row of r.data.variables) expect(sorted(row)).toEqual(["id", "name", "resolvedType", "variableCollectionId"]);
+							for (const c of r.data.variableCollections) expect(sorted(c)).toEqual(["id", "modes", "name"]);
+						}
+						for (const r of await twice({ format: "filtered", verbosity: "standard", mode })) {
+							expect(r.data.variables.length).toBeGreaterThan(0);
+							for (const row of r.data.variables) {
+								expect(row.scopes).toEqual(["ALL_SCOPES"]);
+								if (mode) {
+									expect(row.selectedMode).toBeDefined();
+									expect(row).not.toHaveProperty("modeMetadata");
+								} else {
+									expect(row.modeMetadata).toBeDefined();
+									expect(row).not.toHaveProperty("selectedMode");
+								}
+							}
+							for (const c of r.data.variableCollections) expect(sorted(c)).toEqual(["defaultModeId", "id", "modes", "name"]);
+						}
+						for (const r of await twice({ format: "filtered", verbosity: "full", mode })) {
+							for (const c of r.data.variableCollections) {
+								expect(c.key).toBe("k-" + c.id);
+								expect(c).not.toHaveProperty("variableIds");
+							}
+						}
+					}
+				});
+
+				it("a page keeps only its rows' collections (#109)", async () => {
+					for (const reply of await twice({ format: "filtered", verbosity: "full", page: 1, pageSize: 1 })) {
+						expect(reply.data.variables).toHaveLength(1);
+						const [row] = reply.data.variables;
+						expect(reply.data.variableCollections.map((c: any) => c.id)).toEqual([row.variableCollectionId]);
+						expect(reply.data.variableCollections[0].key).toBe("k-" + row.variableCollectionId);
+						expect(reply.data.variableCollections[0]).not.toHaveProperty("variableIds");
+					}
+				});
 			});
 
 			describe("REST", () => {

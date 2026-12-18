@@ -595,6 +595,49 @@ function applyFilters(
 }
 
 /**
+ * Shape one filtered page the same way whether it came from the plugin read or
+ * the cache (#109). Keeps only the collections the page's rows reference, then
+ * shapes rows and collections by verbosity. A collection's variableIds lists
+ * variables the filter and the page left out, so none carries it.
+ */
+function projectFilteredPage(
+	page: { variables: any[]; variableCollections: any[] },
+	verbosity: "inventory" | "summary" | "standard" | "full"
+): { variables: any[]; variableCollections: any[] } {
+	const referenced = new Set(page.variables.map((v: any) => v.variableCollectionId));
+	const variables = page.variables.map((v: any) => {
+		if (verbosity === "inventory") {
+			return { id: v.id, name: v.name, collectionId: v.variableCollectionId };
+		}
+		if (verbosity === "summary") {
+			return {
+				id: v.id,
+				name: v.name,
+				resolvedType: v.resolvedType,
+				variableCollectionId: v.variableCollectionId,
+			};
+		}
+		return v; // standard/full: applyFilters' row
+	});
+	const variableCollections = page.variableCollections
+		.filter((c: any) => referenced.has(c.id))
+		.map((c: any) => {
+			if (verbosity === "inventory") {
+				return { id: c.id, name: c.name, modeNames: c.modes?.map((m: any) => m.name) || [] };
+			}
+			if (verbosity === "summary") {
+				return { id: c.id, name: c.name, modes: c.modes };
+			}
+			if (verbosity === "standard") {
+				return { id: c.id, name: c.name, modes: c.modes, defaultModeId: c.defaultModeId };
+			}
+			const { variableIds, ...rest } = c;
+			return rest;
+		});
+	return { ...page, variables, variableCollections };
+}
+
+/**
  * Apply pagination to variables
  */
 function paginateVariables(
@@ -1331,101 +1374,7 @@ export function registerFigmaAPITools(
 						responseData = paginated.data;
 						paginationInfo = paginated.pagination;
 
-						// Apply verbosity filtering to minimize payload size
-						// For filtered results, default to "inventory" for maximum size reduction
-						const effectiveVerbosity = verbosity || "inventory";
-						// ID or name is decided from the full cached list, not this page's collections
-						const modeIsId = !!mode && isModeId(allCollections, mode);
-
-						// CRITICAL FIX: Only include collections referenced by paginated variables
-						const referencedCollectionIds = new Set(
-							responseData.variables.map((v: any) => v.variableCollectionId)
-						);
-						responseData.variableCollections = responseData.variableCollections.filter(
-							(c: any) => referencedCollectionIds.has(c.id)
-						);
-
-						// Filter variables to minimal needed fields
-						responseData.variables = responseData.variables.map((v: any) => {
-							if (effectiveVerbosity === "inventory") {
-								// Ultra-minimal: just names and IDs for inventory purposes
-								// If mode filter is specified, include only that mode's value
-								const result: any = {
-									id: v.id,
-									name: v.name,
-									collectionId: v.variableCollectionId,
-								};
-
-								// If mode filter specified, include just that single mode's value,
-								// looked up in the variable's own collection as applyFilters does
-								if (mode && v.valuesByMode) {
-									const collection = allCollections.find((c: any) =>
-										c.id === v.variableCollectionId
-									);
-									const modeObj = findMode(collection, mode, modeIsId);
-									if (modeObj && hasModeValue(v.valuesByMode, modeObj.modeId)) {
-										result.value = v.valuesByMode[modeObj.modeId];
-										result.mode = modeObj.name;
-									}
-								}
-								return result;
-							}
-							if (effectiveVerbosity === "summary") {
-								return {
-									id: v.id,
-									name: v.name,
-									resolvedType: v.resolvedType,
-									valuesByMode: v.valuesByMode,
-									variableCollectionId: v.variableCollectionId,
-									// Include modeNames and modeCount added by applyFilters
-									...(v.modeNames && { modeNames: v.modeNames }),
-									...(v.modeCount && { modeCount: v.modeCount }),
-								};
-							}
-							if (effectiveVerbosity === "standard") {
-								return {
-									id: v.id,
-									name: v.name,
-									resolvedType: v.resolvedType,
-									valuesByMode: v.valuesByMode,
-									description: v.description,
-									variableCollectionId: v.variableCollectionId,
-									// The mode filter's mode, as the uncached reply has it
-									...(v.selectedMode && { selectedMode: v.selectedMode }),
-								};
-							}
-							return v; // full
-						});
-
-						// Filter collections to remove massive variableIds arrays
-						responseData.variableCollections = responseData.variableCollections.map((c: any) => {
-							if (effectiveVerbosity === "inventory") {
-								// Ultra-minimal: just ID and name, mode names only (no full mode objects)
-								return {
-									id: c.id,
-									name: c.name,
-									modeNames: c.modes?.map((m: any) => m.name) || [],
-								};
-							}
-							if (effectiveVerbosity === "summary") {
-								return {
-									id: c.id,
-									name: c.name,
-									modes: c.modes, // Keep modes for user to understand mode structure
-								};
-							}
-							if (effectiveVerbosity === "standard") {
-								return {
-									id: c.id,
-									name: c.name,
-									modes: c.modes,
-									defaultModeId: c.defaultModeId,
-								};
-							}
-							// For full, remove variableIds array to reduce size
-							const { variableIds, ...rest } = c;
-							return rest;
-						});
+						responseData = { ...responseData, ...projectFilteredPage(responseData, verbosity || 'standard') };
 
 						logger.info(
 							{
@@ -1435,7 +1384,7 @@ export function registerFigmaAPITools(
 								returnedCount: responseData.variables?.length,
 								page: paginationInfo.currentPage,
 								totalPages: paginationInfo.totalPages,
-								verbosity: effectiveVerbosity,
+								verbosity: verbosity || 'standard',
 							},
 							'Applied filters, pagination, and verbosity filtering to cached data'
 						);
@@ -2030,56 +1979,7 @@ export function registerFigmaAPITools(
 								responseData = paginated.data;
 								paginationInfo = paginated.pagination;
 
-								// Apply verbosity filtering (CRITICAL - was missing!)
-								const effectiveVerbosity = verbosity || "inventory";
-
-								// Only include collections referenced by paginated variables
-								const referencedCollectionIds = new Set(
-									responseData.variables.map((v: any) => v.variableCollectionId)
-								);
-								responseData.variableCollections = responseData.variableCollections.filter(
-									(c: any) => referencedCollectionIds.has(c.id)
-								);
-
-								// Filter variables by verbosity
-								responseData.variables = responseData.variables.map((v: any) => {
-									if (effectiveVerbosity === "inventory") {
-										return {
-											id: v.id,
-											name: v.name,
-											collectionId: v.variableCollectionId,
-										};
-									}
-									if (effectiveVerbosity === "summary") {
-										return {
-											id: v.id,
-											name: v.name,
-											resolvedType: v.resolvedType,
-											valuesByMode: v.valuesByMode,
-											variableCollectionId: v.variableCollectionId,
-										};
-									}
-									return v; // standard/full
-								});
-
-								// Filter collections by verbosity
-								responseData.variableCollections = responseData.variableCollections.map((c: any) => {
-									if (effectiveVerbosity === "inventory") {
-										return {
-											id: c.id,
-											name: c.name,
-											modeNames: c.modes?.map((m: any) => m.name) || [],
-										};
-									}
-									if (effectiveVerbosity === "summary") {
-										return {
-											id: c.id,
-											name: c.name,
-											modes: c.modes,
-										};
-									}
-									return c; // standard/full
-								});
+								responseData = { ...responseData, ...projectFilteredPage(responseData, verbosity || 'standard') };
 							} else {
 								// format === 'full'
 								// Same fix as the cached path above (southleft#98): honor
