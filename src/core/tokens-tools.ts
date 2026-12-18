@@ -650,9 +650,12 @@ async function handleImport(
     mcpVersion: MCP_VERSION,
   });
 
-  // 10. Refuse a set whose trusted collection id and name point to two live
-  //     collections, dry-run included: the diff would pair its tokens by
-  //     name while creates went by id, splitting the set across both.
+  // 10. Refuse a set named after two live collections, whatever the strategy
+  //     and with or without a recorded id (replace would delete from both
+  //     by name), then one whose trusted collection id and name point to two
+  //     live collections: the diff would pair its tokens by name while
+  //     creates went by id, splitting the set across both. Dry-run included.
+  assertSetNamesNameOneCollection(merged, figmaPayload.collections);
   assertCollectionIdsMatchNames(merged, figmaPayload.collections);
 
   const dryRun = args.dryRun === true || args.strategy === "dry-run";
@@ -1906,6 +1909,32 @@ function diffKeysOf(doc: TokenDocument): Set<string> {
   const keys = new Set<string>();
   for (const set of doc.sets) for (const t of set.tokens) keys.add(`${set.name}::${t.path.join(".")}`);
   return keys;
+}
+
+/**
+ * Refuses, before anything is written, a code set with tokens whose name two
+ * or more live collections share (Figma allows that). Tokens pair with a
+ * collection by name, so the import can't tell which one the set is for, and
+ * replace would scope its deletes by that name across both. A set written by
+ * hand records no id, so assertCollectionIdsMatchNames doesn't catch it.
+ */
+function assertSetNamesNameOneCollection(
+  codeDoc: TokenDocument,
+  collections: Array<{ id: string; name: string }>,
+): void {
+  const clauses: string[] = [];
+  for (const set of codeDoc.sets) {
+    if (set.tokens.length === 0) continue;
+    const ids = collections.filter((c) => c.name === set.name).map((c) => c.id);
+    if (ids.length >= 2) {
+      clauses.push(`${ids.length} live collections are named ${JSON.stringify(set.name)} (${ids.join(", ")})`);
+    }
+  }
+  if (clauses.length === 0) return;
+  throw new Error(
+    `[figma-console-mcp] Nothing was imported or changed: ${clauses.join("; ")}. ` +
+      "Tokens are matched to a collection by its name, so the import can't tell which one each such set is for. Rename all but one of them in Figma.",
+  );
 }
 
 /**

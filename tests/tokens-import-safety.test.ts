@@ -452,3 +452,62 @@ describe("token paths two collections share", () => {
     expect(JSON.stringify(connector.calls.map((c) => c.detail))).not.toMatch(/VARIABLE_ALIAS|"kind":"alias"/);
   });
 });
+
+describe("a set named after two live collections", () => {
+  const rgb = (r: number, g: number, b: number) => ({ r, g, b, a: 1 });
+  const collection = (n: number, name: string, ids: string[]) => ({
+    id: `VariableCollectionId:${n}:1`,
+    name,
+    modes: [{ modeId: `m${n}`, name: "Default" }],
+    variableIds: ids,
+  });
+  const variable = (n: number, id: number, name: string) => ({
+    id: `VariableID:${n}:${id}`,
+    name,
+    resolvedType: "COLOR" as const,
+    variableCollectionId: `VariableCollectionId:${n}:1`,
+    valuesByMode: { [`m${n}`]: rgb(1, 0, 0) },
+  });
+  /** Two collections named Theme (bg, fg), and one named Brand. */
+  function twins(): FigmaState {
+    return {
+      variableCollections: [
+        collection(1, "Theme", ["VariableID:1:10"]),
+        collection(2, "Theme", ["VariableID:2:10"]),
+        collection(3, "Brand", ["VariableID:3:10"]),
+      ],
+      variables: [variable(1, 10, "bg"), variable(2, 10, "fg"), variable(3, 10, "logo")],
+    };
+  }
+
+  it.each([["replace"], ["merge"], ["dry-run"]])(
+    "refuses a set named after two live collections under %s, before anything is written",
+    async (strategy) => {
+      const { connector, handler } = harness(twins());
+      const payload = JSON.stringify({ Theme: { bg: color("#00FF00") } });
+      const { res, body } = await runImportRaw(handler, { format: "dtcg", payload, strategy });
+      expect(res.isError).toBe(true);
+      expect(body.error).toMatch(/^\[figma-console-mcp\] Nothing was imported or changed:/);
+      expect(body.error).toContain("VariableCollectionId:1:1");
+      expect(body.error).toContain("VariableCollectionId:2:1");
+      expect(body.error).toContain("Rename");
+      expect(connector.calls).toEqual([]);
+    },
+  );
+
+  it("imports a set whose name only one live collection has, though two others share a name", async () => {
+    const { connector, handler } = harness(twins());
+    const payload = JSON.stringify({ Brand: { logo: color("#00FF00") } });
+    const { res } = await runImportRaw(handler, { format: "dtcg", payload });
+    expect(res.isError).toBeFalsy();
+    expect(connector.calls.length).toBeGreaterThan(0);
+  });
+
+  it("doesn't refuse a set with no tokens named after two collections", async () => {
+    const { connector, handler } = harness(twins());
+    const payload = JSON.stringify({ Theme: {}, Brand: { logo: color("#00FF00") } });
+    const { res } = await runImportRaw(handler, { format: "dtcg", payload });
+    expect(res.isError).toBeFalsy();
+    expect(connector.calls.length).toBeGreaterThan(0);
+  });
+});

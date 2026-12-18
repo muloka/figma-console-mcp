@@ -418,6 +418,7 @@ figma_import_tokens({
 - A `payload` that's empty or only whitespace, or `files: []`. A source that's given but empty never falls back to the config's source folder.
 - The config's source folder has no file matching `source.pattern`. The error names up to five JSON files found there.
 - The files produce 0 tokens.
+- A token set with tokens whose name two or more live collections share, under any strategy, a dry run included. Figma lets collections share a name, and tokens are matched to a collection by name, so rename all but one.
 
 `merge` is the default strategy and it writes. To preview, pass `dryRun: true` (or `strategy: "dry-run"`).
 

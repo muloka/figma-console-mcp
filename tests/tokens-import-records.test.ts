@@ -488,8 +488,8 @@ describe("figma_import_tokens trusts recorded IDs only from the target file", ()
       payload: exportFrom(before, "FILE")[0].content,
     });
     expect(res.isError).toBe(true);
-    expect(body.error).toContain('"Brand" (VariableCollectionId:2:1)');
-    expect(body.error).toMatch(/Rename one of the collections in Figma\.$/);
+    expect(body.error).toContain('2 live collections are named "Brand" (VariableCollectionId:1:1, VariableCollectionId:2:1)');
+    expect(body.error).toMatch(/Rename all but one of them in Figma\.$/);
     expect(body.error).not.toMatch(/export the tokens again/);
     expect(connector.calls).toEqual([]);
   });
