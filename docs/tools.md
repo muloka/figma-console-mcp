@@ -1489,12 +1489,15 @@ figma_get_library_variables({
 **Parameters:**
 - `libraryName` (optional): Case-insensitive substring filter on the source library's name
 - `collectionName` (optional): Case-insensitive substring filter on the collection name within a library
-- `resolvedType` (optional, `"COLOR" | "FLOAT" | "STRING" | "BOOLEAN"`): Filter to a single token type. Auto-prunes empty collections after filtering.
+- `resolvedType` (optional, `"COLOR" | "FLOAT" | "STRING" | "BOOLEAN"`): Filter to a single token type. Auto-prunes empty collections after filtering. A collection that wasn't read (it has an `error`) is kept, since its variables are unknown rather than absent.
 
 **Returns:**
-- `summary`: `{ totalCollections, totalVariables }`
+- `summary`: `{ totalCollections, totalVariables }`, plus `unreadCollections` when some collections weren't read
+- `warnings[]` (only when some collection wasn't read): names the collections that weren't read
 - `filters`: echoed back so you can verify
-- `collections[]`: `[{ libraryName, collectionKey, collectionName, variableCount, variables: [{ key, name, resolvedType }] }]`
+- `collections[]`: `[{ libraryName, collectionKey, collectionName, variableCount, variables: [{ key, name, resolvedType }] }]`. A collection that wasn't read has an `error` and `variables: []`, plus `timedOut: true` when Figma didn't answer in time.
+
+**Deadline:** Figma's team library sometimes leaves a request pending forever, so the whole listing has one deadline: it ends within 22 s of starting. If Figma doesn't list the libraries within 10 s, the tool returns an error, and the file's own variables still work through `figma_get_variables`. Collections are read four at a time, each for at most 8 s. A collection Figma doesn't answer for in time, or whose turn comes after the 22 s are spent, comes back with `timedOut: true`, an `error` and no variables. A collection whose read failed has an `error` too, without `timedOut`. `summary.unreadCollections` counts these collections, `warnings` names them, and the `resolvedType` filter keeps them. The other collections are complete. The name filters are applied before any collection is read, so `libraryName` or `collectionName` makes the call faster and is how to read just the collections that were missed.
 
 **Plan requirements:** Works on **all Figma plans**. Requires the Toko Relay plugin to be running. Only libraries the user has explicitly enabled in the current file appear (subscribing libraries is UI-only — the Plugin API cannot subscribe libraries for you).
 
@@ -1516,9 +1519,10 @@ const list = await figma_get_library_variables({
   resolvedType: "COLOR"
 });
 
-// Step 2: import it
+// Step 2: import it (a collection that wasn't read has no variables, so pick one that has)
+const collection = list.collections.find((c) => c.variables.length > 0);
 const result = await figma_import_library_variable({
-  variableKey: list.collections[0].variables[0].key
+  variableKey: collection.variables[0].key
 });
 
 // Step 3: use the returned id to bind it to a node
@@ -1537,6 +1541,7 @@ await figma_set_fills({
 
 **Errors:**
 - If the source library isn't subscribed by the current file, returns a specific hint pointing to **Figma > Assets panel > Libraries**. The Plugin API rejects with a generic message; this tool detects the pattern and explains it.
+- If Figma doesn't finish the import within 15 s, returns an error saying so. The import may still finish in the background. Importing is idempotent, so running the tool again is safe: it returns the variable's id once the import has finished.
 
 **Plan requirements:** Works on **all Figma plans**. Requires the Toko Relay plugin.
 
