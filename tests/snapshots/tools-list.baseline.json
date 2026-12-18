@@ -268,7 +268,7 @@
   },
   {
     "name": "figma_list_open_files",
-    "description": "List all Figma files currently connected via the Toko Relay plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the Toko Relay plugin maintains its own connection.",
+    "description": "List all Figma files currently connected via the Toko Relay plugin. Shows which files have the plugin open, each file's editorType (figma = Design, figjam, slides, dev = Dev Mode) and which one is the active target for tool calls. Variable tools need a Design or Slides file. In Dev Mode, write tools are refused, except figma_set_annotations, the comment tools, a dry-run figma_import_tokens and figma_execute. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the Toko Relay plugin maintains its own connection.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { VARIABLE_TOOLS, attachEditorGuards } from "../src/core/editor-guards";
+import { extractFileKey } from "../src/core/figma-api";
 import { tokenToolFileKey } from "../src/core/tokens/target";
 import { childEnv, testRunMarker } from "./helpers/raw-stdio";
 
@@ -135,7 +136,8 @@ describe("attachEditorGuards", () => {
 describe("local.ts editor guards", () => {
 	it("every VARIABLE_TOOLS name is registered, on stdio and HTTP servers, and refuses FigJam", () => {
 		expect(VARIABLE_TOOLS).toContain("figma_import_library_variable");
-		expect(VARIABLE_TOOLS).not.toContain("figma_get_library_variables");
+		expect(VARIABLE_TOOLS).toContain("figma_get_library_variables");
+		expect(VARIABLE_TOOLS).toHaveLength(14);
 		const out = execFileSync(
 			process.execPath,
 			["--import", "tsx", "tests/helpers/editor-guards.ts", testRunMarker()],
@@ -176,5 +178,33 @@ describe("local.ts editor guards", () => {
 			expect(libraryTarget[transport].error).not.toBe(REFUSAL("figma_import_library_variable"));
 			expect(libraryTarget[transport].sentTo).toEqual(["D"]);
 		}
+	});
+
+	it("figma_get_library_variables runs for a design fileKey while a FigJam board is active", () => {
+		const out = execFileSync(
+			process.execPath,
+			["--import", "tsx", "tests/helpers/editor-guards.ts", testRunMarker()],
+			{ cwd: join(__dirname, ".."), env: childEnv(), encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] },
+		);
+		const { libraryOnDesign } = JSON.parse(out);
+		expect(libraryOnDesign).toEqual({ isError: false, sentTo: ["D"] });
+	});
+
+	it("figma_list_open_files and the active file's URL report each file's editor", () => {
+		const out = execFileSync(
+			process.execPath,
+			["--import", "tsx", "tests/helpers/editor-guards.ts", testRunMarker()],
+			{ cwd: join(__dirname, ".."), env: childEnv(), encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] },
+		);
+		const { openFiles, currentUrl } = JSON.parse(out);
+		for (const transport of ["stdio", "http"]) {
+			const byKey = (key: string) => openFiles[transport].find((f: { fileKey: string }) => f.fileKey === key);
+			expect(byKey("B")).toMatchObject({ editorType: "figjam", url: "https://www.figma.com/board/B/B" });
+			expect(byKey("D")).toMatchObject({ editorType: "figma", url: "https://www.figma.com/design/D/D" });
+			expect(byKey("S")).toMatchObject({ editorType: "slides", url: "https://www.figma.com/slides/S/S" });
+		}
+		// The active board's URL is a /board/ URL, with its page, and its key reads back.
+		expect(currentUrl).toBe("https://www.figma.com/board/B/B?node-id=0-1");
+		expect(extractFileKey(currentUrl)).toBe("B");
 	});
 });

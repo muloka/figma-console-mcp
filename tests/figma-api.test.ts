@@ -9,6 +9,8 @@
 import {
 	extractFileKey,
 	extractFigmaUrlInfo,
+	figmaFileUrl,
+	openFileEntry,
 	withTimeout,
 	formatVariables,
 	formatComponentData,
@@ -64,6 +66,53 @@ describe("extractFileKey", () => {
 	it("returns null for an empty or malformed ?branch-id=", () => {
 		expect(extractFileKey("https://www.figma.com/design/abc123/My-File?branch-id=")).toBeNull();
 		expect(extractFileKey("https://www.figma.com/design/abc123/My-File?branch-id=a-b")).toBeNull();
+	});
+});
+
+// ============================================================================
+// figmaFileUrl and openFileEntry (figma_list_open_files)
+// ============================================================================
+
+describe("figmaFileUrl", () => {
+	it("puts FigJam boards under /board/, Slides under /slides/, everything else under /design/", () => {
+		expect(figmaFileUrl("AbC123", "Retro", "figjam")).toBe("https://www.figma.com/board/AbC123/Retro");
+		expect(figmaFileUrl("AbC123", "Deck", "slides")).toBe("https://www.figma.com/slides/AbC123/Deck");
+		expect(figmaFileUrl("AbC123", "My DS", "figma")).toBe("https://www.figma.com/design/AbC123/My%20DS");
+		expect(figmaFileUrl("AbC123", "Spec", "dev")).toBe("https://www.figma.com/design/AbC123/Spec");
+		expect(figmaFileUrl("AbC123", undefined)).toBe("https://www.figma.com/design/AbC123/Untitled");
+	});
+
+	it("round-trips through extractFileKey for every editor", () => {
+		for (const ed of ["figma", "figjam", "slides", "dev", undefined]) {
+			expect(extractFileKey(figmaFileUrl("AbC123", "x", ed))).toBe("AbC123");
+		}
+	});
+});
+
+describe("openFileEntry", () => {
+	const base = { isActive: false, connectedAt: 1, currentPage: "Page 1" };
+
+	it("reports a board's editorType and its /board/ URL", () => {
+		expect(openFileEntry({ ...base, fileName: "Retro", fileKey: "B1", editorType: "figjam" })).toEqual({
+			fileName: "Retro",
+			fileKey: "B1",
+			currentPage: "Page 1",
+			isActive: false,
+			connectedAt: 1,
+			editorType: "figjam",
+			url: "https://www.figma.com/board/B1/Retro",
+		});
+	});
+
+	it("lists a file that reported no editor type as a Design file", () => {
+		expect(openFileEntry({ ...base, fileName: "Old", fileKey: "O1" })).toMatchObject({
+			editorType: "figma",
+			url: "https://www.figma.com/design/O1/Old",
+		});
+	});
+
+	it("gives no URL without a file key", () => {
+		expect(openFileEntry({ ...base, fileName: "No key", fileKey: null, editorType: "figjam" }).url).toBeUndefined();
 	});
 });
 

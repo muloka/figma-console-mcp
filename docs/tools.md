@@ -781,7 +781,8 @@ The exceptions:
 - A refusal names the file and lists the connected files with their keys.
 - `figma_get_design_system_kit` reads the tokens through the plugin in that file when the plugin is connected there, and over the REST API otherwise. Components and styles always come over the REST API.
 - A `fileUrl` for a branch names the branch, in either of Figma's forms: `/design/<key>/branch/<branch key>/<name>` or `/design/<key>/<name>?branch-id=<branch key>`. The `/branch/` path wins when a URL has both. A `branch-id` is read by its first value, and one that is empty, or isn't letters and digits, makes the URL invalid.
-- `figma_list_open_files` lists the connected files and their keys.
+- `figma_list_open_files` lists the connected files with each file's key, `editorType` (`figma`, `figjam`, `slides` or `dev`) and URL: `/board/` for a FigJam board, `/slides/` for a Slides deck, and `/design/` otherwise.
+- The tools that need a file's variables (the variable write tools, the token import and `figma_get_library_variables`) refuse a FigJam board before anything is sent, since a board has no variables. `figma_get_variables` answers a board with no variables.
 - The token tools also read `tokens.config.json`'s `figmaFile` (a file key, or a figma.com URL; a branch URL names the branch). `fileKey` wins over it; without either, they use the file that's active when the call starts, and keep using it for the whole call. Their replies name the file in `file: { fileKey, fileName, from }`.
 
 ```javascript

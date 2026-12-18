@@ -16,6 +16,7 @@ export const VARIABLE_TOOLS: readonly string[] = [
 	"figma_setup_design_tokens",
 	"figma_import_tokens",
 	"figma_import_library_variable",
+	"figma_get_library_variables",
 ];
 
 const GUARDED = Symbol.for("figma-console-mcp.editorGuard");

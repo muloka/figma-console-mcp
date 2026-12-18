@@ -35,6 +35,8 @@ import {
 	FigmaAPI,
 	extractFileKey,
 	extractFigmaUrlInfo,
+	figmaFileUrl,
+	openFileEntry,
 	restVariablesCacheData,
 	desktopVariablesCacheData,
 } from "./core/figma-api.js";
@@ -473,7 +475,7 @@ class LocalFigmaConsoleMCP {
 			const pageIdParam = wsFileInfo.currentPageId
 				? `?node-id=${wsFileInfo.currentPageId.replace(/:/g, '-')}`
 				: '';
-			return `https://www.figma.com/design/${wsFileInfo.fileKey}/${encodeURIComponent(wsFileInfo.fileName || 'Untitled')}${pageIdParam}`;
+			return `${figmaFileUrl(wsFileInfo.fileKey, wsFileInfo.fileName, wsFileInfo.editorType)}${pageIdParam}`;
 		}
 
 		return null;
@@ -1896,7 +1898,7 @@ class LocalFigmaConsoleMCP {
 		server.registerTool(
 			"figma_list_open_files",
 			{
-				description: "List all Figma files currently connected via the " + PLUGIN_NAME + " plugin. Shows which files have the plugin open and which one is the active target for tool calls. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the " + PLUGIN_NAME + " plugin maintains its own connection.",
+				description: "List all Figma files currently connected via the " + PLUGIN_NAME + " plugin. Shows which files have the plugin open, each file's editorType (figma = Design, figjam, slides, dev = Dev Mode) and which one is the active target for tool calls. Variable tools need a Design or Slides file. In Dev Mode, write tools are refused, except figma_set_annotations, the comment tools, a dry-run figma_import_tokens and figma_execute. Use figma_navigate to switch between files. WebSocket multi-client mode — each file with the " + PLUGIN_NAME + " plugin maintains its own connection.",
 				inputSchema: z.object({}),
 			},
 			async () => {
@@ -1932,16 +1934,7 @@ class LocalFigmaConsoleMCP {
 											warning: heldPinStatusWarning(heldPin),
 										}
 									: {}),
-								files: connectedFiles.map(f => ({
-									fileName: f.fileName,
-									fileKey: f.fileKey,
-									currentPage: f.currentPage,
-									isActive: f.isActive,
-									connectedAt: f.connectedAt,
-									url: f.fileKey
-										? `https://www.figma.com/design/${f.fileKey}/${encodeURIComponent(f.fileName || 'Untitled')}`
-										: undefined,
-								})),
+								files: connectedFiles.map(openFileEntry),
 								totalFiles: connectedFiles.length,
 								message: connectedFiles.length === 1
 									? `Connected to 1 file: "${connectedFiles[0].fileName}"`
