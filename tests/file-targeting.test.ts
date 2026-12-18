@@ -133,6 +133,17 @@ describe("file targeting through local.ts", () => {
 					{ method: "RELOAD_UI", to: "A", refused: false },
 				]);
 			});
+			it("reconnect:closed: when its file closes during the probe, the reload is refused and the reply says so, not 'not responding'", () => {
+				const r = result[transport]["reconnect:closed"];
+				expect(r.isError).toBe(true);
+				expect(r.text).toContain("File A is not connected");
+				expect(r.text).toContain("so nothing was sent");
+				expect(r.text).not.toContain("not responding");
+				expect(r.sent).toEqual([
+					{ method: "EXECUTE_CODE", to: "A", refused: false },
+					{ method: "RELOAD_UI", to: "A", refused: true },
+				]);
+			});
 		});
 	}
 

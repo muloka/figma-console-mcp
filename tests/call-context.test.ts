@@ -72,6 +72,13 @@ describe("callFileKey", () => {
 		});
 	});
 
+	it("an empty key binds nothing", () => {
+		runInToolCall(newToolCallRecord(), () => {
+			expect(callFileKey(() => "")).toBeUndefined();
+			expect(callFileKey(() => "D")).toBe("D");
+		});
+	});
+
 	it("outside a call returns undefined without calling resolve", () => {
 		const resolve = jest.fn(() => "A");
 		expect(callFileKey(resolve)).toBeUndefined();

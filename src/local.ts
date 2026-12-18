@@ -1640,6 +1640,8 @@ class LocalFigmaConsoleMCP {
 						() => ({ success: false, result: null }) as any,
 					);
 					let selfHealed = false;
+					// The server's refusal of the reload, when it wasn't sent at all.
+					let reloadRefusal: string | undefined;
 
 					if (!fileInfo.success) {
 						// Sandbox-dead / wedged-relay state: attempt self-healing by
@@ -1648,29 +1650,38 @@ class LocalFigmaConsoleMCP {
 						// works when the message relay is still partially functional —
 						// if code.js itself is dead, the command times out and we fall
 						// through to the honest error below.
+						// The reload goes where the probe went: the call's file, not
+						// whichever file is active now (#112).
+						const reloadTarget = connector.getTargetFile?.().fileKey;
 						try {
 							logger.info(
 								"Reconnect probe failed — attempting RELOAD_UI self-heal",
 							);
-							// The reload goes where the probe went: the call's file, not
-							// whichever file is active now (#112).
-							await this.wsServer.sendCommand("RELOAD_UI", {}, 5000, connector.getTargetFile?.().fileKey);
+							await this.wsServer.sendCommand("RELOAD_UI", {}, 5000, reloadTarget);
 							// Give the fresh iframe time to rescan and re-identify
 							await new Promise((resolve) => setTimeout(resolve, 4000));
 							fileInfo = await probe().catch(
 								() => ({ success: false, result: null }) as any,
 							);
 							selfHealed = fileInfo.success;
-						} catch {
-							// RELOAD_UI itself failed — the sandbox is truly unreachable
+						} catch (reloadError) {
+							// RELOAD_UI itself failed — the sandbox is truly unreachable —
+							// unless the call's file closed, so the server refused it and
+							// nothing was sent. The server refuses before sending, in the
+							// same turn, so its message still matches here.
+							const message = reloadError instanceof Error ? reloadError.message : String(reloadError);
+							if (reloadTarget && message === this.wsServer.targetNotConnectedMessage(reloadTarget)) {
+								reloadRefusal = message;
+							}
 						}
 					}
 
 					if (!fileInfo.success) {
 						const probeErr = new Error(
-							"The " + PLUGIN_NAME + " plugin's socket is open but it is not responding to commands " +
-							"(automatic plugin reload was attempted and did not help). " +
-							"Close and reopen the " + PLUGIN_NAME + " plugin in Figma Desktop (" + PLUGIN_MENU_PATH + ")."
+							reloadRefusal ??
+								"The " + PLUGIN_NAME + " plugin's socket is open but it is not responding to commands " +
+								"(automatic plugin reload was attempted and did not help). " +
+								"Close and reopen the " + PLUGIN_NAME + " plugin in Figma Desktop (" + PLUGIN_MENU_PATH + ")."
 						);
 						(probeErr as any).connectionError = this.buildConnectionError(probeErr);
 						throw probeErr;

@@ -389,6 +389,22 @@ async function main(): Promise<void> {
 			restore();
 		}
 
+		// figma_reconnect's file closes during its probe, and D becomes active:
+		// its reload is refused, nothing goes to D, and the reply says so.
+		try {
+			let probes = 0;
+			afterSend = (method) => {
+				if (method === "EXECUTE_CODE" && ++probes === 1) {
+					connected = connected.filter((f) => f.fileKey !== "A");
+					active = "D";
+				}
+				throw new Error(`fake bridge: ${method} isn't answered`);
+			};
+			out[transport]["reconnect:closed"] = await run("figma_reconnect", {});
+		} finally {
+			restore();
+		}
+
 		// With no WebSocket server at all, a named file is refused too.
 		const ws = instance.wsServer;
 		try {
