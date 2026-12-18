@@ -315,6 +315,32 @@ describe('FigmaWebSocketServer', () => {
       );
     });
 
+    test('a board whose connection closed is not read as empty during the grace period: readVariables is refused as not connected', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
+      await server.start();
+
+      const ws = new WebSocket(`ws://localhost:${TEST_PORT}`);
+      const connected = new Promise<void>((res) => server.once('connected', res));
+      await new Promise<void>((res) => ws.on('open', () => res()));
+      ws.send(JSON.stringify({
+        type: 'FILE_INFO',
+        data: { fileKey: 'board-file', fileName: 'Board', pluginVersion: BUNDLED, editorType: 'figjam' },
+      }));
+      await connected;
+      clients.push(ws);
+      await settle();
+      const bound = new WebSocketConnector(server, 'board-file');
+      // While it's connected, the board's read is answered empty without asking the plugin.
+      expect((await bound.readVariables(undefined)).variables).toEqual([]);
+
+      const disconnected = new Promise<void>((res) => server.once('disconnected', res));
+      await closeClient(ws);
+      await disconnected;
+      expect(server.getActiveFileKey()).toBe('board-file');
+
+      await expect(bound.readVariables(undefined)).rejects.toThrow(server.targetNotConnectedMessage('board-file'));
+    });
+
     test('plugin reporting no version is flagged stale', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
       await server.start();

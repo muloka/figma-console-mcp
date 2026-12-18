@@ -807,7 +807,7 @@ These run in Dev Mode all the same:
 - `figma_import_tokens` as a dry run (`dryRun: true` or `strategy: "dry-run"`), which writes nothing.
 - `figma_execute`, which runs its script; a change the script makes fails with Figma's read-only error.
 
-The tools that read, the session tools and `figma_export_tokens` run as usual.
+The tools that read, the session tools and the tools that write local files (`figma_export_tokens`, `figma_generate_component_doc`) run as usual.
 
 Switching a file between Design mode and Dev Mode closes Toko Relay, so run it again after switching. Until it reconnects, the file isn't connected, and a call aimed at it is refused as not connected.
 

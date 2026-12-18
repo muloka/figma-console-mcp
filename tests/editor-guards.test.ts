@@ -354,7 +354,7 @@ describe("local.ts editor guards", () => {
 	it("fileKey wins over the active file: a design fileKey runs in Dev Mode, and a Dev Mode fileKey is refused", () => {
 		for (const transport of ["stdio", "http"]) {
 			const { toDesign, toDev } = result.devFileKey[transport];
-			expect(toDesign.explained).toBe(false);
+			expect(toDesign).toMatchObject({ explained: false, threw: null });
 			expect(toDesign.sends.length).toBeGreaterThan(0);
 			expect(toDesign.sends.every((s: { to?: string }) => s.to === "D")).toBe(true);
 			expect(toDev).toMatchObject({ isError: true, error: DEV_REFUSAL("figma_rename_node"), sends: [] });
