@@ -92,11 +92,18 @@ describe("import refusals", () => {
       modeMapping: { light: "Light" },
     });
     expect(both.res.isError).toBe(true);
-    expect(both.body.error).toMatch(/collectionMapping is not supported yet/);
     expect(both.body.error).toMatch(/modeMapping is not supported yet/);
+    expect(both.body.error).not.toMatch(/collectionMapping/);
     expect(both.body.error.match(/\[figma-console-mcp\]/g)).toHaveLength(1);
     expect(connector.reads).toEqual([]);
     expect(connector.calls).toEqual([]);
+  });
+
+  it("ignores collectionMapping: {} and modeMapping: {}, and imports as without them", async () => {
+    const { handler } = harness();
+    const payload = JSON.stringify({ Theme: { color: { primary: color("#FF0000") } } });
+    const res = await runImportRaw(handler, { format: "dtcg", payload, collectionMapping: {}, modeMapping: {}, dryRun: true });
+    expect(res.res.isError).toBeUndefined();
   });
 
   it("refuses an empty payload even with a config whose source folder has tokens", async () => {

@@ -517,6 +517,10 @@ async function handleExport(
 /** The import reply lists this many of applyResult.errors, and its applyNote says when it cut. */
 const MAX_REPLY_ERRORS = 10;
 
+/** A mapping counts as given only when it has an entry; some clients send {} for an optional record. */
+const hasEntries = (m: unknown): boolean =>
+  typeof m === "object" && m !== null && Object.keys(m).length > 0;
+
 async function handleImport(
   args: any,
   getDesktopConnector: TokenConnectorFactory,
@@ -525,8 +529,8 @@ async function handleImport(
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
   // 1. Refuse the inputs that aren't supported, before anything is read.
   const mappingsGiven = [
-    args.collectionMapping !== undefined ? "collectionMapping" : null,
-    args.modeMapping !== undefined ? "modeMapping" : null,
+    hasEntries(args.collectionMapping) ? "collectionMapping" : null,
+    hasEntries(args.modeMapping) ? "modeMapping" : null,
   ].filter((n): n is string => n !== null);
   if (mappingsGiven.length > 0) {
     throw new Error(

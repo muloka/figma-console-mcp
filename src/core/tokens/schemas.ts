@@ -180,13 +180,13 @@ export const ImportTokensInputSchema = z
       .record(z.string(), z.string())
       .optional()
       .describe(
-        "Not supported yet: a call that gives it is refused. Name the token sets after their Figma collections instead.",
+        "Not supported yet: a call that gives it entries is refused, and an empty {} is ignored. Name the token sets after their Figma collections instead.",
       ),
     modeMapping: z
       .record(z.string(), z.string())
       .optional()
       .describe(
-        "Not supported yet: a call that gives it is refused. Name the modes after Figma's modes instead.",
+        "Not supported yet: a call that gives it entries is refused, and an empty {} is ignored. Name the modes after Figma's modes instead.",
       ),
     prefix: z
       .string()

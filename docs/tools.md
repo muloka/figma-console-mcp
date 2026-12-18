@@ -414,7 +414,7 @@ figma_import_tokens({
 
 **Refusals:** each is an error that says nothing was imported, written or changed, before Figma is read.
 
-- `collectionMapping` or `modeMapping` is given. Neither is supported yet; name the token sets and modes after Figma's.
+- `collectionMapping` or `modeMapping` is given with entries (an empty `{}` is ignored). Neither is supported yet; name the token sets and modes after Figma's.
 - A `payload` that's empty or only whitespace, or `files: []`. A source that's given but empty never falls back to the config's source folder.
 - The config's source folder has no file matching `source.pattern`. The error names up to five JSON files found there.
 - The files produce 0 tokens.
