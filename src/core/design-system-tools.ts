@@ -978,7 +978,8 @@ export function registerDesignSystemTools(
 					"Do NOT invent, guess, or add any visual properties not explicitly present.\n" +
 					"2. Map 'visualSpec' directly to CSS:\n" +
 					"   - fills[].color → background-color (e.g. #181818). A colour is #RRGGBB, or #RRGGBBAA when the colour itself is translucent. " +
-					"A paint's 'opacity', when present, is the paint's own opacity, reported apart from the colour; the node's 'opacity' is the layer's.\n" +
+					"A paint's 'opacity', when present, is the paint's own opacity, reported apart from the colour; the node's 'opacity' is the layer's. " +
+					"A solid paint's CSS colour is its colour with its alpha multiplied by the paint's 'opacity' (1 when absent).\n" +
 					"   - strokes[].color/weight → border (e.g. 1px solid #9747FF)\n" +
 					"   - effects[] → box-shadow (type DROP_SHADOW: offset.x offset.y radius spread color; INNER_SHADOW is inset). " +
 					"The shadows in effects[] are in Figma's order, where the last is drawn on top, and CSS box-shadow draws its first shadow on top, so reverse the shadows when you write them into box-shadow. " +

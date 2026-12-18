@@ -1469,7 +1469,7 @@ figma_get_library_component_by_key({
 
 **Parameters:**
 - `componentKey` (required): The 40-char hex component key from search results. Works for both COMPONENT_SET and standalone COMPONENT keys.
-- `includeVisualSpecs` (optional, default `true`): Include per-variant fills/strokes/padding/typography. Colours are `#RRGGBB`, or `#RRGGBBAA` when the colour itself is translucent; a fill's or stroke's paint `opacity` is reported next to its colour, never folded into it. Auto-stripped if the response would exceed 500KB.
+- `includeVisualSpecs` (optional, default `true`): Include per-variant fills/strokes/padding/typography. Colours are `#RRGGBB`, or `#RRGGBBAA` when the colour itself is translucent; a fill's or stroke's paint `opacity` is reported next to its colour, never folded into it. A solid paint's CSS colour is its colour with its alpha multiplied by the paint's `opacity` (1 when absent). Auto-stripped if the response would exceed 500KB.
 - `format` (optional, `"full"` | `"summary"`, default `"full"`): `summary` omits per-variant visual specs. Auto-downgrades on large responses.
 
 **Returns:**
@@ -1478,7 +1478,7 @@ figma_get_library_component_by_key({
 - `name`, `description`, `thumbnail_url`, `containing_frame`, `user`, `created_at`, `updated_at`
 - `properties`: `componentPropertyDefinitions` (VARIANT / BOOLEAN / TEXT / INSTANCE_SWAP)
 - `variants[]`: each with `name`, `nodeId`, `key` (the value to pass to `figma_instantiate_component`), and optional `visualSpec`
-- `visualSpec`: root-level fills/strokes/effects/padding/typography (colours are `#RRGGBB`, or `#RRGGBBAA` below full alpha; a paint's `opacity` sits next to its colour; `effects` are in Figma's order, where the last is drawn on top, so CSS `box-shadow` needs them reversed; a shadow with `spreadDrawn: false` has a `spread` Figma doesn't draw on that layer)
+- `visualSpec`: root-level fills/strokes/effects/padding/typography (colours are `#RRGGBB`, or `#RRGGBBAA` below full alpha; a paint's `opacity` sits next to its colour, and a solid paint's CSS colour is its colour with its alpha multiplied by that `opacity` (1 when absent); `effects` are in Figma's order, where the last is drawn on top, so CSS `box-shadow` needs them reversed; a shadow with `spreadDrawn: false` has a `spread` Figma doesn't draw on that layer)
 - `bounds`: width × height of the component set
 - `compression` (only when stripped): `{ originalSizeKB, finalSizeKB, strippedVisualSpecs: true }`
 - `warnings[]`: non-fatal issues (e.g. variant-key resolution skipped)
@@ -2076,7 +2076,7 @@ figma_get_design_system_kit({
 
 **Returns:**
 - `tokens` — Variables grouped by collection, with full mode support (light/dark/etc.)
-- `components` — Published components with property definitions, variant specs, and visual specs (fills, strokes, effects, corner radius, layout, typography). Colours are `#RRGGBB`, or `#RRGGBBAA` when the colour itself is translucent, and a paint's `opacity` is reported next to its colour, never folded into it. `effects` are in Figma's order, where the last is drawn on top, so CSS `box-shadow` needs them reversed. A shadow with `spreadDrawn: false` has a `spread` Figma doesn't draw on that layer
+- `components` — Published components with property definitions, variant specs, and visual specs (fills, strokes, effects, corner radius, layout, typography). Colours are `#RRGGBB`, or `#RRGGBBAA` when the colour itself is translucent, and a paint's `opacity` is reported next to its colour, never folded into it. A solid paint's CSS colour is its colour with its alpha multiplied by the paint's `opacity` (1 when absent). `effects` are in Figma's order, where the last is drawn on top, so CSS `box-shadow` needs them reversed. A shadow with `spreadDrawn: false` has a `spread` Figma doesn't draw on that layer
 - `styles` — Color, text, and effect styles with resolved values. An effect style's shadow with `spreadDependsOnLayer: true` has its spread drawn only on a rectangle, an ellipse, or a frame, component, instance or component set with Clip content on and a visible fill
 - `ai_instruction` — Guidance for the AI on how to use the extracted data
 - `errors` — Any sections that failed to extract (partial results are still returned)

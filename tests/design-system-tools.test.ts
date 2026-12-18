@@ -935,7 +935,7 @@ describe("Design System Kit Tool", () => {
 	});
 
 	describe("AI instruction", () => {
-		it("rule 2 says CSS needs the shadows reversed, marks inset and the spread marks, and doesn't say to multiply opacity", async () => {
+		it("rule 2 says CSS needs the shadows reversed, marks inset and the spread marks, and how to get a paint's CSS colour from its colour and its opacity", async () => {
 			const tool = server._getTool("figma_get_design_system_kit");
 			const result = await tool.handler({
 				include: ["tokens", "components", "styles"],
@@ -948,7 +948,11 @@ describe("Design System Kit Tool", () => {
 			expect(ai).toContain("spreadDrawn: false");
 			expect(ai).toContain("spreadDependsOnLayer");
 			expect(ai).toContain("STRICT VISUAL FIDELITY REQUIRED");
-			expect(ai).not.toContain("multipl");
+			const opacitySentence = "the node's 'opacity' is the layer's.";
+			const cssColour =
+				"A solid paint's CSS colour is its colour with its alpha multiplied by the paint's 'opacity' (1 when absent).";
+			expect(ai).toContain(cssColour);
+			expect(ai.indexOf(cssColour)).toBeGreaterThan(ai.indexOf(opacitySentence));
 		});
 
 		it("includes summary counts in ai_instruction", async () => {
