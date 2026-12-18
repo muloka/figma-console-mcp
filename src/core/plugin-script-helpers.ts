@@ -26,12 +26,16 @@ export const HEX_TO_RGBA_HELPER = `function hexToRgba(hex) {
 /**
  * Rewrite serialized JSON before interpolating it into a Figma plugin script.
  *
- * Figma's plugin sandbox refuses a whole script whose source text matches its
- * import-expression scanner (`/^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/m`),
- * even inside string literals, and older JS parsers reject raw U+2028/U+2029
- * inside string literals. In JSON, `(` and `import` only ever appear inside
+ * Figma's loader scans a plugin's own files (`code.js`, `ui.html`) for its
+ * import-expression pattern (`/^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/m`),
+ * comments and strings included. A live check on Figma Desktop 126.12.8
+ * (field-notes #31) found it doesn't scan code a running plugin passes to
+ * `eval`, and that raw U+2028 and U+2029 parse there.
+ *
+ * The escaping stays as a precaution, and so every script the server builds
+ * is alike. It is lossless: in JSON, `(` and `import` only ever appear inside
  * string literals and neither is part of an escape sequence, so replacing
- * them with unicode escapes is lossless on parse.
+ * them with unicode escapes parses back to the same string.
  *
  * Adapted from upstream `sandboxSafeJson` (`src/core/assets/plugin-scripts.ts`).
  */

@@ -30,7 +30,7 @@ import {
   tokenValueToFigma,
 } from "../src/core/tokens-tools.js";
 import { buildCreateScript, buildUpdateScript } from "../src/core/tokens/apply.js";
-import type { FakeCall } from "./helpers/fake-figma";
+import { createFakeFigma, figmaConnector, type FakeCall } from "./helpers/fake-figma";
 import {
   captureImportHandler,
   edit,
@@ -419,6 +419,56 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
     const update = connector.calls.find((c) => c.type === "update")!;
     expect(create.script).toBe(buildCreateScript(create.detail));
     expect(update.script).toBe(buildUpdateScript(update.detail));
+  });
+
+  it("escapes the JSON in both scripts, and the fake figma still receives the exact strings", async () => {
+    // import( and import /* ... */ trip Figma's import-expression scanner, and raw U+2028 is
+    // a line break in older parsers. Every other built script escapes them with sandboxSafeJson.
+    const RISK = "see import('x') and import /* y */\u2028next\u2029end";
+    const state = figmaState({
+      variableCollections: [
+        {
+          id: "VariableCollectionId:1:1",
+          name: "Theme",
+          modes: [{ modeId: "m1", name: "Default" }],
+          variableIds: ["VariableID:1:20"],
+        },
+      ],
+      variables: [
+        {
+          id: "VariableID:1:20",
+          name: "text/live",
+          resolvedType: "STRING" as const,
+          variableCollectionId: "VariableCollectionId:1:1",
+          valuesByMode: { m1: "old" },
+        },
+      ],
+    });
+    const fake = createFakeFigma(state);
+    const connector = figmaConnector(fake);
+    await runImport(captureImportHandler(connector), {
+      payload: JSON.stringify({
+        Theme: {
+          text: {
+            fresh: { $type: "string", $value: RISK, $description: RISK },
+            live: { $type: "string", $value: RISK },
+          },
+        },
+      }),
+      dryRun: false,
+    });
+
+    expect(connector.calls.map((c) => c.type)).toEqual(["create", "update"]);
+    const scanner = /^(.*)\bimport\s*(\(|\/\/|\/\*|<!--|-->)/m;
+    for (const c of connector.calls) {
+      expect(scanner.test(c.script!)).toBe(false);
+      expect(c.script!).not.toMatch(/[\u2028\u2029]/);
+    }
+    const written = fake.snapshot().variables;
+    const fresh = written.find((v: any) => v.name === "text/fresh");
+    expect(fresh.description).toBe(RISK);
+    expect(Object.values(fresh.valuesByMode)).toEqual([RISK]);
+    expect(Object.values(written.find((v: any) => v.name === "text/live").valuesByMode)).toEqual([RISK]);
   });
 
   it("runs create BEFORE update, never deletes under merge, and reports aggregate counts", async () => {

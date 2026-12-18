@@ -4,6 +4,7 @@
  * and their result handling live apart from the tool registrar.
  */
 
+import { sandboxSafeJson } from "../plugin-script-helpers.js";
 import { buildTokenLookup } from "./alias-resolver.js";
 import { clamp01, hexToRawRgba } from "./dialect.js";
 import { tokensByDiffKey } from "./pairing.js";
@@ -785,8 +786,9 @@ function inferFigmaResolvedType(
 /** The update script for a list of updates: the template that was inline in applyUpdates. */
 export function buildUpdateScript(updates: VariableUpdate[]): string {
   // Serialize the update list into the script payload. JSON.stringify
-  // handles escape correctly even with nested objects (RGBA color values).
-  const payload = JSON.stringify(updates);
+  // handles escape correctly even with nested objects (RGBA color values);
+  // sandboxSafeJson then escapes what the other built scripts escape.
+  const payload = sandboxSafeJson(JSON.stringify(updates));
 
   return `
     const updates = ${payload};
@@ -1187,7 +1189,7 @@ export function buildCreatePlan(
 
 /** The create script for a plan: the template that was inline in applyCreates. */
 export function buildCreateScript(plan: CreatePlan): string {
-  const payload = JSON.stringify(plan);
+  const payload = sandboxSafeJson(JSON.stringify(plan));
 
   return `
     const plan = ${payload};
