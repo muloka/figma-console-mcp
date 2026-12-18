@@ -159,6 +159,7 @@ const MOCK_STYLES = {
 			{ key: "style-1", name: "Heading/H1", style_type: "TEXT", description: "Main heading", node_id: "s-1" },
 			{ key: "style-2", name: "Fill/Primary", style_type: "FILL", description: "", node_id: "s-2" },
 			{ key: "style-3", name: "Shadow/Soft", style_type: "EFFECT", description: "Subtle shadow", node_id: "s-3" },
+			{ key: "style-4", name: "Grid/Columns", style_type: "GRID", description: "", node_id: "s-4" },
 		],
 	},
 };
@@ -311,6 +312,22 @@ const MOCK_NODE_RESPONSE = (nodeId: string) => {
 						type: "RECTANGLE",
 						fills: [{ blendMode: "NORMAL", type: "SOLID", color: { r: 0.8509804, g: 0.8509804, b: 0.8509804, a: 1 } }],
 						effects: [{ type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.15 }, offset: { x: 0, y: 4 }, radius: 8, spread: 0, visible: true }, { type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.3 }, offset: { x: 0, y: 8 }, radius: 16, spread: 4, visible: true }],
+					},
+				},
+			},
+		};
+	}
+	if (nodeId === "s-4") {
+		return {
+			nodes: {
+				[nodeId]: {
+					document: {
+						id: nodeId,
+						name: "Grid/Columns",
+						type: "FRAME",
+						fills: [{ blendMode: "NORMAL", type: "SOLID", color: { r: 1, g: 1, b: 1, a: 1 } }],
+						effects: [],
+						layoutGrids: [{ pattern: "COLUMNS", sectionSize: 64, visible: true, color: { r: 1, g: 0, b: 0, a: 0.1 }, alignment: "STRETCH", gutterSize: 16, offset: 0, count: 12 }],
 					},
 				},
 			},
@@ -500,12 +517,13 @@ describe("Design System Kit Tool", () => {
 			const data = JSON.parse(result.content[0].text);
 			const { styles } = data;
 
-			expect(styles.items).toHaveLength(3);
-			expect(styles.summary.totalStyles).toBe(3);
+			expect(styles.items).toHaveLength(4);
+			expect(styles.summary.totalStyles).toBe(4);
 			expect(styles.summary.stylesByType).toEqual({
 				TEXT: 1,
 				FILL: 1,
 				EFFECT: 1,
+				GRID: 1,
 			});
 		});
 	});
@@ -943,6 +961,7 @@ describe("Design System Kit Tool", () => {
 			["Fill/Primary", ["fills"]],
 			["Heading/H1", ["typography"]],
 			["Shadow/Soft", ["effects"]],
+			["Grid/Columns", []],
 		])("%s's resolvedValue holds only its type's key %j, though its REST node has more (#115)", async (name, keys) => {
 			const tool = server._getTool("figma_get_design_system_kit");
 			const result = await tool.handler({
@@ -992,7 +1011,7 @@ describe("Design System Kit Tool", () => {
 			expect(data.ai_instruction).toContain("3 tokens");
 			expect(data.ai_instruction).toContain("2 collections");
 			expect(data.ai_instruction).toContain("3 components");
-			expect(data.ai_instruction).toContain("3 styles");
+			expect(data.ai_instruction).toContain("4 styles");
 		});
 	});
 
