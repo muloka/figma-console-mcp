@@ -880,14 +880,13 @@ describe("Figma API Tools", () => {
 
 				it("a filtered page's shape at each verbosity (#109)", async () => {
 					for (const mode of [undefined, "Dark"]) {
-						const replies = [
-							...(await twice({ format: "filtered", verbosity: "inventory", mode })),
-						];
-						for (const r of replies) {
+						for (const r of await twice({ format: "filtered", verbosity: "inventory", mode })) {
+							expect(r.data.variables.length).toBeGreaterThan(0);
 							for (const row of r.data.variables) expect(sorted(row)).toEqual(["collectionId", "id", "name"]);
 							for (const c of r.data.variableCollections) expect(sorted(c)).toEqual(["id", "modeNames", "name"]);
 						}
 						for (const r of await twice({ format: "filtered", verbosity: "summary", mode })) {
+							expect(r.data.variables.length).toBeGreaterThan(0);
 							for (const row of r.data.variables) expect(sorted(row)).toEqual(["id", "name", "resolvedType", "variableCollectionId"]);
 							for (const c of r.data.variableCollections) expect(sorted(c)).toEqual(["id", "modes", "name"]);
 						}
@@ -906,6 +905,8 @@ describe("Figma API Tools", () => {
 							for (const c of r.data.variableCollections) expect(sorted(c)).toEqual(["defaultModeId", "id", "modes", "name"]);
 						}
 						for (const r of await twice({ format: "filtered", verbosity: "full", mode })) {
+							expect(r.data.variables.length).toBeGreaterThan(0);
+							for (const row of r.data.variables) expect(row.scopes).toEqual(["ALL_SCOPES"]);
 							for (const c of r.data.variableCollections) {
 								expect(c.key).toBe("k-" + c.id);
 								expect(c).not.toHaveProperty("variableIds");

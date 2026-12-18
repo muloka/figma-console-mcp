@@ -1358,11 +1358,12 @@ export function registerFigmaAPITools(
 						logger.info({ fileKey, estimatedTokens: estimateTokens(responseData) }, 'Generated summary from cache');
 					} else if (format === 'filtered') {
 						// Apply filters with verbosity-aware valuesByMode transformation
+						const filterVerbosity = verbosity ?? "standard";
 						responseData = applyFilters(cachedData, {
 							collection,
 							namePattern,
 							mode,
-						}, verbosity || 'standard');
+						}, filterVerbosity);
 
 						// ALWAYS apply pagination for filtered results to prevent 1MB limit
 						// Default to page 1, pageSize 50 if not specified
@@ -1374,7 +1375,7 @@ export function registerFigmaAPITools(
 						responseData = paginated.data;
 						paginationInfo = paginated.pagination;
 
-						responseData = { ...responseData, ...projectFilteredPage(responseData, verbosity || 'standard') };
+						responseData = { ...responseData, ...projectFilteredPage(responseData, filterVerbosity) };
 
 						logger.info(
 							{
@@ -1384,7 +1385,7 @@ export function registerFigmaAPITools(
 								returnedCount: responseData.variables?.length,
 								page: paginationInfo.currentPage,
 								totalPages: paginationInfo.totalPages,
-								verbosity: verbosity || 'standard',
+								verbosity: filterVerbosity,
 							},
 							'Applied filters, pagination, and verbosity filtering to cached data'
 						);
@@ -1956,11 +1957,12 @@ export function registerFigmaAPITools(
 								logger.info({ fileKey, estimatedTokens: estimateTokens(responseData) }, 'Generated summary from fetched data');
 							} else if (format === 'filtered') {
 								// Apply filters with verbosity-aware valuesByMode transformation
+								const filterVerbosity = verbosity ?? "standard";
 								responseData = applyFilters(dataForCache, {
 									collection,
 									namePattern,
 									mode,
-								}, verbosity || 'standard');
+								}, filterVerbosity);
 								logger.info(
 									{
 										fileKey,
@@ -1979,7 +1981,7 @@ export function registerFigmaAPITools(
 								responseData = paginated.data;
 								paginationInfo = paginated.pagination;
 
-								responseData = { ...responseData, ...projectFilteredPage(responseData, verbosity || 'standard') };
+								responseData = { ...responseData, ...projectFilteredPage(responseData, filterVerbosity) };
 							} else {
 								// format === 'full'
 								// Same fix as the cached path above (southleft#98): honor
