@@ -73,12 +73,12 @@ describe("file targeting through local.ts", () => {
 				expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => "D") });
 			}
 		});
-		it(`${transport}: without fileKey each sends to the active file, as before`, () => {
+		it(`${transport}: without fileKey each sends to the active file, by its key (#112)`, () => {
 			for (const tool of FOURTEEN) {
 				const r = result[transport][`${tool}:active`];
 				expect({ tool, isError: r.isError }).toEqual({ tool, isError: false });
 				expect({ tool, sent: r.sent.length > 0 }).toEqual({ tool, sent: true });
-				expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => null) });
+				expect({ tool, to: r.sent.map((s) => s.to) }).toEqual({ tool, to: r.sent.map(() => "A") });
 			}
 		});
 		it(`${transport}: a fileKey that isn't connected is refused, and nothing goes to another file`, () => {
@@ -89,6 +89,50 @@ describe("file targeting through local.ts", () => {
 				expect({ tool, sent: r.sent.length > 0 }).toEqual({ tool, sent: true });
 				expect({ tool, sent: r.sent }).toEqual({ tool, sent: r.sent.map((s) => ({ ...s, to: "Z", refused: true })) });
 			}
+		});
+	}
+
+	// figma_update_variable without fileKey sends UPDATE_VARIABLE, then
+	// SET_VARIABLE_DESCRIPTION; the active file changes between them (#112).
+	const BOTH_TO_A: Sent[] = [
+		{ method: "UPDATE_VARIABLE", to: "A", refused: false },
+		{ method: "SET_VARIABLE_DESCRIPTION", to: "A", refused: false },
+	];
+	for (const transport of ["stdio", "http"] as const) {
+		describe(`${transport}: a call without fileKey sends every command to the file active when it started (#112)`, () => {
+			for (const name of ["two-commands:switch-design", "two-commands:switch-dev"]) {
+				it(`${name}: a switch between its commands doesn't move the second`, () => {
+					const r = result[transport][name];
+					expect(r.isError).toBe(false);
+					expect(r.sent).toEqual(BOTH_TO_A);
+				});
+			}
+			it("two-commands:closed: when its file closes, the second command is refused and nothing goes to the new active file (Review Focus 6)", () => {
+				const r = result[transport]["two-commands:closed"];
+				expect(r.isError).toBe(true);
+				expect(r.text).toContain("File A is not connected");
+				expect(r.text).toContain("so nothing was sent");
+				expect(r.sent).toEqual([BOTH_TO_A[0], { ...BOTH_TO_A[1], refused: true }]);
+			});
+			it("two-commands:held-pin: with no active file nothing is bound, and the held pin refuses the call", () => {
+				const r = result[transport]["two-commands:held-pin"];
+				expect(r.isError).toBe(true);
+				expect(r.text).toContain("The pinned file Z isn't connected");
+				expect(r.sent).toEqual([{ method: "UPDATE_VARIABLE", to: null, refused: true }]);
+			});
+			it("two-commands:pin-during: a pin taken during the call doesn't stop it", () => {
+				const r = result[transport]["two-commands:pin-during"];
+				expect(r.isError).toBe(false);
+				expect(r.sent).toEqual(BOTH_TO_A);
+			});
+			it("reconnect:switch: figma_reconnect's reload goes where its probe went, not to the new active file", () => {
+				const r = result[transport]["reconnect:switch"];
+				expect(r.isError).toBe(true);
+				expect(r.sent).toEqual([
+					{ method: "EXECUTE_CODE", to: "A", refused: false },
+					{ method: "RELOAD_UI", to: "A", refused: false },
+				]);
+			});
 		});
 	}
 

@@ -2,8 +2,11 @@
  * Builds the real stdio and HTTP servers over a fake bridge and prints, for
  * each case, the commands the tool sent and where it sent them. The bridge has
  * three design files, A (active), D and E, all connected. Any other file key
- * is not connected, so a command aimed at it is refused. The connected list is
- * mutable, so a sequence can close a file between two calls.
+ * is not connected, so a command aimed at it is refused. The connected list,
+ * the active file and the held pin are mutable, so a sequence can close a
+ * file, switch files or hold a pin between two calls, or, through afterSend,
+ * between two commands of one call. Dev Mode file V is connected only in the
+ * case that switches to it.
  *
  * The manifest cache is cleared before each case, so no case answers from an
  * earlier case's manifest.
@@ -17,7 +20,8 @@
  * Executed via `tsx` from Jest, like editor-guards.ts.
  */
 import { LocalFigmaConsoleMCP } from "../../src/local.js";
-import { PLUGIN_NAME } from "../../src/core/plugin-name.js";
+import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "../../src/core/plugin-name.js";
+import { heldPinMessage } from "../../src/core/websocket-server.js";
 import { _clearVersionSnapshotCacheForTesting } from "../../src/core/version-tools.js";
 
 type Registered = {
@@ -31,12 +35,36 @@ type CaseResult = { sent: Sent[]; isError: boolean; text: string; rest: Rest[] }
 type Case = { name: string; tool: string; args: Record<string, unknown> };
 
 const FILES = [
-	{ fileKey: "A", fileName: "A", isActive: true },
-	{ fileKey: "D", fileName: "D", isActive: false },
-	{ fileKey: "E", fileName: "E", isActive: false },
+	{ fileKey: "A", fileName: "A" },
+	{ fileKey: "D", fileName: "D" },
+	{ fileKey: "E", fileName: "E" },
 ];
+/** A file open in Dev Mode, connected only in the case that switches to it. */
+const V = { fileKey: "V", fileName: "V" };
+/** The editor type of each file that has one while it is connected. */
+const EDITOR_TYPES: Record<string, string> = { A: "figma", D: "figma", V: "dev" };
 /** The files connected now: FILES, less any a sequence has closed. */
 let connected = [...FILES];
+/** The active file; null while a pin is held. */
+let active: string | null = "A";
+/** The pinned file that isn't connected, set only through holdPin. */
+let heldPin: { fileKey: string; fileName: string | null } | null = null;
+/** Called with each send's method after it is recorded and before it is answered; a throw fails that send. */
+let afterSend: ((method: string) => void) | undefined;
+
+/** Back to the start: A active, no pin, FILES connected, nothing after a send. */
+function restore(): void {
+	active = "A";
+	heldPin = null;
+	connected = [...FILES];
+	afterSend = undefined;
+}
+
+/** As the server's holdPin: the pin is held, and no file is active. */
+function holdPin(pin: { fileKey: string; fileName: string | null }): void {
+	heldPin = pin;
+	active = null;
+}
 
 const SELECTIONS: Record<string, unknown> = {
 	A: { nodes: [{ id: "1:1", name: "A node", type: "FRAME" }], count: 1, page: "Page A", timestamp: 1 },
@@ -205,22 +233,41 @@ const fakeFigmaAPI = new Proxy(
 const targetNotConnectedMessage = (k: string) =>
 	`File ${k} is not connected to the ${PLUGIN_NAME} plugin, so nothing was sent.`;
 
+const isConnected = (k: string) => connected.some((f) => f.fileKey === k);
+
 const fakeWsServer = {
 	isClientConnected: () => true,
 	isStarted: () => true,
-	getActiveFileKey: () => "A",
-	getConnectedFileInfo: () => ({ fileKey: "A", fileName: "A" }),
-	getConnectedFiles: () => connected,
-	getCurrentSelection: (k?: string) => SELECTIONS[k ?? "A"] ?? null,
+	getActiveFileKey: () => active,
+	getConnectedFileInfo: () => (active === null ? null : { fileKey: active, fileName: active }),
+	getConnectedFiles: () => connected.map((f) => ({ ...f, isActive: f.fileKey === active })),
+	getCurrentSelection: (k?: string) => {
+		const key = k ?? active;
+		return key === null ? null : SELECTIONS[key] ?? null;
+	},
 	getMetadataChanges: () => [],
-	getFileEditorType: (fileKey?: string) => (fileKey === undefined || fileKey === "A" || fileKey === "D" ? "figma" : undefined),
+	getFileEditorType: (fileKey?: string) => {
+		const key = fileKey ?? active;
+		return key !== null && isConnected(key) ? EDITOR_TYPES[key] : undefined;
+	},
 	shareRead: (_key: string, read: () => Promise<unknown>) => read(),
 	forgetSharedReads: () => {},
 	targetNotConnectedMessage,
 	sendCommand: async (method: string, _params?: unknown, _timeoutMs?: number, target?: string) => {
-		const refused = target !== undefined && !connected.some((f) => f.fileKey === target);
+		// As the server (sendCommand): a send without a target, while no file is
+		// active, is refused, with the held pin's message while one is held.
+		if (target === undefined && active === null) {
+			sent.push({ method, to: null, refused: true });
+			throw new Error(
+				heldPin
+					? heldPinMessage(heldPin)
+					: "No active file connected. Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is open in Figma.",
+			);
+		}
+		const refused = target !== undefined && !isConnected(target);
 		sent.push({ method, to: target ?? null, refused });
 		if (refused) throw new Error(targetNotConnectedMessage(target as string));
+		afterSend?.(method);
 		return {
 			success: true,
 			data: {
@@ -292,6 +339,55 @@ async function main(): Promise<void> {
 		out[transport]["summary:D-then-active"] = await run("figma_get_design_system_summary", {});
 		out[transport]["summary:D-force-refresh"] = await run("figma_get_design_system_summary", { fileKey: "D", forceRefresh: true });
 		out[transport]["summary:active-after-D-refresh"] = await run("figma_get_design_system_summary", {});
+
+		// A call without fileKey that sends two commands (UPDATE_VARIABLE, then
+		// SET_VARIABLE_DESCRIPTION) while the active file changes between them.
+		const UPDATE = { variableId: "VariableID:1:1", modeId: "1:0", value: 1, description: "d" };
+		const afterUpdate = (then: () => void) => (method: string) => {
+			if (method === "UPDATE_VARIABLE") then();
+		};
+		const TWO_COMMANDS: Array<{ name: string; setUp: () => void }> = [
+			{ name: "two-commands:switch-design", setUp: () => (afterSend = afterUpdate(() => (active = "D"))) },
+			{
+				name: "two-commands:switch-dev",
+				setUp: () => {
+					connected = [...FILES, V];
+					afterSend = afterUpdate(() => (active = "V"));
+				},
+			},
+			{
+				name: "two-commands:closed",
+				setUp: () =>
+					(afterSend = afterUpdate(() => {
+						connected = connected.filter((f) => f.fileKey !== "A");
+						active = "D";
+					})),
+			},
+			{ name: "two-commands:held-pin", setUp: () => holdPin({ fileKey: "Z", fileName: null }) },
+			{ name: "two-commands:pin-during", setUp: () => (afterSend = afterUpdate(() => holdPin({ fileKey: "Z", fileName: null }))) },
+		];
+		for (const c of TWO_COMMANDS) {
+			try {
+				c.setUp();
+				out[transport][c.name] = await run("figma_update_variable", UPDATE);
+			} finally {
+				restore();
+			}
+		}
+
+		// figma_reconnect's probe fails, and D becomes active after it: its
+		// self-heal reload goes where the probe went. The reload fails too, so
+		// the tool skips its 4 s wait.
+		try {
+			let probes = 0;
+			afterSend = (method) => {
+				if (method === "EXECUTE_CODE" && ++probes === 1) active = "D";
+				throw new Error(`fake bridge: ${method} isn't answered`);
+			};
+			out[transport]["reconnect:switch"] = await run("figma_reconnect", {});
+		} finally {
+			restore();
+		}
 
 		// With no WebSocket server at all, a named file is refused too.
 		const ws = instance.wsServer;

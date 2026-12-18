@@ -7,6 +7,8 @@ export interface ToolCallRecord {
 
 interface MutableRecord {
 	files: Set<string>;
+	/** The file the call's commands go to when it names none (see callFileKey). */
+	fileKey?: string;
 }
 
 const storage = new AsyncLocalStorage<MutableRecord>();
@@ -30,4 +32,19 @@ export function recordCommandTarget(fileKey: string): void {
 /** The current call's files, or undefined outside a call. */
 export function currentCallFiles(): ReadonlySet<string> | undefined {
 	return storage.getStore()?.files;
+}
+
+/**
+ * The file a call without a fileKey sends every command to. Every command of
+ * one call goes to one file: a call that followed the active file command by
+ * command would send its later commands to whichever file was clicked into, or
+ * opened, in between (#112). Inside a call, it returns the key bound earlier in
+ * that call; otherwise it calls `resolve` once, and binds and returns the key it
+ * gives, if any. Outside a call it returns undefined without calling `resolve`.
+ */
+export function callFileKey(resolve: () => string | undefined): string | undefined {
+	const record = storage.getStore();
+	if (!record) return undefined;
+	if (record.fileKey === undefined) record.fileKey = resolve() || undefined;
+	return record.fileKey;
 }

@@ -46,6 +46,19 @@ describe("figma_take_screenshot over a fake bridge with two connected files", ()
 		expect(out.urlGuard.activeFile).toEqual([{ method: "CAPTURE_SCREENSHOT", targetFileKey: "A", nodeId: "9:9" }]);
 	});
 
+	it("without fileKey, a switch during a failed capture doesn't move the REST fallback off the file captured (#112)", () => {
+		expect(out.implicitSwitch).toEqual({
+			isError: false,
+			sent: [{ method: "CAPTURE_SCREENSHOT", targetFileKey: "A", nodeId: "5:6" }],
+			imageRequests: [{ fileKey: "A", nodeId: "5:6" }],
+		});
+		expect(out.implicitSwitchNoNode).toEqual({
+			isError: false,
+			sent: [{ method: "CAPTURE_SCREENSHOT", targetFileKey: "A", nodeId: "9:9" }],
+			imageRequests: [{ fileKey: "A", nodeId: "9:9" }],
+		});
+	});
+
 	it("fileKey without a nodeId and without that file's URL is a clear error, not a TypeError", () => {
 		expect(out.noNodeId.isError).toBe(true);
 		expect(out.noNodeId.text).toContain("Provide a nodeId parameter");

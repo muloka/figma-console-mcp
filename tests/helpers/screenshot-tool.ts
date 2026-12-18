@@ -2,6 +2,8 @@
  * Builds the real server over a fake bridge with two connected files (A active,
  * B not) and runs figma_take_screenshot three ways. Prints what each call
  * returned, what the bridge was sent and whether the REST layer was reached.
+ * With `switchTo`, that file becomes active after each send, as a click into
+ * it during the capture would.
  *
  * Executed via `tsx` from Jest, like editor-guards.ts.
  */
@@ -12,29 +14,38 @@ type Registered = { executor: (args: unknown, ctx: unknown) => Promise<Reply> };
 
 type Sent = { method: string; targetFileKey?: string; nodeId?: string };
 const files = [
-	{ fileKey: "A", fileName: "Active deck", isActive: true },
-	{ fileKey: "B", fileName: "Other file", isActive: false },
+	{ fileKey: "A", fileName: "Active deck" },
+	{ fileKey: "B", fileName: "Other file" },
 ];
 
-type Opts = { error?: string; pageId?: string; withApi?: boolean; noUrl?: boolean };
+type Opts = { error?: string; pageId?: string; withApi?: boolean; noUrl?: boolean; switchTo?: string };
 
 function build(opts: Opts = {}) {
 	const nodeError = opts.error;
 	const sent: Sent[] = [];
 	const imageRequests: Array<{ fileKey: string; nodeId: string }> = [];
+	let active = "A";
 	const ws = {
 		isClientConnected: () => true,
 		isStarted: () => true,
-		getActiveFileKey: () => "A",
-		getConnectedFileInfo: () => opts.noUrl ? null : ({ fileKey: "A", fileName: "Active deck", currentPageId: opts.pageId }),
-		getConnectedFiles: () => files,
+		getActiveFileKey: () => active,
+		getConnectedFileInfo: () =>
+			opts.noUrl
+				? null
+				: {
+						fileKey: active,
+						fileName: files.find((f) => f.fileKey === active)?.fileName,
+						currentPageId: active === "A" ? opts.pageId : "7:7",
+					},
+		getConnectedFiles: () => files.map((f) => ({ ...f, isActive: f.fileKey === active })),
 		getFileEditorType: () => "figma",
 		shareRead: (_k: string, read: () => Promise<unknown>) => read(),
 		forgetSharedReads: () => {},
 		sendCommand: async (method: string, params: { nodeId?: string }, _t?: number, targetFileKey?: string) => {
-			const target = targetFileKey ?? "A";
+			const target = targetFileKey ?? active;
 			if (!files.some((f) => f.fileKey === target)) throw new Error(`File ${target} is not connected`);
 			sent.push({ method, targetFileKey: target, nodeId: params?.nodeId });
+			if (opts.switchTo) active = opts.switchTo;
 			if (nodeError) throw new Error(nodeError);
 			return {
 				success: true,
@@ -113,6 +124,18 @@ async function main(): Promise<void> {
 	const i = build({ error: "boom", withApi: true, noUrl: true });
 	const ri = await i.tool.executor({ fileKey: "B", format: "png", scale: 1 }, {});
 	out.noNodeId = { isError: ri.isError === true, text: text(ri), imageRequests: i.imageRequests };
+
+	// Without fileKey, B becomes active during a capture that fails: the REST
+	// fallback renders A, the file the capture was sent to, with or without a
+	// nodeId (#112).
+	for (const [name, args] of [
+		["implicitSwitch", { nodeId: "5:6", format: "png", scale: 1 }],
+		["implicitSwitchNoNode", { format: "png", scale: 1 }],
+	] as const) {
+		const j = build({ error: "boom", withApi: true, pageId: "9:9", switchTo: "B" });
+		const rj = await j.tool.executor(args, {});
+		out[name] = { isError: rj.isError === true, sent: j.sent, imageRequests: j.imageRequests };
+	}
 
 	process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
 }

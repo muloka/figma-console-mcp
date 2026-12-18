@@ -1,4 +1,5 @@
 import {
+	callFileKey,
 	currentCallFiles,
 	newToolCallRecord,
 	recordCommandTarget,
@@ -50,5 +51,47 @@ describe("call context", () => {
 			}),
 		).toThrow(err);
 		expect([...r.files]).toEqual(["A"]);
+	});
+});
+
+describe("callFileKey", () => {
+	it("inside a call, binds the first key and keeps it across awaits without resolving again", async () => {
+		const resolveD = jest.fn(() => "D");
+		await runInToolCall(newToolCallRecord(), async () => {
+			expect(callFileKey(() => "A")).toBe("A");
+			await tick();
+			expect(callFileKey(resolveD)).toBe("A");
+		});
+		expect(resolveD).not.toHaveBeenCalled();
+	});
+
+	it("a resolve that returns undefined binds nothing", () => {
+		runInToolCall(newToolCallRecord(), () => {
+			expect(callFileKey(() => undefined)).toBeUndefined();
+			expect(callFileKey(() => "D")).toBe("D");
+		});
+	});
+
+	it("outside a call returns undefined without calling resolve", () => {
+		const resolve = jest.fn(() => "A");
+		expect(callFileKey(resolve)).toBeUndefined();
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it("parallel calls each keep their own file across awaits", async () => {
+		const seen: Record<string, Array<string | undefined>> = { one: [], two: [] };
+		const call1 = runInToolCall(newToolCallRecord(), async () => {
+			await tick();
+			seen.one.push(callFileKey(() => "A"));
+			await tick();
+			seen.one.push(callFileKey(() => "X"));
+		});
+		const call2 = runInToolCall(newToolCallRecord(), async () => {
+			seen.two.push(callFileKey(() => "B"));
+			await tick();
+			seen.two.push(callFileKey(() => "Y"));
+		});
+		await Promise.all([call1, call2]);
+		expect(seen).toEqual({ one: ["A", "A"], two: ["B", "B"] });
 	});
 });

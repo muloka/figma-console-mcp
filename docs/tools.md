@@ -768,7 +768,7 @@ figma_get_file_for_plugin({
 
 ### Targeting a file (`fileKey`)
 
-*Fork addition.* When the plugin is open in several files, every tool that works on a Design file takes an optional `fileKey` or `fileUrl`, and sends its plugin calls only to that file, whichever file is active and even when the target is locked. Leave both out to use the active file, as before.
+*Fork addition.* When the plugin is open in several files, every tool that works on a Design file takes an optional `fileKey` or `fileUrl`, and sends its plugin calls only to that file, whichever file is active and even when the target is locked. Leave both out to use the active file, as before: the file that's active when the call starts, for every command the call sends. Clicking into another file during a call doesn't move the call there. If its file closes during the call, its later commands are refused, never sent to another file, and the commands it sent before the close stay done.
 
 When the named file isn't connected, the tool is refused and sends nothing, unless it can read the same file over the REST API: the `fileUrl` tools, `figma_take_screenshot` and `figma_get_design_system_kit` do that instead. None of them falls back to the active file.
 

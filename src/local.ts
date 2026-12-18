@@ -98,7 +98,7 @@ import { registerFigJamTools } from "./core/figjam-tools.js";
 import { registerSlidesTools } from "./core/slides-tools.js";
 import { registerSlotTools } from "./core/slot-tools.js";
 import { applyToolAnnotations } from "./core/tool-annotations.js";
-import { currentCallFiles } from "./core/call-context.js";
+import { callFileKey, currentCallFiles } from "./core/call-context.js";
 import { buildSelectionDetailsScript, selectionDetailsFields } from "./core/selection-details.js";
 
 const logger = createChildLogger({ component: "local-server" });
@@ -349,13 +349,21 @@ class LocalFigmaConsoleMCP {
 
 	/**
 	 * Get or create Desktop Connector for write operations.
-	 * Returns a connector for the active file, or — with `fileKey` — one bound
-	 * to that file, which refuses rather than falls back if it isn't connected.
+	 * Returns a connector bound to a file, which refuses rather than falls back
+	 * if that file isn't connected: the `fileKey` file, or without one, the file
+	 * the call first found active. Every connector a call makes without
+	 * `fileKey` is bound to that same file, so a switch or close during the call
+	 * never moves its later commands to another file (#112). With no active
+	 * file, or outside a tool call, the connector is unbound: the server routes
+	 * each command itself, and refuses it while no file is active.
 	 */
 	private async getDesktopConnector(fileKey?: string): Promise<IFigmaConnector> {
-		if (this.wsServer?.isClientConnected()) {
+		// A const, so the callback below reads the server the check narrowed.
+		const ws = this.wsServer;
+		if (ws?.isClientConnected()) {
 			try {
-				const wsConnector = new WebSocketConnector(this.wsServer, fileKey);
+				const boundKey = fileKey || callFileKey(() => ws.getActiveFileKey() ?? undefined);
+				const wsConnector = new WebSocketConnector(ws, boundKey);
 				await wsConnector.initialize();
 				logger.debug("Desktop connector initialized via WebSocket bridge");
 				return wsConnector;
@@ -683,24 +691,29 @@ class LocalFigmaConsoleMCP {
 				// With a fileKey the bridge is tried for that file alone, and a
 				// failure never falls back to the active file's REST render.
 				let bridgeErrorMessage: string | undefined;
+				// Without fileKey: the file the capture was sent to, and its URL as
+				// read before the capture. The REST fallback renders that file, so a
+				// switch during the capture doesn't move it to another file (#112).
+				let captured: { fileKey: string; url: string | null } | undefined;
 				if (format !== "pdf" && (fileKeyArgValue || this.wsServer?.isClientConnected())) {
 					let targetFile: { fileKey?: string; fileName?: string } | undefined;
 					try {
 						const connector = await this.getDesktopConnector(fileKeyArgValue);
 						targetFile = connector.getTargetFile?.();
+						// The URL's node-id belongs to the active file, so the URL is
+						// kept only when that is the file the capture goes to.
+						const activeUrl = this.getCurrentFileUrl();
+						const targetUrl =
+							activeUrl && targetFile?.fileKey && extractFileKey(activeUrl) === targetFile.fileKey ? activeUrl : null;
+						if (!fileKeyArgValue && targetFile?.fileKey) {
+							captured = { fileKey: targetFile.fileKey, url: targetUrl };
+						}
 
 						// Resolve the target node the same way the REST path does;
 						// empty string means the plugin captures the current page.
 						let bridgeNodeId = nodeId || "";
 						if (!bridgeNodeId) {
-							const currentUrl = this.getCurrentFileUrl();
-							// The URL's node-id belongs to the active file, so it is
-							// used only when that is the file asked for.
-							const urlIsTarget =
-								!!currentUrl && (!fileKeyArgValue || extractFileKey(currentUrl) === fileKeyArgValue);
-							const nodeIdParam = currentUrl && urlIsTarget
-								? new URL(currentUrl).searchParams.get("node-id")
-								: null;
+							const nodeIdParam = targetUrl ? new URL(targetUrl).searchParams.get("node-id") : null;
 							if (nodeIdParam) {
 								bridgeNodeId = nodeIdParam.replace(/-/g, ":");
 							}
@@ -794,17 +807,19 @@ class LocalFigmaConsoleMCP {
 				try {
 					const api = await this.getFigmaAPI();
 
-					// Get current URL to extract file key and node ID if not provided
-					const currentUrl = this.getCurrentFileUrl();
+					// Get current URL to extract file key and node ID if not provided.
+					// After a capture without fileKey, the URL read before it.
+					const currentUrl = captured ? captured.url : this.getCurrentFileUrl();
 
-					// With a fileKey, the REST call is for that file, never the active one.
-					if (!currentUrl && !fileKeyArgValue) {
+					// With a fileKey, the REST call is for that file, never the active
+					// one; after a capture without one, for the file it was sent to.
+					if (!currentUrl && !fileKeyArgValue && !captured) {
 						throw new Error(
 							"No Figma file open. Either provide a nodeId parameter, call figma_navigate, or ensure the " + PLUGIN_NAME_WITH_OLD + " plugin is connected.",
 						);
 					}
 
-					const fileKey = fileKeyArgValue ?? extractFileKey(currentUrl as string);
+					const fileKey = fileKeyArgValue ?? captured?.fileKey ?? extractFileKey(currentUrl as string);
 					if (!fileKey) {
 						throw new Error(`Invalid Figma URL: ${currentUrl}`);
 					}
@@ -1637,7 +1652,9 @@ class LocalFigmaConsoleMCP {
 							logger.info(
 								"Reconnect probe failed — attempting RELOAD_UI self-heal",
 							);
-							await this.wsServer.sendCommand("RELOAD_UI", {}, 5000);
+							// The reload goes where the probe went: the call's file, not
+							// whichever file is active now (#112).
+							await this.wsServer.sendCommand("RELOAD_UI", {}, 5000, connector.getTargetFile?.().fileKey);
 							// Give the fresh iframe time to rescan and re-identify
 							await new Promise((resolve) => setTimeout(resolve, 4000));
 							fileInfo = await probe().catch(
