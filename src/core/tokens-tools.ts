@@ -1950,16 +1950,12 @@ function assertCollectionIdsMatchNames(
   collections: Array<{ id: string; name: string }>,
 ): void {
   const clashes: string[] = [];
-  // When both collections have the set's name, a fresh export can't record
-  // the right one (export refuses two collections that share a name).
-  let sameName = false;
   for (const set of codeDoc.sets) {
     const id = set.meta?.figmaCollectionId;
     if (set.tokens.length === 0 || id === undefined) continue;
     const recorded = collections.find((c) => c.id === id);
     const named = collections.find((c) => c.name === set.name && c.id !== id);
     if (recorded && named) {
-      if (recorded.name === set.name) sameName = true;
       clashes.push(
         `token set ${JSON.stringify(set.name)} records the id of the collection ${JSON.stringify(recorded.name)} (${recorded.id}), while the collection ${JSON.stringify(named.name)} (${named.id}) has the set's name.`,
       );
@@ -1969,9 +1965,7 @@ function assertCollectionIdsMatchNames(
   throw new Error(
     `[figma-console-mcp] Nothing was imported or changed: ${clashes.join(" ")} ` +
       "Tokens are matched to a collection by its name, but new variables go into the collection the recorded id names, so the import would split the set across both. " +
-      (sameName
-        ? "Rename one of the collections in Figma."
-        : "Rename one of the collections in Figma, or export the tokens again so the file records the collection it's named after."),
+      "Rename one of the collections in Figma, or export the tokens again so the file records the collection it's named after.",
   );
 }
 
