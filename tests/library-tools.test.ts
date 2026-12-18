@@ -968,15 +968,19 @@ describe("Library Variable Tools — team library that never answers", () => {
 
 		it("stops inside its time budget when every collection stalls", async () => {
 			const many = Array.from({ length: 30 }, (_, i) => ({ key: `K${i}`, name: `C${i}`, libraryName: "Big" }));
+			const read = jest.fn(never);
 			const t0 = Date.now();
 			const r = await runPluginScript(buildLibraryVariablesScript({}, { ...FAST, collectionMs: 60, budgetMs: 150, concurrency: 2 }), {
-				teamLibrary: { getAvailableLibraryVariableCollectionsAsync: async () => many, getVariablesInLibraryCollectionAsync: never },
+				teamLibrary: { getAvailableLibraryVariableCollectionsAsync: async () => many, getVariablesInLibraryCollectionAsync: read },
 			});
 			expect(Date.now() - t0).toBeLessThan(1000);
 			expect(r).toHaveLength(30);
 			expect(r.every((c: any) => c.timedOut === true)).toBe(true);
-			// The ones past the budget are never sent to Figma.
+			// The ones past the budget are never sent to Figma: only the
+			// collections without a "Not read" error were read.
 			expect(r[29].error).toMatch(/^Not read/);
+			expect(read.mock.calls.length).toBeLessThan(30);
+			expect(read).toHaveBeenCalledTimes(r.filter((c: any) => !/^Not read/.test(c.error)).length);
 		});
 
 		describe("one clock, two at a time", () => {
@@ -1130,6 +1134,23 @@ describe("Library Variable Tools — team library that never answers", () => {
 			const data = parseResult(result);
 			expect(data.collections.map((c: any) => c.collectionKey)).toEqual(["C1", "C2"]);
 			expect(data.collections[1]).toMatchObject({ error: "library gone" });
+		});
+
+		it("figma_get_library_variables names the first 10 unread collections in the plural warning", async () => {
+			const twelve = Array.from({ length: 12 }, (_, i) => ({ key: `T${i}`, name: `C${i}`, libraryName: "L" }));
+			figma = {
+				teamLibrary: {
+					getAvailableLibraryVariableCollectionsAsync: async () => twelve,
+					getVariablesInLibraryCollectionAsync: async () => {
+						throw new Error("library gone");
+					},
+				},
+			};
+			const data = parseResult(await settleWithin(server._getTool("figma_get_library_variables").handler({}), 0));
+			expect(data.summary).toEqual({ totalCollections: 12, totalVariables: 0, unreadCollections: 12 });
+			expect(data.warnings).toEqual([
+				"12 collections weren't read (L / C0, L / C1, L / C2, L / C3, L / C4, L / C5, L / C6, L / C7, L / C8, L / C9, …), so their variables aren't listed: see each one's error. The other collections are complete. Retry with libraryName or collectionName to read just those.",
+			]);
 		});
 
 		it("figma_get_library_variables has no warnings when every library answers", async () => {
