@@ -11,7 +11,7 @@ import { PLUGIN_NAME } from "./plugin-name.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { FigmaAPI } from "./figma-api.js";
-import { extractFileKey, formatComponentData } from "./figma-api.js";
+import { extractFileKey, formatComponentData, withTimeout } from "./figma-api.js";
 import { formatColorHex } from "./variable-resolution.js";
 import { resolveFormattedVariables, type ResolvedVariables } from "./variable-resolver.js";
 import { cacheGeneration, isVariablesCacheData, setCacheIfCurrent, type VariablesCacheEntry } from "./variables-cache.js";
@@ -152,18 +152,6 @@ interface DesignSystemKit {
  */
 function calculateSizeKB(data: any): number {
 	return JSON.stringify(data).length / 1024;
-}
-
-/**
- * Wrap a promise with a timeout to prevent indefinite hangs
- */
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-	return Promise.race([
-		promise,
-		new Promise<never>((_, reject) =>
-			setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-		),
-	]);
 }
 
 /**

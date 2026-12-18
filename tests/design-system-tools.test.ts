@@ -967,4 +967,46 @@ describe("Design System Kit Tool", () => {
 			expect(data.ai_instruction).toContain("3 styles");
 		});
 	});
+
+	describe("REST time limits (#108)", () => {
+		beforeEach(() => {
+			jest.useFakeTimers({ doNotFake: ["nextTick", "queueMicrotask"] });
+		});
+
+		afterEach(() => {
+			jest.useRealTimers();
+		});
+
+		it("leaves no timer running once a full kit answers", async () => {
+			const tool = server._getTool("figma_get_design_system_kit");
+			const result = await tool.handler({
+				include: ["tokens", "components", "styles"],
+				format: "full",
+				includeImages: true,
+			});
+
+			const data = JSON.parse(result.content[0].text);
+			expect(data.tokens).toBeDefined();
+			expect(data.components).toBeDefined();
+			expect(data.styles).toBeDefined();
+			expect(data.errors ?? []).toHaveLength(0);
+			expect(jest.getTimerCount()).toBe(0);
+		});
+
+		it("leaves no timer running when one request fails at once", async () => {
+			mockApi.getComponents.mockRejectedValue(new Error("Rate limited"));
+
+			const tool = server._getTool("figma_get_design_system_kit");
+			const result = await tool.handler({
+				include: ["tokens", "components"],
+				format: "full",
+				includeImages: false,
+			});
+
+			const data = JSON.parse(result.content[0].text);
+			expect(data.errors).toHaveLength(1);
+			expect(data.errors[0].section).toBe("components");
+			expect(jest.getTimerCount()).toBe(0);
+		});
+	});
 });
