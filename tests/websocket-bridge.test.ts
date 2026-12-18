@@ -286,6 +286,35 @@ describe('FigmaWebSocketServer', () => {
       expect(server.getFileEditorType('not-connected')).toBeUndefined();
     });
 
+    test('a file whose connection closed has no editor type during the grace period, and a command aimed at it is refused', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
+      await server.start();
+
+      const ws = new WebSocket(`ws://localhost:${TEST_PORT}`);
+      const connected = new Promise<void>((res) => server.once('connected', res));
+      await new Promise<void>((res) => ws.on('open', () => res()));
+      ws.send(JSON.stringify({
+        type: 'FILE_INFO',
+        data: { fileKey: 'dev-file', fileName: 'Dev', pluginVersion: BUNDLED, editorType: 'dev' },
+      }));
+      await connected;
+      clients.push(ws);
+      await settle();
+      expect(server.getFileEditorType()).toBe('dev');
+
+      // Switching modes closes the plugin: the server keeps the entry for 5 s in case it reconnects.
+      const disconnected = new Promise<void>((res) => server.once('disconnected', res));
+      await closeClient(ws);
+      await disconnected;
+      expect(server.getActiveFileKey()).toBe('dev-file');
+
+      expect(server.getFileEditorType('dev-file')).toBeUndefined();
+      expect(server.getFileEditorType()).toBeUndefined();
+      await expect(server.sendCommand('PING', {}, 1000, 'dev-file')).rejects.toThrow(
+        server.targetNotConnectedMessage('dev-file'),
+      );
+    });
+
     test('plugin reporting no version is flagged stale', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT, bundledPluginVersion: BUNDLED });
       await server.start();

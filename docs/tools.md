@@ -793,6 +793,24 @@ figma_rename_node({
 })
 ```
 
+### Dev Mode
+
+*Fork addition.* A file open in Dev Mode is read-only for plugins: Figma refuses a plugin that creates a node or sets a property there. So when the file a call would change is open in Dev Mode, the tools that change a file (the create, update and delete tools) are refused before anything is sent. The file checked is the one the call would use, as in [Targeting a file](#targeting-a-file-filekey): its `fileKey`, `tokens.config.json`'s `figmaFile` for the token import, or else the active file. The reply is an error:
+
+```
+[figma-console-mcp] figma_rename_node changes the file, so nothing was sent. This file is open in Dev Mode, which is read-only for plugins. Switch it to Design mode, then run Toko Relay (formerly Figma Desktop Bridge) again, because switching modes closes it, and try again.
+```
+
+These run in Dev Mode all the same:
+- `figma_set_annotations`: Dev Mode lets a plugin write annotations.
+- `figma_post_comment` and `figma_delete_comment`, which go over the REST API.
+- `figma_import_tokens` as a dry run (`dryRun: true` or `strategy: "dry-run"`), which writes nothing.
+- `figma_execute`, which runs its script; a change the script makes fails with Figma's read-only error.
+
+The tools that read, the session tools and `figma_export_tokens` run as usual.
+
+Switching a file between Design mode and Dev Mode closes Toko Relay, so run it again after switching. Until it reconnects, the file isn't connected, and a call aimed at it is refused as not connected.
+
 ### `figma_execute`
 
 **The Power Tool** - Execute any Figma Plugin API code to create designs, modify elements, or perform complex operations.

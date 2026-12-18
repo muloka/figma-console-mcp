@@ -1181,12 +1181,16 @@ export class FigmaWebSocketServer extends EventEmitter {
   }
 
   /**
-   * Editor type ('figma', 'figjam', 'slides', …) of a connected file, or of the
-   * active file when no key is given. Undefined when that file isn't connected.
+   * Editor type ('figma', 'figjam', 'slides', 'dev', …) of a connected file, or
+   * of the active file when no key is given. Undefined when that file isn't
+   * connected, including in the 5 s grace period after its socket closes: the
+   * entry kept then holds the mode the file had, and switching between Design
+   * and Dev Mode closes the plugin, so the new connection reports the new one.
    */
   getFileEditorType(fileKey?: string): string | undefined {
     const key = fileKey ?? this._activeFileKey;
-    return key ? this.clients.get(key)?.fileInfo.editorType : undefined;
+    const client = key ? this.clients.get(key) : undefined;
+    return client?.ws.readyState === WebSocket.OPEN ? client.fileInfo.editorType : undefined;
   }
 
   /**
