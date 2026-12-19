@@ -823,3 +823,35 @@ describe("a set whose recorded collection now has another name", () => {
     expect(updates.map((u: any) => u.variableId)).toEqual(["VariableID:2:10"]);
   });
 });
+
+describe("replace deletes only once every create and update landed (round-2 review: GPT 5)", () => {
+  /** figmaState()'s export with color.primary retyped to `type`, keeping its recorded id. */
+  const retyped = (type: string, value: unknown) =>
+    edit(exportFrom(figmaState(), "FILE")[0].content, (doc) => {
+      doc.theme.radius = { ...doc.theme.color.primary, $type: type, $value: value };
+      delete doc.theme.color.primary;
+    });
+
+  it("doesn't delete the variable a failed create's token recorded, and says why", async () => {
+    const fake = createFakeFigma(figmaState(), {
+      throwOn: (call: any) => (call.method === "createVariable" ? "creation failed" : undefined),
+    });
+    const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+    const { body } = await runImportRaw(handler, { strategy: "replace", payload: retyped("number", 4) });
+    expect(body.applyResult.failed).toBe(1);
+    expect(body.applyResult.deleted).toBe(0);
+    expect(body.applyResult.notRun.phases).toEqual(["delete"]);
+    expect(body.applyResult.notRun.deletes.map((d: any) => d.variableId)).toEqual(["VariableID:1:10"]);
+    expect(body.applyNote).toContain("Under replace, deletes wait until every create and update has landed");
+    expect(fake.snapshot().variables.map((v) => v.id)).toContain("VariableID:1:10");
+  });
+
+  it("still deletes when a TIMING create was only skipped, as the warning says", async () => {
+    const fake = createFakeFigma(figmaState());
+    const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+    const { body } = await runImportRaw(handler, { strategy: "replace", payload: retyped("duration", 200) });
+    expect(body.warnings.join("\n")).toContain("Skipped create for Theme::radius");
+    expect(body.applyResult.deleted).toBe(1);
+    expect(fake.snapshot().variables.map((v) => v.id)).not.toContain("VariableID:1:10");
+  });
+});

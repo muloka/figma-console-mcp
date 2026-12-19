@@ -627,12 +627,20 @@ describe("figma_import_tokens apply errors", () => {
       },
       connector: { failDelete: (id) => (id === "VariableID:1:11" ? "delete refused" : undefined) },
     });
+    // replace's deletes wait once a create or update failed.
     expect(body.applyResult.errors).toEqual([
       { phase: "create", key: "Theme::color.fresh", error: "boom-create" },
       { phase: "update", key: "Theme::color.bg", variableId: "VariableID:1:10", error: "boom-update" },
-      { phase: "delete", key: "Theme::color.fg", variableId: "VariableID:1:11", error: "delete refused" },
     ]);
     expectIdsOnly(body.applyResult.errors);
+    const { body: deleting } = await importInto(payload, {
+      strategy: "replace",
+      connector: { failDelete: (id) => (id === "VariableID:1:11" ? "delete refused" : undefined) },
+    });
+    expect(deleting.applyResult.errors).toEqual([
+      { phase: "delete", key: "Theme::color.fg", variableId: "VariableID:1:11", error: "delete refused" },
+    ]);
+    expectIdsOnly(deleting.applyResult.errors);
 
     // A replace delete with no recorded id: key only. The handler's live
     // snapshot always records ids, so this one calls the delete phase itself.

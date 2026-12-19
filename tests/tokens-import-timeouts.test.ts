@@ -272,25 +272,26 @@ describe("figma_import_tokens after a plugin call that timed out or got no answe
     expect(body.applyNote).toContain("dryRun: true");
   });
 
-  it("a failure the plugin answered that isn't a time-out lets the later phases run", async () => {
+  it("a failure the plugin answered that isn't a time-out lets the update phase run, and replace's deletes wait for every write to land", async () => {
     const { res, body, fake, connector } = await importInto(allThree, allThreeFile, "replace", {
       failExec: (s) => (isCreate(s) ? "Error: in createVariable: boom" : undefined),
     });
 
     expect(res.isError).toBeUndefined();
-    expect(connector.calls.map((c) => c.type)).toEqual(["create", "update", "delete"]);
+    expect(connector.calls.map((c) => c.type)).toEqual(["create", "update"]);
     expect(body.applyResult).toEqual(
       expect.objectContaining({
         created: 0,
         applied: 1,
-        deleted: 1,
+        deleted: 0,
         failed: 1,
         timedOut: false,
-        notRun: { phases: [], deletes: [] },
+        notRun: { phases: ["delete"], deletes: [fgDelete] },
       }),
     );
-    expect(holds(fake, "VariableID:1:11")).toBe(false);
-    expect(body.applyNote).not.toContain("didn't run");
+    expect(holds(fake, "VariableID:1:11")).toBe(true);
+    expect(body.applyNote).toContain("The delete phase didn't run.");
+    expect(body.applyNote).toContain("Under replace, deletes wait until every create and update has landed");
     expect(body.applyNote).not.toContain("didn't answer");
     expect(body.applyNote).not.toContain("dryRun: true");
   });

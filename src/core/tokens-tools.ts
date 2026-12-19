@@ -124,7 +124,7 @@ TARGET FILE: Reads and writes one Figma file per call, \`fileKey\` if given, els
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
-APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. \`scopes: []\` shows a variable in no picker and is written as \`[]\`; \`["ALL_SCOPES"]\` is the default, and the only scoping a BOOLEAN variable accepts. An update that failed after some of its writes landed counts as partly applied. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land.
+APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. \`scopes: []\` shows a variable in no picker and is written as \`[]\`; \`["ALL_SCOPES"]\` is the default, and the only scoping a BOOLEAN variable accepts. An update that failed after some of its writes landed counts as partly applied. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land. Under replace, the deletes also wait when a create or update failed, so a variable the token files moved or retyped isn't deleted before its replacement exists: nothing is deleted, applyResult.notRun lists the deletes, and running the import again once the failures are fixed finishes them.
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file, that variable is in the collection the token set is named after, and its type fits the token's; otherwise it's a new token, and the reply warns.
 
@@ -797,6 +797,8 @@ async function handleImport(
   //    variables; deletes run LAST (and only under strategy "replace").
   let applyResult: ApplyResult | null = null;
   let deleteWarning: string | undefined;
+  // replace's deletes waited because a create or update failed.
+  let deletesHeldByFailures = false;
   // An alias two sets could answer is left unresolved, unless it's only a
   // shared bare path that a Figma token owns by its set-qualified key. Warn
   // once per unresolved key a token's alias uses, the same way in a dry-run,
@@ -993,8 +995,13 @@ async function handleImport(
 
     // 14c. DELETE phase — STRICTLY gated behind strategy "replace". Merge
     //     (the default) never deletes; it only reports Figma-only tokens.
-    //     It stops at its first delete that timed out or got no answer.
-    if (strategy === "replace" && diff.toDelete.length > 0 && acc.stopped) {
+    //     It stops at its first delete that timed out or got no answer. It
+    //     doesn't run once a create or update failed: a token the files
+    //     moved or retyped may have no variable yet, and deleting the one it
+    //     replaces would lose it. Running the import again finishes them.
+    deletesHeldByFailures =
+      strategy === "replace" && diff.toDelete.length > 0 && !acc.stopped && acc.failed + acc.partlyApplied > 0;
+    if (strategy === "replace" && diff.toDelete.length > 0 && (acc.stopped || deletesHeldByFailures)) {
       acc.notRun.phases.push("delete");
       acc.notRun.deletes.push(...deleteTargets(diff.toDelete, figmaDoc));
     } else if (strategy === "replace" && diff.toDelete.length > 0) {
@@ -1103,6 +1110,9 @@ async function handleImport(
                       : null,
                     applyResult.notRun.deletes.length > 0
                       ? `${applyResult.notRun.deletes.length} delete(s) weren't attempted: they're in applyResult.notRun.deletes.`
+                      : null,
+                    deletesHeldByFailures
+                      ? "Under replace, deletes wait until every create and update has landed, and some failed (applyResult.errors), so nothing was deleted. Fix those and run the import again to finish the deletes."
                       : null,
                     failedApply || applyResult.stopped
                       ? "Run the import again with dryRun: true to see what's left."
