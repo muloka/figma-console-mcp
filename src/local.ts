@@ -60,6 +60,7 @@ import { registerTokensTools } from "./core/tokens-tools.js";
 import { tokenToolFileKey } from "./core/tokens/target.js";
 import { MAX_TOOL_RESPONSE_BYTES, withToolIdentity } from "./core/identity.js";
 import { PACKAGE_ROOT } from "./core/resolve-package-root.js";
+import { readServerPackageVersion } from "./core/package-version.js";
 import type { IFigmaConnector } from "./core/figma-connector.js";
 import {
 	FigmaWebSocketServer,
@@ -171,14 +172,9 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
  * which sidecar build it's talking to via peer_info(). Falls back to "0.0.0"
  * if package.json can't be resolved.
  */
-let SERVER_VERSION = "0.0.0";
-try {
-	SERVER_VERSION = JSON.parse(
-		readFileSync(join(PACKAGE_ROOT, "package.json"), "utf-8"),
-	).version;
-} catch (error) {
-	logger.warn({ error }, "Could not read version from package.json");
-}
+const SERVER_VERSION = readServerPackageVersion((error) =>
+	logger.warn({ error }, "Could not read version from package.json"),
+);
 
 /** Instructions shared by both the stdio and HTTP MCP server instances. */
 const MCP_SERVER_INSTRUCTIONS = `## Figma Console MCP - Visual Design Workflow
@@ -3117,15 +3113,7 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 		// token/OAuth error that may have been emitted by a different Figma-related MCP.
 		registerDiagnoseTool(server, {
 			mode: "local",
-			getServerVersion: () => {
-				try {
-					return JSON.parse(
-						readFileSync(join(PACKAGE_ROOT, "package.json"), "utf-8"),
-					).version;
-				} catch {
-					return "0.0.0";
-				}
-			},
+			getServerVersion: () => readServerPackageVersion(),
 			getBundledPluginVersion,
 			getBundledForkPluginRevision,
 			getPluginPath: () => this.getPluginPath(),
