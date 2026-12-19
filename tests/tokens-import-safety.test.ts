@@ -546,6 +546,44 @@ describe("a set whose recorded collection now has another name", () => {
     },
   );
 
+  it("refuses a set two files give different recorded collections, whatever the files' order", async () => {
+    const base = figmaState();
+    const state: FigmaState = {
+      variableCollections: [
+        ...base.variableCollections,
+        { id: "VariableCollectionId:2:1", name: "Brand", modes: [{ modeId: "m2", name: "Default" }], variableIds: ["VariableID:2:10"] },
+      ],
+      variables: [
+        ...base.variables,
+        { id: "VariableID:2:10", name: "ink", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:2:1", valuesByMode: { m2: { r: 1, g: 0, b: 0, a: 1 } } },
+      ],
+    };
+    const both = exportFrom(state, "FILE")[0].content;
+    const theme = edit(both, (doc) => {
+      delete doc.brand;
+    });
+    // A copy of Brand renamed "Theme" in its own file, its figmaCollectionId left behind.
+    const copy = edit(both, (doc) => {
+      delete doc.theme;
+      doc.brand.$extensions["figma-console-mcp"].originalName = "Theme";
+      doc.brand.color = { primary: { ...doc.brand.ink, $value: "#0000ff" } };
+      delete doc.brand.ink;
+    });
+    const files = [
+      { path: "theme.tokens.json", content: theme },
+      { path: "copy.tokens.json", content: copy },
+    ];
+    for (const order of [files, [...files].reverse()]) {
+      const connector = makeMockConnector(state);
+      const handler = captureImportHandlerWith(async () => connector, { isRemoteMode: true });
+      const { res, body } = await runImportRaw(handler, { files: order });
+      expect(res.isError).toBe(true);
+      expect(body.error).toContain('token set "Theme" records the id of the collection "Brand" (VariableCollectionId:2:1)');
+      expect(body.error.match(/token set "Theme" records/g)).toHaveLength(1);
+      expect(connector.calls).toEqual([]);
+    }
+  });
+
   it("imports into the renamed collection once the set's originalName is changed to its name", async () => {
     const fake = createFakeFigma(renamedState());
     const connector = figmaConnector(fake);

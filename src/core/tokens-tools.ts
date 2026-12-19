@@ -660,9 +660,14 @@ async function handleImport(
   //     with another name: the import can't tell whether the set is that
   //     collection (renamed in Figma) or a copy of it, and importing a copy
   //     would overwrite it. Each such set gets the fixes that apply to it.
-  //     Dry-run included.
+  //     Dry-run included. The recorded ids are checked file by file, before
+  //     the merge kept one id per set name: two files can give one set name
+  //     different collections.
   assertSetNamesNameOneCollection(merged, figmaPayload.collections);
-  assertRecordedCollectionsMatchSetNames(merged, figmaPayload.collections);
+  assertRecordedCollectionsMatchSetNames(
+    { sets: documents.flatMap((doc) => doc.sets) },
+    figmaPayload.collections,
+  );
   const strategy: "merge" | "replace" =
     args.strategy === "replace" ? "replace" : "merge";
   const rejectedIds = rejectedRecordedIds(figmaDoc, merged);
@@ -1984,6 +1989,7 @@ function assertSetNamesNameOneCollection(
  * then only the delete-figmaCollectionId fix is offered. An id that names no
  * live collection is no clash: the set goes by its name. Recorded IDs reach
  * here only from files exported from the target (dropUntrustedRecords).
+ * `codeDoc` holds every file's sets unmerged, so a set name can repeat.
  */
 function assertRecordedCollectionsMatchSetNames(
   codeDoc: TokenDocument,
@@ -2011,7 +2017,8 @@ function assertRecordedCollectionsMatchSetNames(
     } else {
       block += `If they're the same collection, change the set's originalName to ${q(rec.name)} in the token files, or rename the collection to ${q(set.name)} in Figma. If the set is a copy meant to become a new collection, delete its figmaCollectionId from the token files instead.`;
     }
-    blocks.push(block);
+    // A set split across files (by mode, say) repeats its clause.
+    if (!blocks.includes(block)) blocks.push(block);
   }
   if (blocks.length === 0) return;
   throw new Error(
