@@ -24,3 +24,11 @@ export function inferFigmaResolvedType(
   if (type === "cubicBezier") return "EASING";
   return "FLOAT"; // dimension, number, fontWeight, etc.
 }
+
+/** Whether a code token of `tokenType` can stand for a Figma variable of `resolvedType` (none recorded: any). */
+export function typeFits(tokenType: string, resolvedType: string | undefined): boolean {
+  if (resolvedType === undefined || resolvedType === "") return true;
+  if (inferFigmaResolvedType(tokenType) === resolvedType) return true;
+  // Export names a FLOAT variable whose name says duration or delay "duration".
+  return tokenType === "duration" && resolvedType === "FLOAT";
+}

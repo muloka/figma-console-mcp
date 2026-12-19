@@ -8,7 +8,7 @@ import { sandboxSafeJson } from "../plugin-script-helpers.js";
 import { buildTokenLookup, isQualifiedOwner } from "./alias-resolver.js";
 import { clamp01, hexToRawRgba } from "./dialect.js";
 import { tokensByDiffKey } from "./pairing.js";
-import { inferFigmaResolvedType } from "./resolved-type.js";
+import { inferFigmaResolvedType, typeFits } from "./resolved-type.js";
 import type { Token, TokenDocument } from "./types.js";
 import { modeValue, tokenValueEqual } from "./value-equality.js";
 
@@ -978,11 +978,15 @@ export interface CreatePlan {
 
 const WRITABLE_RESOLVED_TYPES = new Set(["COLOR", "FLOAT", "STRING", "BOOLEAN"]);
 
-/** The Figma type a create gives a token: its recorded figmaResolvedType when that's one of the six, else inferred from its type. */
+/**
+ * The Figma type a create gives a token: its recorded figmaResolvedType when that's one of the six
+ * and fits the token's type (a record kept after the type changed is the old variable's), else inferred from its type.
+ */
 export function createResolvedType(token: Token): string {
   const recorded = token.extensions?.["figma-console-mcp"]?.figmaResolvedType;
   return typeof recorded === "string" &&
-    ["COLOR", "FLOAT", "STRING", "BOOLEAN", "TIMING", "EASING"].includes(recorded)
+    ["COLOR", "FLOAT", "STRING", "BOOLEAN", "TIMING", "EASING"].includes(recorded) &&
+    typeFits(token.type, recorded)
     ? recorded
     : inferFigmaResolvedType(token.type);
 }

@@ -5,7 +5,7 @@
  * with the same variable the diff renames.
  */
 
-import { inferFigmaResolvedType } from "./resolved-type.js";
+import { typeFits } from "./resolved-type.js";
 import { FIGMA_MCP_EXTENSION_KEY, type Token, type TokenDocument } from "./types.js";
 
 /** Each token of `doc` under its diff key, `<set name>::<dot.path>`. A later duplicate key wins, in the first one's place. */
@@ -24,14 +24,6 @@ function setNamesByDiffKey(doc: TokenDocument): Map<string, string> {
     for (const t of set.tokens) names.set(`${set.name}::${t.path.join(".")}`, set.name);
   }
   return names;
-}
-
-/** Whether a code token of `tokenType` can stand for a Figma variable of `resolvedType` (none recorded: any). */
-function typeFits(tokenType: string, resolvedType: string | undefined): boolean {
-  if (resolvedType === undefined || resolvedType === "") return true;
-  if (inferFigmaResolvedType(tokenType) === resolvedType) return true;
-  // Export names a FLOAT variable whose name says duration or delay "duration".
-  return tokenType === "duration" && resolvedType === "FLOAT";
 }
 
 type Candidate = { key: string; figmaKey: string; reason?: "collection" | "type"; resolvedType?: string };

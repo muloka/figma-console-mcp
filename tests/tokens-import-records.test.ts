@@ -681,6 +681,21 @@ describe("a recorded variableId renames only a variable in the set's own collect
     expect(body.warnings.join("\n")).toContain("Theme::radius (records Theme::color.other, a COLOR variable)");
   });
 
+  it("a token whose type changed since export is created with its new type, not the recorded one", async () => {
+    const connector = makeMockConnector(fileState());
+    const body = await runImport(captureImportHandler(connector), {
+      payload: edit(exportFrom(fileState(), "FILE")[0].content, (doc) => {
+        // Moved to a new name and retyped, keeping the COLOR record it was exported with.
+        doc.theme.radius = { ...doc.theme.color.other, $type: "number", $value: 4 };
+        delete doc.theme.color.other;
+      }),
+    });
+    expect(body.warnings.join("\n")).toContain("Theme::radius (records Theme::color.other, a COLOR variable)");
+    const created = createsOf(connector.calls).flatMap((c: any) => c.existingCollections.flatMap((e: any) => e.variables));
+    expect(created).toEqual([expect.objectContaining({ name: "radius", resolvedType: "FLOAT" })]);
+    expect(body.applyResult.createdButFailed ?? []).toEqual([]);
+  });
+
   it("a FLOAT variable exported as duration still renames by its recorded id", async () => {
     const state: FigmaState = {
       variableCollections: [
