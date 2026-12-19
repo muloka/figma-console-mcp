@@ -77,8 +77,7 @@ export function parseDtcg(input: ParseInput): ParseResult {
 
   // Each top-level group is a TokenSet. Walk it to extract its tokens.
   const sets: TokenSet[] = [];
-  // A set's key in this file → its name's slug and its token paths, for
-  // each key that isn't its name's slug.
+  // Each set's key in this file → its name's slug and its token paths.
   const ownKeys = new Map<string, { slug: string; paths: Set<string> }>();
   for (const [setKey, setNode] of Object.entries(root as DtcgGroup)) {
     if (setKey.startsWith("$")) continue; // $extensions etc.
@@ -90,10 +89,10 @@ export function parseDtcg(input: ParseInput): ParseResult {
     }
     const set = extractSet(setKey, setNode as DtcgGroup, warnings, fileMode);
     const slug = slugifySetName(set.name);
-    if (slug !== setKey) ownKeys.set(setKey, { slug, paths: new Set(set.tokens.map((t) => t.path.join("."))) });
+    ownKeys.set(setKey, { slug, paths: new Set(set.tokens.map((t) => t.path.join("."))) });
     sets.push(set);
   }
-  if (ownKeys.size > 0) {
+  if ([...ownKeys].some(([key, { slug }]) => key !== slug)) {
     for (const set of sets) set.tokens = set.tokens.map((token) => withSlugReferences(token, ownKeys));
   }
 
@@ -165,10 +164,11 @@ function extractSet(
  * this file's sets by its name's slug where the file names it by another
  * key (an originalName changed by hand, or a key written by hand). The rest
  * of the import, and Figma, know a set only by that slug. Only a reference
- * to a token the set holds in this file is rewritten, and only when one key
- * of the file can mean it: any other is left as written, as 0.6.10 read
- * it, since it may name a token in another file, a live collection with
- * that name, or a bare path (Tokens Studio).
+ * to a token the set holds in this file is rewritten, and only when no
+ * other set of the file, keyed by its slug or not, holds it too: any other
+ * is left as written, as 0.6.10 read it, since it may name a token in
+ * another file, a live collection with that name, or a bare path (Tokens
+ * Studio).
  */
 function withSlugReferences(
   token: Token,
@@ -184,6 +184,7 @@ function withSlugReferences(
     );
     if (owners.length !== 1) return value;
     const [key, { slug }] = owners[0];
+    if (key === slug) return value;
     return { ...(value as TokenValue), reference: `{${slug}.${body.slice(key.length + 1)}}` };
   };
   const rewriteAll = <T>(values: Record<string, T>): Record<string, T> =>

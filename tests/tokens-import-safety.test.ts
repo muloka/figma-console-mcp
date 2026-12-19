@@ -713,6 +713,22 @@ describe("a set whose recorded collection now has another name", () => {
       expect(Object.values(link?.valuesByMode ?? {})).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:1:10" }]);
     });
 
+    it("leaves a reference as written when a set keyed by its own slug in the file holds the path too", async () => {
+      const state = figmaState();
+      state.variableCollections.push({ id: "VariableCollectionId:3:1", name: "Brand", modes: [{ modeId: "m3", name: "Default" }], variableIds: ["VariableID:3:10"] });
+      state.variables.push({ id: "VariableID:3:10", name: "primary", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:3:1", valuesByMode: { m3: { r: 0, g: 0, b: 0, a: 1 } } });
+      const fake = createFakeFigma(state);
+      const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+      const payload = JSON.stringify({
+        theme: { $extensions: { "figma-console-mcp": { originalName: "Theme" } }, color: { primary: color("#ff0000") }, link: ref("theme.color.primary") },
+        "theme.color": { $extensions: { "figma-console-mcp": { originalName: "Brand" } }, primary: color("#00ff00") },
+      });
+      const body = await runImport(handler, { payload });
+      expect(body.warnings).toEqual([]);
+      const link = fake.snapshot().variables.find((v) => v.name === "link");
+      expect(Object.values(link?.valuesByMode ?? {})).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:1:10" }]);
+    });
+
     it("keeps a Tokens Studio file's bare path though a set has its first segment as its name", async () => {
       const fake = createFakeFigma(figmaState());
       const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
