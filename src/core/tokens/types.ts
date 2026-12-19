@@ -248,12 +248,6 @@ export interface TokenSet {
     /** Figma collection ID. Set on export; import uses it, when trusted, to pick the collection new variables go into. */
     figmaCollectionId?: string;
     /**
-     * The set's top-level key in the DTCG file it came from, when that isn't
-     * slugifySetName(name): an originalName changed by hand, or a key written
-     * by hand. The file's alias references name the set by this key.
-     */
-    groupKey?: string;
-    /**
      * Source files that contributed tokens to this set. Used by formatters
      * that emit one-file-per-set to derive output filenames, and by parsers
      * to track provenance for conflict reporting.

@@ -615,6 +615,72 @@ describe("a set whose recorded collection now has another name", () => {
     }
   });
 
+  describe("a set keyed in its file by a name that isn't its own", () => {
+    // Theme renamed "Brand" in Figma, and a new, unrelated "Theme" made.
+    const live = (accent?: string): FigmaState => {
+      const base = figmaState();
+      if (accent) base.variables[1] = { ...base.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: accent } } };
+      return {
+        variableCollections: [
+          { ...base.variableCollections[0], name: "Brand" },
+          { id: "VariableCollectionId:3:1", name: "Theme", modes: [{ modeId: "m3", name: "Default" }], variableIds: ["VariableID:3:10"] },
+        ],
+        variables: [
+          ...base.variables,
+          { id: "VariableID:3:10", name: "color/primary", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:3:1", valuesByMode: { m3: { r: 0, g: 0, b: 0, a: 1 } } },
+        ],
+      };
+    };
+    const brandSet = (key: string, tokens: Record<string, unknown>) =>
+      JSON.stringify({ [key]: { $extensions: { "figma-console-mcp": { originalName: "Brand" } }, ...tokens } });
+    const ref = (key: string) => ({ $type: "color", $value: `{${key}}` });
+    const importFiles = async (files: string[], strategy = "merge") => {
+      const fake = createFakeFigma(live());
+      const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+      const body = await runImport(handler, { strategy, files: files.map((content, i) => ({ path: `f${i}.json`, content })) });
+      const alias = (name: string) =>
+        Object.values(
+          fake.snapshot().variables.find((v) => v.name === name && v.variableCollectionId === "VariableCollectionId:1:1")?.valuesByMode ?? {},
+        );
+      return { body, alias };
+    };
+
+    it("doesn't take another file's alias to the live collection with that name", async () => {
+      const legacy = brandSet("theme", { tint: color("#00ff00") });
+      const ordinary = brandSet("brand", { color: { primary: color("#ff0000") }, fresh: ref("theme.color.primary") });
+      for (const files of [[legacy, ordinary], [ordinary, legacy]]) {
+        const { alias } = await importFiles(files);
+        expect(alias("fresh")).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:3:10" }]);
+      }
+    });
+
+    it("gives each file's alias the set its own file means, though both files hold the path", async () => {
+      const legacy = brandSet("theme", { color: { primary: color("#ff0000") }, own: ref("theme.color.primary") });
+      const ordinary = brandSet("brand", { color: { primary: color("#ff0000") }, other: ref("theme.color.primary") });
+      const palette = brandSet("palette", { tint: color("#00ff00") });
+      for (const files of [[legacy, ordinary, palette], [palette, ordinary, legacy]]) {
+        const { alias } = await importFiles(files);
+        expect(alias("own")).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:1:10" }]);
+        expect(alias("other")).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:3:10" }]);
+      }
+    });
+
+    it("rebinds under replace an alias an earlier import pointed at the live collection with the old name", async () => {
+      const aliased = figmaState();
+      aliased.variables[1] = { ...aliased.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "VariableID:1:10" } } };
+      const fixed = edit(exportFrom(aliased, "FILE")[0].content, (doc) => {
+        doc.theme.$extensions["figma-console-mcp"].originalName = "Brand";
+      });
+      const fake = createFakeFigma(live("VariableID:3:10"));
+      const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+      await runImport(handler, { strategy: "replace", payload: fixed });
+      expect(fake.snapshot().variables.find((v) => v.id === "VariableID:1:11")?.valuesByMode.m1).toEqual({
+        type: "VARIABLE_ALIAS",
+        id: "VariableID:1:10",
+      });
+    });
+  });
+
   it("imports into the renamed collection once the set's originalName is changed to its name", async () => {
     const fake = createFakeFigma(renamedState());
     const connector = figmaConnector(fake);

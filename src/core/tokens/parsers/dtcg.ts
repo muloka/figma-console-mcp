@@ -77,6 +77,8 @@ export function parseDtcg(input: ParseInput): ParseResult {
 
   // Each top-level group is a TokenSet. Walk it to extract its tokens.
   const sets: TokenSet[] = [];
+  // A set's key in this file → its name's slug, for each key that isn't.
+  const ownKeys = new Map<string, string>();
   for (const [setKey, setNode] of Object.entries(root as DtcgGroup)) {
     if (setKey.startsWith("$")) continue; // $extensions etc.
     if (!setNode || typeof setNode !== "object") {
@@ -85,7 +87,13 @@ export function parseDtcg(input: ParseInput): ParseResult {
       );
       continue;
     }
-    sets.push(extractSet(setKey, setNode as DtcgGroup, warnings, fileMode));
+    const set = extractSet(setKey, setNode as DtcgGroup, warnings, fileMode);
+    const slug = slugifySetName(set.name);
+    if (slug !== setKey) ownKeys.set(setKey, slug);
+    sets.push(set);
+  }
+  if (ownKeys.size > 0) {
+    for (const set of sets) set.tokens = set.tokens.map((token) => withSlugReferences(token, ownKeys));
   }
 
   return {
@@ -141,23 +149,48 @@ function extractSet(
   // Walk the set's tree, collecting tokens.
   walkGroup(setNode, [], undefined, tokens, modes, warnings, fileMode);
 
-  const name = originalName ?? setKey;
-  // The file's references name the set by its key. A key that isn't the
-  // name's slug (an originalName changed by hand, or a key written by hand)
-  // is kept, so those references still find the set.
-  const groupKey = slugifySetName(name) === setKey ? undefined : setKey;
-  const meta = {
-    ...(figmaCollectionId ? { figmaCollectionId } : {}),
-    ...(groupKey !== undefined ? { groupKey } : {}),
-  };
   return {
-    name,
+    name: originalName ?? setKey,
     description:
       typeof setNode.$description === "string" ? setNode.$description : undefined,
     modes: modes.size > 0 ? [...modes] : ["Default"],
     tokens,
-    meta: Object.keys(meta).length > 0 ? meta : undefined,
+    meta: figmaCollectionId ? { figmaCollectionId } : undefined,
   };
+}
+
+/**
+ * `token` with its references, and its last-export record's, naming each of
+ * this file's sets by its name's slug where the file names it by another
+ * key (an originalName changed by hand, or a key written by hand). The rest
+ * of the import, and Figma, know a set only by that slug. Only the file's
+ * own references are rewritten: another file that uses the key means
+ * whatever that file means by it, such as a live collection with that name.
+ */
+function withSlugReferences(token: Token, ownKeys: Map<string, string>): Token {
+  // Longest key first: "brand.v2.x" is in "brand.v2", not "brand".
+  const keys = [...ownKeys].sort(([a], [b]) => b.length - a.length);
+  const rewrite = (value: unknown): unknown => {
+    if (!value || typeof value !== "object") return value;
+    const reference = (value as TokenValue).reference;
+    if (typeof reference !== "string" || !parseDtcgReference(reference)) return value;
+    const body = reference.slice(1, -1);
+    const own = keys.find(([key]) => body.startsWith(`${key}.`));
+    return own ? { ...(value as TokenValue), reference: `{${own[1]}.${body.slice(own[0].length + 1)}}` } : value;
+  };
+  const rewriteAll = <T>(values: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(values).map(([mode, value]) => [mode, rewrite(value) as T]));
+
+  const copy: Token = { ...token, values: rewriteAll(token.values) };
+  const ext = token.extensions?.[FIGMA_MCP_EXTENSION_KEY];
+  const record: unknown = ext?.lastSyncedValue;
+  if (ext && record && typeof record === "object" && !Array.isArray(record)) {
+    copy.extensions = {
+      ...token.extensions,
+      [FIGMA_MCP_EXTENSION_KEY]: { ...ext, lastSyncedValue: rewriteAll(record as Record<string, TokenValue>) },
+    };
+  }
+  return copy;
 }
 
 function walkGroup(

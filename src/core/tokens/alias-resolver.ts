@@ -190,18 +190,14 @@ function indexTokens(doc: TokenDocument): {
   // Keys under a shared slug that only one collection defines still resolve.
   const qualifiedOwners = new Map<string, TokenLookupEntry[]>();
   for (const set of doc.sets) {
-    // A set parsed from a DTCG file whose key isn't its name's slug is also
-    // indexed under that key, the one the file's own references use.
-    const setKeys = [slugifySetName(set.name), ...(set.meta?.groupKey !== undefined ? [set.meta.groupKey] : [])];
+    const setKey = slugifySetName(set.name);
     for (const token of set.tokens) {
       const bare = token.path.join(".");
       const entry = { setName: set.name, token };
-      for (const setKey of setKeys) {
-        const key = `${setKey}.${bare}`;
-        const qualified = qualifiedOwners.get(key) ?? [];
-        qualified.push(entry);
-        qualifiedOwners.set(key, qualified);
-      }
+      const key = `${setKey}.${bare}`;
+      const qualified = qualifiedOwners.get(key) ?? [];
+      qualified.push(entry);
+      qualifiedOwners.set(key, qualified);
       const owners = bareOwners.get(bare) ?? [];
       owners.push(entry);
       bareOwners.set(bare, owners);
@@ -217,8 +213,7 @@ function indexTokens(doc: TokenDocument): {
       continue;
     }
     clashingKeys.add(key);
-    // The key's set part: the names' slug, or a set's own key in its file.
-    const slug = key.slice(0, key.length - owners[0].token.path.join(".").length - 1);
+    const slug = slugifySetName(names[0]);
     ambiguities.push({
       key,
       bare: false,
