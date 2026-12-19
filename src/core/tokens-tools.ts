@@ -656,15 +656,15 @@ async function handleImport(
 
   // 10. Refuse a set named after two live collections, whatever the strategy
   //     and with or without a recorded id (replace would delete from both
-  //     by name), then one whose trusted collection id and name point to two
-  //     live collections: the diff would pair its tokens by name while
-  //     creates went by id, splitting the set across both. Then one whose
-  //     trusted collection id names a collection that now has another name
-  //     while none has the set's name: a renamed collection and a copied set
-  //     look alike. Dry-run included.
+  //     by name), then one whose trusted collection id names a collection
+  //     with another name: the import can't tell whether the set is that
+  //     collection (renamed in Figma) or a copy of it, and importing a copy
+  //     would overwrite it. Each such set gets the fixes that apply to it.
+  //     Dry-run included.
   assertSetNamesNameOneCollection(merged, figmaPayload.collections);
-  assertCollectionIdsMatchNames(merged, figmaPayload.collections);
-  assertRecordedCollectionsHaveSetNames(merged, figmaPayload.collections);
+  assertRecordedCollectionsMatchSetNames(merged, figmaPayload.collections);
+  const strategy: "merge" | "replace" =
+    args.strategy === "replace" ? "replace" : "merge";
   const rejectedIds = rejectedRecordedIds(figmaDoc, merged);
   if (rejectedIds.length > 0) {
     const shown = rejectedIds
@@ -677,13 +677,11 @@ async function handleImport(
       .join(", ");
     const more = rejectedIds.length - 10;
     parseWarnings.push(
-      `${rejectedIds.length} token(s) record the id of a variable they can't stand for, so each is treated as a new token: ${shown}${more > 0 ? `, and ${more} more` : ""}. A variable keeps its collection and its type, so a recorded id copied from another collection's token, or kept after the token's type changed, can't rename it.`,
+      `${rejectedIds.length} token(s) record the id of a variable they can't stand for, so each is treated as a new token: ${shown}${more > 0 ? `, and ${more} more` : ""}. A variable keeps its collection and its type, so a recorded id copied from another collection's token, or kept after the token's type changed, can't rename it.${strategy === "replace" ? " Under replace, the variable each one records is deleted when its collection is one the token files hold, and its bindings detach." : ""}`,
     );
   }
 
   const dryRun = args.dryRun === true || args.strategy === "dry-run";
-  const strategy: "merge" | "replace" =
-    args.strategy === "replace" ? "replace" : "merge";
 
   // 10b. An opacity written from 0 to 1 is a fraction, and Figma reads a
   //     FLOAT bound to opacity as a percent (#85, decisions 4–7). Each one the
@@ -1953,7 +1951,7 @@ function diffKeysOf(doc: TokenDocument): Set<string> {
  * or more live collections share (Figma allows that). Tokens pair with a
  * collection by name, so the import can't tell which one the set is for, and
  * replace would scope its deletes by that name across both. A set written by
- * hand records no id, so assertCollectionIdsMatchNames doesn't catch it.
+ * hand records no id, so assertRecordedCollectionsMatchSetNames doesn't catch it.
  */
 function assertSetNamesNameOneCollection(
   codeDoc: TokenDocument,
@@ -1975,72 +1973,48 @@ function assertSetNamesNameOneCollection(
 }
 
 /**
- * Refuses, before anything is written, a code set with tokens whose
- * recorded figmaCollectionId names one live collection while a different
- * live collection has the set's name (#86). The diff pairs tokens by set
- * name, but buildCreatePlan puts new variables in the collection the id
- * names, so the import would split the set across the two. Recorded IDs
- * reach here only from files exported from the target (dropUntrustedRecords).
+ * Refuses, before anything is written, a code set with tokens whose trusted
+ * figmaCollectionId names a live collection R with another name than the set's
+ * (#86). The import can't tell whether the set is the collection its id names
+ * (renamed in Figma, or the file's originalName is out of date) or a copy of
+ * it, and importing a copy would overwrite R. The diff pairs tokens by set
+ * name, so a collection that has the set's name is a third party to the id.
+ * A set is surely a copy when another code set with tokens is named after R;
+ * then only the delete-figmaCollectionId fix is offered. An id that names no
+ * live collection is no clash: the set goes by its name. Recorded IDs reach
+ * here only from files exported from the target (dropUntrustedRecords).
  */
-function assertCollectionIdsMatchNames(
-  codeDoc: TokenDocument,
-  collections: Array<{ id: string; name: string }>,
-): void {
-  const clashes: string[] = [];
-  for (const set of codeDoc.sets) {
-    const id = set.meta?.figmaCollectionId;
-    if (set.tokens.length === 0 || id === undefined) continue;
-    const recorded = collections.find((c) => c.id === id);
-    const named = collections.find((c) => c.name === set.name && c.id !== id);
-    if (recorded && named) {
-      clashes.push(
-        `token set ${JSON.stringify(set.name)} records the id of the collection ${JSON.stringify(recorded.name)} (${recorded.id}), while the collection ${JSON.stringify(named.name)} (${named.id}) has the set's name.`,
-      );
-    }
-  }
-  if (clashes.length === 0) return;
-  throw new Error(
-    `[figma-console-mcp] Nothing was imported or changed: ${clashes.join(" ")} ` +
-      "Tokens are matched to a collection by its name, but new variables go into the collection the recorded id names, so the import would split the set across both. " +
-      "Rename one of the collections in Figma, or export the tokens again so the file records the collection it's named after.",
-  );
-}
-
-/**
- * Refuses, before anything is written, a code set with tokens whose recorded
- * figmaCollectionId names a live collection that now has another name while no
- * live collection has the set's name. A renamed collection and a set copied
- * in the file look the same here, and importing a copy would write its values
- * into the collection its id names. (When another collection has the set's
- * name, assertCollectionIdsMatchNames refuses; an id that names no live
- * collection is no clash.)
- */
-function assertRecordedCollectionsHaveSetNames(
+function assertRecordedCollectionsMatchSetNames(
   codeDoc: TokenDocument,
   collections: Array<{ id: string; name: string }>,
 ): void {
   const q = JSON.stringify;
-  const clauses: string[] = [];
-  const fixes: string[] = [];
+  const blocks: string[] = [];
   for (const set of codeDoc.sets) {
     const id = set.meta?.figmaCollectionId;
     if (set.tokens.length === 0 || id === undefined) continue;
     const rec = collections.find((c) => c.id === id);
-    if (!rec || rec.name === set.name || collections.some((c) => c.name === set.name)) continue;
-    clauses.push(
-      `token set ${q(set.name)} records the id of the collection now named ${q(rec.name)} (${rec.id}), and no collection is named ${q(set.name)}`,
-    );
-    fixes.push(
-      `If they're the same collection, change the set's originalName to ${q(rec.name)} in the token files, or rename the collection to ${q(set.name)} in Figma. If the set is a copy meant to become a new collection, delete its figmaCollectionId from the token files instead.`,
-    );
+    if (!rec || rec.name === set.name) continue;
+    const named = collections.find((c) => c.name === set.name && c.id !== rec.id);
+    const copy = codeDoc.sets.some((o) => o !== set && o.tokens.length > 0 && o.name === rec.name);
+    let block =
+      `token set ${q(set.name)} records the id of the collection ${copy || named ? "" : "now named "}${q(rec.name)} (${rec.id})` +
+      (copy ? `, which the token set ${q(rec.name)} in this import is named after` : "") +
+      (named
+        ? `, while the collection ${q(set.name)} (${named.id}) has the set's name. `
+        : `, and no collection is named ${q(set.name)}. `);
+    if (copy) {
+      block += `The set is a copy: delete its figmaCollectionId from the token files, and it imports into ${named ? `the collection ${q(set.name)}` : `a new collection ${q(set.name)}`}.`;
+    } else if (named) {
+      block += `If the set is the collection its id names, change the set's originalName to ${q(rec.name)} in the token files. If it's a copy meant for the collection ${q(set.name)}, delete its figmaCollectionId from the token files instead.`;
+    } else {
+      block += `If they're the same collection, change the set's originalName to ${q(rec.name)} in the token files, or rename the collection to ${q(set.name)} in Figma. If the set is a copy meant to become a new collection, delete its figmaCollectionId from the token files instead.`;
+    }
+    blocks.push(block);
   }
-  if (clauses.length === 0) return;
-  const fix =
-    fixes.length === 1
-      ? fixes[0]
-      : "For each, if they're the same collection, change the set's originalName to the collection's name in the token files, or rename the collection to the set's name in Figma. If a set is a copy meant to become a new collection, delete its figmaCollectionId from the token files instead.";
+  if (blocks.length === 0) return;
   throw new Error(
-    `[figma-console-mcp] Nothing was imported or changed: ${clauses.join("; ")}. ${fix} Both originalName and figmaCollectionId are in the set's $extensions["figma-console-mcp"]. The import can't tell a renamed collection from a copied set, and importing a copy would overwrite the collection its id names.`,
+    `[figma-console-mcp] Nothing was imported or changed: ${blocks.join(" ")} originalName and figmaCollectionId are in the set's $extensions["figma-console-mcp"]; a set with no originalName is named by its key, so add one. The import won't guess which one a set is, because importing a copy into the collection its id names would overwrite that collection.`,
   );
 }
 

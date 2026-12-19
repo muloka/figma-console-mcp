@@ -642,7 +642,74 @@ describe("a set whose recorded collection now has another name", () => {
     expect(res.isError).toBe(true);
     expect(body.error).toContain('token set "Theme" records the id of the collection now named "Brand"');
     expect(body.error).toContain('token set "Spacing" records the id of the collection now named "Space"');
-    expect(body.error).toContain("For each, if they're the same collection");
+    expect(body.error).not.toContain("For each");
+    expect(body.error).toContain('rename the collection to "Spacing" in Figma');
+    expect(body.error).toContain('rename the collection to "Theme" in Figma');
     expect(connector.calls).toEqual([]);
+  });
+
+  it.each([["merge"], ["dry-run"]])(
+    "a copy imported with its original is refused with only the delete-figmaCollectionId fix, under %s",
+    async (strategy) => {
+      const connector = makeMockConnector(figmaState());
+      const handler = captureImportHandlerWith(async () => connector, { isRemoteMode: true });
+      const { res, body } = await runImportRaw(handler, {
+        strategy,
+        payload: edit(exported(), (doc) => {
+          doc["theme-dark"] = JSON.parse(JSON.stringify(doc.theme));
+          doc["theme-dark"].$extensions["figma-console-mcp"].originalName = "Theme Dark";
+        }),
+      });
+      expect(res.isError).toBe(true);
+      expect(body.error).toContain(
+        'records the id of the collection "Theme" (VariableCollectionId:1:1), which the token set "Theme" in this import is named after',
+      );
+      expect(body.error).toContain(
+        'The set is a copy: delete its figmaCollectionId from the token files, and it imports into a new collection "Theme Dark"',
+      );
+      expect(body.error).not.toContain("originalName to");
+      expect(connector.calls).toEqual([]);
+    },
+  );
+
+  it("a copy aimed at an existing collection is refused with the copy fix, and imports there once its id is deleted", async () => {
+    const base = figmaState();
+    const state: FigmaState = {
+      variableCollections: [
+        ...base.variableCollections,
+        { id: "VariableCollectionId:2:1", name: "Theme Dark", modes: [{ modeId: "m2", name: "Default" }], variableIds: ["VariableID:2:10"] },
+      ],
+      variables: [
+        ...base.variables,
+        { id: "VariableID:2:10", name: "color/primary", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:2:1", valuesByMode: { m2: { r: 0, g: 0, b: 0, a: 1 } } },
+      ],
+    };
+    const file = (keepId: boolean) =>
+      edit(exported(), (doc) => {
+        doc["theme-dark"] = doc.theme;
+        delete doc.theme;
+        doc["theme-dark"].$extensions["figma-console-mcp"].originalName = "Theme Dark";
+        if (!keepId) delete doc["theme-dark"].$extensions["figma-console-mcp"].figmaCollectionId;
+        delete doc["theme-dark"].color.accent;
+        doc["theme-dark"].color.primary.$value = "#111111";
+      });
+    const refused = makeMockConnector(state);
+    const { res, body } = await runImportRaw(captureImportHandlerWith(async () => refused, { isRemoteMode: true }), { payload: file(true) });
+    expect(res.isError).toBe(true);
+    expect(body.error).toContain(
+      'If it\'s a copy meant for the collection "Theme Dark", delete its figmaCollectionId from the token files instead',
+    );
+    expect(body.error).toContain('change the set\'s originalName to "Theme" in the token files');
+    expect(body.error).not.toMatch(/export the tokens again/);
+    expect(refused.calls).toEqual([]);
+
+    const ok = makeMockConnector(state);
+    // The file's records are Theme's, so its value reads as a conflict with the live "Theme Dark".
+    await runImport(captureImportHandlerWith(async () => ok, { isRemoteMode: true }), {
+      payload: file(false),
+      onConflict: "code-wins",
+    });
+    const updates = ok.calls.filter((c) => c.type === "update").flatMap((c) => c.detail);
+    expect(updates.map((u: any) => u.variableId)).toEqual(["VariableID:2:10"]);
   });
 });

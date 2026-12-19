@@ -454,7 +454,8 @@ describe("figma_import_tokens trusts recorded IDs only from the target file", ()
       expect(body.error).toContain('token set "Brand"');
       expect(body.error).toContain('"Theme" (VariableCollectionId:1:1)');
       expect(body.error).toContain('"Brand" (VariableCollectionId:2:1)');
-      expect(body.error).toMatch(/[Rr]ename one[^]*export/);
+      expect(body.error).toContain('change the set\'s originalName to "Theme" in the token files');
+      expect(body.error).toContain("If it's a copy meant for the collection \"Brand\"");
       expect(connector.calls).toEqual([]);
     }
 
@@ -658,6 +659,19 @@ describe("a recorded variableId renames only a variable in the set's own collect
     expect(body.warnings.join("\n")).toContain("Theme::other (records Spacing::gap, in another collection)");
   });
 
+  it("under replace the rejected-ids warning says the recorded variable is deleted; under merge it doesn't", async () => {
+    const sentence = "Under replace, the variable each one records is deleted when its collection is one the token files hold, and its bindings detach.";
+    for (const strategy of ["replace", "merge"]) {
+      const connector = makeMockConnector(twoSets());
+      const body = await runImport(captureImportHandler(connector), {
+        strategy,
+        payload: themeWithOther("VariableID:2:10", { $type: "number", $value: 55 }),
+      });
+      const warning = body.warnings.find((w: string) => /can't stand for/.test(w));
+      expect(warning.endsWith(sentence)).toBe(strategy === "replace");
+    }
+  });
+
   it("a recorded variableId of a variable whose type the token can't be is a create", async () => {
     const state = fileState();
     state.variables = [
@@ -738,7 +752,6 @@ describe("a recorded variableId renames only a variable in the set's own collect
     ]);
   });
 });
-
 
 // ============================================================================
 // mergeDocuments: per-mode provenance (Review Focus 2 and 3)

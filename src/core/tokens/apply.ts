@@ -998,15 +998,14 @@ export function createResolvedType(token: Token): string {
  *     carrying the set's FULL mode list. A set's existing collection is
  *     chosen by name only: the import keeps a set's figmaCollectionId only
  *     from a file exported from this Figma file, and refuses one that names
- *     a collection with another name (assertRecordedCollectionsHaveSetNames,
- *     assertCollectionIdsMatchNames), so after those refusals an id names
+ *     a collection with another name (assertRecordedCollectionsMatchSetNames), so after those refusals an id names
  *     the set's own collection anyway, and a set is never sent to a
  *     collection with another name here.
  *   - Variables missing from an existing collection go to that collection,
  *     with values pre-resolved to modeIds; values for modes the collection
  *     doesn't have are skipped with a warning.
- *   - resolvedType honors $extensions.figmaResolvedType when recorded, else
- *     falls back to inferFigmaResolvedType. TIMING/EASING variables are
+ *   - resolvedType honors $extensions.figmaResolvedType when recorded and it
+ *     fits the token's type, else falls back to inferFigmaResolvedType. TIMING/EASING variables are
  *     skipped with a warning — the Figma Plugin API cannot create them.
  *   - Literal values convert via tokenValueToFigma (both DTCG dialects);
  *     alias values resolve via the alias-ID resolver (existing target →
