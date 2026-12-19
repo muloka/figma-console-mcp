@@ -973,12 +973,55 @@ describe("replace deletes only once every create and update landed (round-2 revi
     expect(fake.snapshot().variables.map((v) => v.id)).toContain("VariableID:1:10");
   });
 
-  it("still deletes when a TIMING create was only skipped, as the warning says", async () => {
-    const fake = createFakeFigma(figmaState());
+  it("waits when a created variable's value failed in one of its modes", async () => {
+    const twoModes = (): FigmaState => {
+      const state = figmaState();
+      state.variableCollections[0].modes.push({ modeId: "m2", name: "Dark" });
+      for (const v of state.variables) v.valuesByMode.m2 = v.valuesByMode.m1;
+      return state;
+    };
+    const files = exportFrom(twoModes(), "FILE", { splitByMode: true }).map((o) => ({
+      ...o,
+      content: edit(o.content, (doc) => {
+        doc.theme.radius = { ...doc.theme.color.primary, $type: "number", $value: 4 };
+        delete doc.theme.color.primary;
+      }),
+    }));
+    const fake = createFakeFigma(twoModes(), {
+      throwOn: (call: any) => (call.method === "setValueForMode" && call.modeId === "m2" ? "write failed" : undefined),
+    });
     const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
-    const { body } = await runImportRaw(handler, { strategy: "replace", payload: retyped("duration", 200) });
-    expect(body.warnings.join("\n")).toContain("Skipped create for Theme::radius");
-    expect(body.applyResult.deleted).toBe(1);
-    expect(fake.snapshot().variables.map((v) => v.id)).not.toContain("VariableID:1:10");
+    const { body } = await runImportRaw(handler, { strategy: "replace", files });
+    expect(body.applyResult.created).toBe(1);
+    expect(body.applyResult.errors).toEqual([expect.objectContaining({ modeId: "m2" })]);
+    expect(body.applyResult.deleted).toBe(0);
+    expect(body.applyResult.notRun.deletes.map((d: any) => d.variableId)).toEqual(["VariableID:1:10"]);
+    expect(body.applyNote).toContain("Under replace, deletes wait until every create and update has landed");
+    expect(fake.snapshot().variables.map((v) => v.id)).toContain("VariableID:1:10");
+  });
+
+  it("keeps the variable a token records when Figma can't create the token, and deletes the rest", async () => {
+    const payload = edit(retyped("duration", 200), (doc) => {
+      delete doc.theme.color.accent;
+    });
+    for (const dryRun of [true, false]) {
+      const fake = createFakeFigma(figmaState());
+      const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+      const { body } = await runImportRaw(handler, { strategy: "replace", dryRun, payload });
+      const warnings = body.warnings.join("\n");
+      if (!dryRun) expect(warnings).toContain("Skipped create for Theme::radius");
+      expect(warnings).toContain("Theme::color.primary (recorded by Theme::radius)");
+      expect(warnings).toContain("remove that token's recorded variableId");
+      // The rejected-id warning doesn't name it as due to be deleted.
+      expect(warnings).not.toContain("due to be deleted");
+      expect(body.diff.summary.toDelete).toBe(1);
+      const ids = fake.snapshot().variables.map((v) => v.id);
+      expect(ids).toContain("VariableID:1:10");
+      if (!dryRun) {
+        expect(body.applyResult.deleted).toBe(1);
+        expect(body.applyResult.notRun.deletes).toEqual([]);
+        expect(ids).not.toContain("VariableID:1:11");
+      }
+    }
   });
 });

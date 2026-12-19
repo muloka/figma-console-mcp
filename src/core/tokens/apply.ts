@@ -994,6 +994,11 @@ export function createResolvedType(token: Token): string {
     : inferFigmaResolvedType(token.type);
 }
 
+/** True when the Plugin API can create `token`'s variable (not a Timing or Easing one). */
+export function isCreatable(token: Token): boolean {
+  return WRITABLE_RESOLVED_TYPES.has(createResolvedType(token));
+}
+
 /**
  * Translate the diff's toCreate entries into a CreatePlan.
  *

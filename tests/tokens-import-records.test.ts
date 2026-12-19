@@ -679,15 +679,20 @@ describe("a recorded variableId renames only a variable in the set's own collect
     });
     const replaced = await runImport(captureImportHandler(makeMockConnector(fileState())), { strategy: "replace", payload: retyped });
     const deleteNote =
-      "Under replace, 1 variable(s) they record are deleted once every create and update has landed, and their bindings detach: Theme::color.primary.";
+      "Under replace, 1 variable(s) they record are due to be deleted, and their bindings detach once they are: Theme::color.primary.";
     expect(rejectedWarning(replaced)).toContain(deleteNote);
     expect(replaced.applyResult.deleted).toBe(1);
     // A create that fails holds the delete, and the warning doesn't say it ran.
+    // Nor when the delete itself fails (round-2 re-check 2: GPT E).
     const failing = createFakeFigma(fileState(), { throwOn: (call) => (call.method === "createVariable" ? "create failed" : undefined) });
     const held = (await runImportRaw(captureImportHandler(figmaConnector(failing)), { strategy: "replace", payload: retyped })).body;
     expect(rejectedWarning(held)).toContain(deleteNote);
     expect(held.applyResult.notRun.deletes).toEqual([expect.objectContaining({ key: "Theme::color.primary" })]);
     expect(failing.snapshot().variables.map((v) => v.name)).toContain("color/primary");
+    const refusing = createFakeFigma(fileState(), { throwOn: (call) => (call.method === "removeVariable" ? "refused" : undefined) });
+    const unremoved = (await runImportRaw(captureImportHandler(figmaConnector(refusing)), { strategy: "replace", payload: retyped })).body;
+    expect(rejectedWarning(unremoved)).toContain(deleteNote);
+    expect(unremoved.applyResult).toMatchObject({ created: 1, deleted: 0 });
     const merged = await runImport(captureImportHandler(makeMockConnector(fileState())), { strategy: "merge", payload: retyped });
     expect(rejectedWarning(merged)).not.toContain("Under replace");
 

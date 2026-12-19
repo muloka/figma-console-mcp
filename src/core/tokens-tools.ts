@@ -68,6 +68,7 @@ import {
   buildUpdatePayloads,
   composedSkipWarnings,
   deleteTargets,
+  isCreatable,
   makeAliasIdResolver,
   nothingWritten,
   type ApplyError,
@@ -124,7 +125,7 @@ TARGET FILE: Reads and writes one Figma file per call, \`fileKey\` if given, els
 
 ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata preservation). Tokens Studio JSON, CSS custom properties, Tailwind v4 @theme, SCSS, and Style Dictionary v3 are scaffolded but return a NotImplementedError — convert to DTCG first via figma_export_tokens or hand-author DTCG. Use \`format: "auto"\` to sniff the input.
 
-APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. \`scopes: []\` shows a variable in no picker and is written as \`[]\`; \`["ALL_SCOPES"]\` is the default, and the only scoping a BOOLEAN variable accepts. An update that failed after some of its writes landed counts as partly applied. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land. Under replace, the deletes also wait when a create or update failed, so a variable the token files moved or retyped isn't deleted before its replacement exists: nothing is deleted, applyResult.notRun lists the deletes, and running the import again once the failures are fixed finishes them.
+APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. \`scopes: []\` shows a variable in no picker and is written as \`[]\`; \`["ALL_SCOPES"]\` is the default, and the only scoping a BOOLEAN variable accepts. An update that failed after some of its writes landed counts as partly applied. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land. Under replace, the deletes also wait when a create or update failed, even in one mode, so a variable the token files moved or retyped isn't deleted before its replacement exists: nothing is deleted, applyResult.notRun lists the deletes, and running the import again once the failures are fixed finishes them. A variable whose id a token records is kept, with a warning, when the Plugin API can't create that token (Timing or Easing).
 
 DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file, that variable is in the collection the token set is named after, and its type fits the token's; otherwise it's a new token, and the reply warns.
 
@@ -683,8 +684,12 @@ async function handleImport(
   //     Pairing doesn't read values, so the deletes come out the same.
   const deletedIds = new Set<string>();
   if (strategy === "replace") {
-    const { kept: deletes } = scopeDeletes(computeDiffPlan(figmaDoc, merged).toDelete, figmaDoc, merged, unwritableKeys);
-    for (const del of deleteTargets(deletes, figmaDoc)) if (del.variableId) deletedIds.add(del.variableId);
+    const plan = computeDiffPlan(figmaDoc, merged);
+    const kept = recordedByUncreatable(plan.toCreate, merged);
+    const { kept: deletes } = scopeDeletes(plan.toDelete, figmaDoc, merged, unwritableKeys);
+    for (const del of deleteTargets(deletes, figmaDoc)) {
+      if (del.variableId && !kept.has(del.variableId)) deletedIds.add(del.variableId);
+    }
   }
   if (rejectedIds.length > 0) {
     const shown = rejectedIds
@@ -707,7 +712,7 @@ async function handleImport(
     });
     const deletedNote =
       deleted.length > 0
-        ? ` Under replace, ${deleted.length} variable(s) they record are deleted once every create and update has landed, and their bindings detach: ${deleted.slice(0, 10).join(", ")}${deleted.length > 10 ? `, and ${deleted.length - 10} more` : ""}.`
+        ? ` Under replace, ${deleted.length} variable(s) they record are due to be deleted, and their bindings detach once they are: ${deleted.slice(0, 10).join(", ")}${deleted.length > 10 ? `, and ${deleted.length - 10} more` : ""}.`
         : "";
     parseWarnings.push(
       `${rejectedIds.length} token(s) record the id of a variable they can't stand for, so each is treated as a new token: ${shown}${more > 0 ? `, and ${more} more` : ""}. A variable keeps its collection and its type, so a recorded id copied from another collection's token, or kept after the token's type changed, can't rename it.${deletedNote}`,
@@ -760,6 +765,22 @@ async function handleImport(
   //     told what was left out.
   const { kept: scopedDeletes, outOfScope } = scopeDeletes(diff.toDelete, figmaDoc, merged, unwritableKeys);
   diff.toDelete = scopedDeletes;
+  // A variable whose id a token records stays when the Plugin API can't
+  // create that token: deleting it would leave nothing in its place, and
+  // running the import again wouldn't change that.
+  if (strategy === "replace") {
+    const recordedBy = recordedByUncreatable(diff.toCreate, codeDoc);
+    const kept = deleteTargets(diff.toDelete, figmaDoc).filter((t) => t.variableId && recordedBy.has(t.variableId));
+    if (kept.length > 0) {
+      const keptKeys = new Set(kept.map((t) => t.key));
+      diff.toDelete = diff.toDelete.filter((e) => !keptKeys.has(e.path));
+      parseWarnings.push(
+        `Under replace, ${kept.length} variable(s) the token files no longer name are kept: each is recorded by a token the Figma Plugin API can't create (it makes only BOOLEAN, COLOR, FLOAT and STRING variables), so deleting it would leave nothing in its place: ${kept
+          .map((t) => `${t.key} (recorded by ${recordedBy.get(t.variableId!)})`)
+          .join(", ")}. To delete one, remove that token's recorded variableId, or give the token a type Figma can create.`,
+      );
+    }
+  }
   if (outOfScope.length > 0) {
     const setByDiffKey = setNameByDiffKey(figmaDoc);
     const skippedSets = [...new Set(outOfScope.map((e) => setByDiffKey.get(e.path) ?? e.path))];
@@ -1000,7 +1021,10 @@ async function handleImport(
     //     moved or retyped may have no variable yet, and deleting the one it
     //     replaces would lose it. Running the import again finishes them.
     deletesHeldByFailures =
-      strategy === "replace" && diff.toDelete.length > 0 && !acc.stopped && acc.failed + acc.partlyApplied > 0;
+      strategy === "replace" &&
+      diff.toDelete.length > 0 &&
+      !acc.stopped &&
+      (acc.failed + acc.partlyApplied > 0 || acc.errors.length > 0 || createValueErrors.length > 0);
     if (strategy === "replace" && diff.toDelete.length > 0 && (acc.stopped || deletesHeldByFailures)) {
       acc.notRun.phases.push("delete");
       acc.notRun.deletes.push(...deleteTargets(diff.toDelete, figmaDoc));
@@ -1650,6 +1674,22 @@ const OWN_EXPORT_HEADER_OPENING =
  */
 function hasOwnExportHeader(content: string): boolean {
   return OWN_EXPORT_HEADER_OPENING.test(stripBom(content));
+}
+
+/**
+ * The variables a token records, by id, when the import would create that
+ * token and the Plugin API can't (a Timing or Easing type): each id → the
+ * recording token's diff key. Replace keeps those variables.
+ */
+function recordedByUncreatable(toCreate: Array<{ path: string }>, codeDoc: TokenDocument): Map<string, string> {
+  const codeTokens = tokensByDiffKey(codeDoc);
+  const recordedBy = new Map<string, string>();
+  for (const entry of toCreate) {
+    const token = codeTokens.get(entry.path);
+    const id = token?.extensions?.[FIGMA_MCP_EXTENSION_KEY]?.variableId;
+    if (token && typeof id === "string" && !isCreatable(token)) recordedBy.set(id, entry.path);
+  }
+  return recordedBy;
 }
 
 /**
