@@ -25,7 +25,7 @@ import type {
   TokenValue,
 } from "../types.js";
 import { FIGMA_MCP_EXTENSION_KEY } from "../types.js";
-import { parseDtcgReference } from "../alias-resolver.js";
+import { parseDtcgReference, slugifySetName } from "../alias-resolver.js";
 import type { ParseInput, ParseResult } from "./index.js";
 
 interface DtcgGroup {
@@ -141,13 +141,22 @@ function extractSet(
   // Walk the set's tree, collecting tokens.
   walkGroup(setNode, [], undefined, tokens, modes, warnings, fileMode);
 
+  const name = originalName ?? setKey;
+  // The file's references name the set by its key. A key that isn't the
+  // name's slug (an originalName changed by hand, or a key written by hand)
+  // is kept, so those references still find the set.
+  const groupKey = slugifySetName(name) === setKey ? undefined : setKey;
+  const meta = {
+    ...(figmaCollectionId ? { figmaCollectionId } : {}),
+    ...(groupKey !== undefined ? { groupKey } : {}),
+  };
   return {
-    name: originalName ?? setKey,
+    name,
     description:
       typeof setNode.$description === "string" ? setNode.$description : undefined,
     modes: modes.size > 0 ? [...modes] : ["Default"],
     tokens,
-    meta: figmaCollectionId ? { figmaCollectionId } : undefined,
+    meta: Object.keys(meta).length > 0 ? meta : undefined,
   };
 }
 

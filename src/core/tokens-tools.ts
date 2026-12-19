@@ -2060,6 +2060,9 @@ export function mergeDocuments(docs: TokenDocument[]): TokenDocument {
       if (existing.meta?.figmaCollectionId === undefined && set.meta?.figmaCollectionId !== undefined) {
         existing.meta = { ...existing.meta, figmaCollectionId: set.meta.figmaCollectionId };
       }
+      if (existing.meta?.groupKey === undefined && set.meta?.groupKey !== undefined) {
+        existing.meta = { ...existing.meta, groupKey: set.meta.groupKey };
+      }
       // Dedupe by path: tokens with the same path merge their values.
       // Critical for splitByMode output where each file has the same tokens
       // with a different mode's value, and the import needs to reassemble

@@ -584,6 +584,37 @@ describe("a set whose recorded collection now has another name", () => {
     }
   });
 
+  it("keeps the file's aliases in their own set once originalName is changed, though another live collection now has the old name", async () => {
+    const aliased = figmaState();
+    aliased.variables[1] = { ...aliased.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "VariableID:1:10" } } };
+    const file = exportFrom(aliased, "FILE")[0].content;
+    expect(JSON.parse(file).theme.color.accent.$value).toBe("{theme.color.primary}");
+    // Theme renamed "Brand" in Figma, and a new, unrelated "Theme" made.
+    const live = (): FigmaState => ({
+      variableCollections: [
+        { ...aliased.variableCollections[0], name: "Brand" },
+        { id: "VariableCollectionId:3:1", name: "Theme", modes: [{ modeId: "m3", name: "Default" }], variableIds: ["VariableID:3:10"] },
+      ],
+      variables: [
+        ...aliased.variables,
+        { id: "VariableID:3:10", name: "color/primary", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:3:1", valuesByMode: { m3: { r: 0, g: 0, b: 0, a: 1 } } },
+      ],
+    });
+    const fixed = edit(file, (doc) => {
+      doc.theme.$extensions["figma-console-mcp"].originalName = "Brand";
+      doc.theme.color.fresh = { $type: "color", $value: "{theme.color.primary}" };
+    });
+    for (const strategy of ["replace", "merge"]) {
+      const fake = createFakeFigma(live());
+      const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+      await runImport(handler, { strategy, payload: fixed });
+      const byName = (name: string) =>
+        fake.snapshot().variables.find((v) => v.name === name && v.variableCollectionId === "VariableCollectionId:1:1");
+      expect(byName("color/accent")?.valuesByMode.m1).toEqual({ type: "VARIABLE_ALIAS", id: "VariableID:1:10" });
+      expect(Object.values(byName("color/fresh")?.valuesByMode ?? {})).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:1:10" }]);
+    }
+  });
+
   it("imports into the renamed collection once the set's originalName is changed to its name", async () => {
     const fake = createFakeFigma(renamedState());
     const connector = figmaConnector(fake);
