@@ -1139,7 +1139,7 @@ async function handleImport(
                       ? `${applyResult.notRun.deletes.length} delete(s) weren't attempted: they're in applyResult.notRun.deletes.`
                       : null,
                     deletesHeldByFailures
-                      ? "Under replace, deletes wait until every create and update has landed, and some failed (applyResult.errors), so nothing was deleted. Fix those and run the import again to finish the deletes."
+                      ? "Under replace, deletes wait until every create and update has landed, and some didn't (applyResult.errors), so nothing was deleted. Fix those and run the import again to finish the deletes."
                       : null,
                     failedApply || applyResult.stopped
                       ? "Run the import again with dryRun: true to see what's left."

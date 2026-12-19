@@ -1089,6 +1089,24 @@ describe("replace deletes only once every create and update landed (round-2 revi
     expect(fake.snapshot().variables.map((v) => v.id)).toContain("VariableID:1:10");
   });
 
+  it("waits when a create's scopes failed, and doesn't call that a failed value", async () => {
+    const fake = createFakeFigma(figmaState(), {
+      throwOn: (call: any) => (call.method === "setScopes" ? "refused" : undefined),
+    });
+    const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+    const payload = JSON.stringify({
+      theme: {
+        $extensions: { "figma-console-mcp": { originalName: "Theme" } },
+        size: { $type: "number", $value: 4, $extensions: { "figma-console-mcp": { scopes: ["OPACITY"] } } },
+      },
+    });
+    const { body } = await runImportRaw(handler, { strategy: "replace", payload });
+    expect(body.applyResult).toMatchObject({ created: 1, failed: 0, deleted: 0 });
+    expect(body.applyResult.notRun.deletes).toHaveLength(2);
+    expect(body.applyNote).toContain("deletes wait until every create and update has landed, and some didn't (applyResult.errors)");
+    expect(body.applyNote).not.toContain("some failed");
+  });
+
   it("keeps the variable a token records when Figma can't create the token, and deletes the rest", async () => {
     const payload = edit(retyped("duration", 200), (doc) => {
       delete doc.theme.color.accent;
