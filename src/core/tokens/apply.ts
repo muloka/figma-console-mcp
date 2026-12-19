@@ -177,9 +177,11 @@ export function makeAliasIdResolver(
 ): (reference: string) => AliasIdResolution {
   // Keys the code document can't answer because two sets could (a bare path
   // in several sets, or a `<slug>.<path>` two same-slug sets both define).
-  // Such a reference never falls back to the live Figma lookup: that could
-  // find one unique match and bind the alias to the wrong collection.
-  // handleImport warns about the ones a token uses (ambiguousAliasWarnings).
+  // Such a reference doesn't fall back to the live Figma lookup's match,
+  // which could be the one of several that's in the wrong collection. The
+  // one exception is a key that's only a shared bare path: a Figma token
+  // whose set-qualified key is that text still owns it (below).
+  // handleImport warns about the rest a token uses (ambiguousAliasWarnings).
   const ambiguous = new Set<string>();
   const bareAmbiguous = new Set<string>();
   const codeLookup = buildTokenLookup(codeDoc, undefined, ambiguous, bareAmbiguous);
@@ -205,8 +207,9 @@ export function makeAliasIdResolver(
     // An ambiguous reference never binds to a bare-path match, but a Figma
     // token whose set-qualified key is this text owns it, as in 0.6.10.
     if (ambiguous.has(bare)) {
-      // (Not a `<slug>.<path>` two same-slug sets both define: Figma's one
-      // match there could be the wrong collection.)
+      // (Not a `<slug>.<path>` two same-slug sets both define, even when it's
+      // also a shared bare path: Figma's one match there could be the wrong
+      // collection. bareAmbiguous leaves those keys out.)
       const owner = bareAmbiguous.has(bare) ? figmaLookup.get(bare) : undefined;
       const ownerId = isQualifiedOwner(owner, bare)
         ? owner?.token.extensions?.["figma-console-mcp"]?.variableId

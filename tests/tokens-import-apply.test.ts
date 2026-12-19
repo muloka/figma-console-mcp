@@ -453,8 +453,44 @@ describe("import apply phase — a set-qualified alias whose target only Figma h
   });
 
   it("keeps {color.blue} unresolved and warned: Figma has only the bare-path match", () => {
-    expect(resolve("{color.blue}")).toBeNull();
-    expect(ambiguousAliasWarnings(codeDoc, figmaDoc).some((w) => w.includes('"color.blue"'))).toBe(true);
+    // Figma holds Light but not Dark, so its lookup answers color.blue with
+    // Light's token by bare path, not by a set-qualified key of that text.
+    const lightOnly: TokenDocument = { sets: [figmaDoc.sets[0], light] };
+    const resolveLightOnly = makeAliasIdResolver(lightOnly, codeDoc, new Set(), new Map());
+    expect(resolveLightOnly("{color.blue}")).toBeNull();
+    expect(ambiguousAliasWarnings(codeDoc, lightOnly).some((w) => w.includes('"color.blue"'))).toBe(true);
+  });
+});
+
+describe("import apply phase — a key ambiguous both as a shared bare path and as a same-slug clash", () => {
+  const live = (id: string) => ({ "figma-console-mcp": { variableId: id } });
+  const tok = (path: string[], id: string, reference?: string) => ({
+    path,
+    type: "color" as const,
+    values: { Default: reference ? { reference } : { literal: "#FF0000" } },
+    extensions: live(id),
+  });
+  // {brand-light.x} is the set-qualified key "Brand/Light" and "Brand Light"
+  // both define, and the bare path A and B share. Figma holds only "Brand Light".
+  const brandSlash = { name: "Brand/Light", modes: ["Default"], tokens: [tok(["x"], "VariableID:bs:x")] };
+  const brandSpace = { name: "Brand Light", modes: ["Default"], tokens: [tok(["x"], "VariableID:bl:x")] };
+  const a = {
+    name: "A",
+    modes: ["Default"],
+    tokens: [tok(["brand-light", "x"], "VariableID:a:x"), tok(["link"], "VariableID:a:link", "{brand-light.x}")],
+  };
+  const b = { name: "B", modes: ["Default"], tokens: [tok(["brand-light", "x"], "VariableID:b:x")] };
+  const codeDoc: TokenDocument = { sets: [brandSlash, brandSpace, a, b] };
+  const figmaDoc: TokenDocument = { sets: [brandSpace] };
+
+  it("leaves {brand-light.x} unresolved, as its warning says, though Figma holds one of the clashing collections", () => {
+    const resolve = makeAliasIdResolver(figmaDoc, codeDoc, new Set(), new Map());
+    expect(resolve("{brand-light.x}")).toBeNull();
+    expect(
+      ambiguousAliasWarnings(codeDoc, figmaDoc).some((w) =>
+        w.includes("the alias reference {brand-light.x} is ambiguous and will not resolve"),
+      ),
+    ).toBe(true);
   });
 });
 

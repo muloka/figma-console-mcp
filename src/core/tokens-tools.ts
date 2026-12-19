@@ -779,10 +779,11 @@ async function handleImport(
   //    variables; deletes run LAST (and only under strategy "replace").
   let applyResult: ApplyResult | null = null;
   let deleteWarning: string | undefined;
-  // An alias two sets could answer is left unresolved (the resolver never
-  // falls back to Figma for it). Warn once per such key a token's alias
-  // uses, the same way in a dry-run, an ask stop and an apply. Paths that
-  // collections merely share, as per-brand collections do, aren't warned.
+  // An alias two sets could answer is left unresolved, unless it's only a
+  // shared bare path that a Figma token owns by its set-qualified key. Warn
+  // once per unresolved key a token's alias uses, the same way in a dry-run,
+  // an ask stop and an apply. Paths that collections merely share, as
+  // per-brand collections do, aren't warned.
   parseWarnings.push(...ambiguousAliasWarnings(codeDoc, figmaDoc));
 
   // Slim the diff for the response: full entries blow past LLM context for

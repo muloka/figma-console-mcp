@@ -605,7 +605,7 @@ describe("a set whose recorded collection now has another name", () => {
     );
   });
 
-  it("refuses two clashing sets with the generic fixes", async () => {
+  it("refuses two sets whose collections were both renamed, giving each set its own fixes", async () => {
     const base = figmaState();
     const state: FigmaState = {
       variableCollections: [
@@ -710,6 +710,47 @@ describe("a set whose recorded collection now has another name", () => {
       onConflict: "code-wins",
     });
     const updates = ok.calls.filter((c) => c.type === "update").flatMap((c) => c.detail);
+    expect(updates.map((u: any) => u.variableId)).toEqual(["VariableID:2:10"]);
+  });
+
+  it("a copy in an existing collection keeps the collection's value for a token it didn't change, until that token's lastSyncedValue is deleted", async () => {
+    const base = figmaState();
+    const state: FigmaState = {
+      variableCollections: [
+        ...base.variableCollections,
+        { id: "VariableCollectionId:2:1", name: "Theme Dark", modes: [{ modeId: "m2", name: "Default" }], variableIds: ["VariableID:2:10"] },
+      ],
+      variables: [
+        ...base.variables,
+        { id: "VariableID:2:10", name: "color/primary", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:2:1", valuesByMode: { m2: { r: 0, g: 0, b: 0, a: 1 } } },
+      ],
+    };
+    const file = (dropSaved: boolean) =>
+      edit(exported(), (doc) => {
+        doc["theme-dark"] = doc.theme;
+        delete doc.theme;
+        doc["theme-dark"].$extensions["figma-console-mcp"].originalName = "Theme Dark";
+        delete doc["theme-dark"].$extensions["figma-console-mcp"].figmaCollectionId;
+        delete doc["theme-dark"].color.accent;
+        if (dropSaved) delete doc["theme-dark"].color.primary.$extensions["figma-console-mcp"].lastSyncedValue;
+      });
+
+    // The copy's primary is Theme's last-export value, so Theme Dark's black reads as a Figma edit.
+    const kept = makeMockConnector(state);
+    const { res, body } = await runImportRaw(captureImportHandlerWith(async () => kept, { isRemoteMode: true }), {
+      payload: file(false),
+      onConflict: "code-wins",
+    });
+    expect(res.isError).toBeFalsy();
+    expect(body.sync.figmaEditsKept).toEqual([{ path: "Theme Dark::color.primary", mode: "Default" }]);
+    expect(kept.calls.filter((c) => c.type === "update")).toEqual([]);
+
+    const written = makeMockConnector(state);
+    const after = await runImportRaw(captureImportHandlerWith(async () => written, { isRemoteMode: true }), {
+      payload: file(true),
+    });
+    expect(after.body.sync.withoutRecord).toBe(1);
+    const updates = written.calls.filter((c) => c.type === "update").flatMap((c) => c.detail);
     expect(updates.map((u: any) => u.variableId)).toEqual(["VariableID:2:10"]);
   });
 });

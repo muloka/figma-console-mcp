@@ -75,9 +75,10 @@ export interface TokenLookupEntry {
  *
  * `ambiguous`, when given, collects every key left out of the index because
  * two sets could answer it (bare or set-qualified), so a caller can refuse
- * to resolve it some other way. `bareAmbiguous` collects the subset that is a
- * bare path several sets share (not a clash of same-slug set names), the only
- * kind a set-qualified owner on the Figma side may still answer.
+ * to resolve it some other way. `bareAmbiguous` collects the subset that is
+ * only a bare path several sets share, the only kind a set-qualified owner on
+ * the Figma side may still answer: a key that is also a clash of same-slug set
+ * names stays out, because Figma's one owner could be the wrong collection.
  */
 export function buildTokenLookup(
   doc: TokenDocument,
@@ -86,9 +87,10 @@ export function buildTokenLookup(
   bareAmbiguous?: Set<string>,
 ): Map<string, TokenLookupEntry> {
   const { index, ambiguities } = indexTokens(doc);
+  const clashes = new Set(ambiguities.filter((a) => !a.bare).map((a) => a.key));
   for (const { key, message, bare } of ambiguities) {
     ambiguous?.add(key);
-    if (bare) bareAmbiguous?.add(key);
+    if (bare && !clashes.has(key)) bareAmbiguous?.add(key);
     warnings?.push(message);
   }
   return index;
@@ -98,7 +100,10 @@ export function buildTokenLookup(
  * One warning for each key that a token's alias reference in `doc` uses and
  * that two sets could answer (a bare path in several sets, or a
  * `<slug>.<path>` two same-slug sets both define). The import resolver leaves
- * those references unresolved, so this says why. A shared path nothing
+ * those references unresolved, so this says why. The exception is a key
+ * that's only a shared bare path and that a token in `figmaDoc` owns by its
+ * set-qualified key: the import resolves it there, so it isn't warned
+ * about. A shared path nothing
  * references gets no warning: per-brand and per-theme collections share
  * every path, and that alone is fine.
  */
