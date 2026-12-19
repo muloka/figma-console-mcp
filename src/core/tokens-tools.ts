@@ -1845,7 +1845,7 @@ function checkExportPlan(opts: {
       // A header further down, under a comment added above it or quoted in
       // a document, doesn't mark the file.
       const lowerDown = stripBom(existing).includes(`${OWN_EXPORT_HEADER} — do not edit by hand`)
-        ? ` It shows this server's "${OWN_EXPORT_HEADER}" header, but not on its first line, where an export opens with it.`
+        ? ` It shows this server's "${OWN_EXPORT_HEADER}" header, but not as an export writes it: alone, on its first line.`
         : "";
       throw new Error(
         `[figma-console-mcp] Nothing was written. "${write.fullPath}" already exists, and nothing in it marks it as a token file or a file this server exported, so this export from ${read} would replace everything in it.${lowerDown} Choose a path that doesn't exist yet, or pass strategy: "replace" to overwrite it.${unmarked}`,
