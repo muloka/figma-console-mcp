@@ -18,6 +18,7 @@ import type { FigmaAPI } from "./figma-api.js";
 import type { IFigmaConnector } from "./figma-connector.js";
 import { extractVisualSpec } from "./design-system-tools.js";
 import { sandboxSafeJson } from "./plugin-script-helpers.js";
+import { isCommandTimeout } from "./figma-timeout-error.js";
 import { createChildLogger } from "./logger.js";
 
 const logger = createChildLogger({ component: "library-tools" });
@@ -484,6 +485,40 @@ export const LIBRARY_LOOKUP_LIMITS = {
 const LIST_BRIDGE_TIMEOUT_MS = 30_000;
 const IMPORT_BRIDGE_TIMEOUT_MS = 20_000;
 
+/**
+ * figma_import_library_variable's reply when the import timed out: the
+ * script's own deadline, the plugin's runner or the bridge's command. Any of
+ * them may leave the import running in Figma, so the reply names the file it
+ * went to and says how to retry there.
+ */
+function importTimeoutReply(
+	error: string,
+	variableKey: string,
+	target: { fileKey?: string; fileName?: string } | undefined,
+) {
+	let hint =
+		"Figma's team library didn't answer. The import may still finish in the background. Importing is idempotent, so running this tool again is safe: it returns the variable's id once the import has finished. The file's own variables are unaffected. Figma can hold an import until its file is the one focused in Figma Desktop: if this keeps timing out, ask the user to click into the file's canvas, then run this tool again.";
+	if (target?.fileKey) {
+		hint += ` Pass fileKey: "${target.fileKey}" when you run it again, so the retry goes to the same file even if another file is active by then.`;
+	}
+	return {
+		content: [
+			{
+				type: "text" as const,
+				text: JSON.stringify({
+					_mcp: "figma-console-mcp",
+					error,
+					hint,
+					variableKey,
+					...(target?.fileKey ? { fileKey: target.fileKey } : {}),
+					...(target?.fileKey && target.fileName ? { fileName: target.fileName } : {}),
+				}),
+			},
+		],
+		isError: true,
+	};
+}
+
 /** Whole seconds for a message, never "0 s". */
 function wholeSeconds(ms: number): number {
 	return Math.max(1, Math.ceil(ms / 1000));
@@ -855,8 +890,9 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 			}),
 		},
 		async ({ fileKey, variableKey }) => {
+			let connector: Awaited<ReturnType<typeof getDesktopConnector>> | undefined;
 			try {
-				const connector = await getDesktopConnector(fileKey);
+				connector = await getDesktopConnector(fileKey);
 
 				// The import has a deadline: Figma's team library can leave it
 				// pending forever.
@@ -869,16 +905,13 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 
 				if ("error" in unwrapped) {
 					const errMsg = unwrapped.error;
-					const target = unwrapped.timedOut ? connector.getTargetFile?.() : undefined;
+					// The script's own deadline, or the plugin's runner giving up first.
+					if (unwrapped.timedOut || isCommandTimeout(errMsg)) {
+						return importTimeoutReply(errMsg, variableKey, connector.getTargetFile?.());
+					}
 					let hint =
 						"Verify the variableKey was returned by figma_get_library_variables and that the source library is subscribed by the current file.";
-					if (unwrapped.timedOut) {
-						hint =
-							"Figma's team library didn't answer. The import may still finish in the background. Importing is idempotent, so running this tool again is safe: it returns the variable's id once the import has finished. The file's own variables are unaffected. Figma can hold an import until its file is the one focused in Figma Desktop: if this keeps timing out, ask the user to click into the file's canvas, then run this tool again.";
-						if (target?.fileKey) {
-							hint += ` Pass fileKey: "${target.fileKey}" when you run it again, so the retry goes to the same file even if another file is active by then.`;
-						}
-					} else if (/not subscribed|not enabled|access/i.test(errMsg)) {
+					if (/not subscribed|not enabled|access/i.test(errMsg)) {
 						hint =
 							"The library containing this variable is not subscribed by the current file. Subscribe it via Figma > Assets panel > Libraries, then retry.";
 					}
@@ -891,8 +924,6 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 									error: errMsg,
 									hint,
 									variableKey,
-									...(target?.fileKey ? { fileKey: target.fileKey } : {}),
-									...(target?.fileKey && target.fileName ? { fileName: target.fileName } : {}),
 								}),
 							},
 						],
@@ -923,6 +954,10 @@ After import, the variable becomes locally addressable by its returned 'id' and 
 					{ error, variableKey },
 					"figma_import_library_variable failed",
 				);
+				// The bridge gave up waiting: the command may still have reached Figma.
+				if (connector && isCommandTimeout(msg)) {
+					return importTimeoutReply(msg, variableKey, connector.getTargetFile?.());
+				}
 				return {
 					content: [
 						{

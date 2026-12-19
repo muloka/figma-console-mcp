@@ -63,6 +63,11 @@ const FIGMA_MISSING_NODE_WAIT_MS = 12000;
 const TIMED_OUT = /(?:WebSocket command \S+|request|Execution) timed out(?: after (\d+)ms)?/;
 const TIMEOUT_NOTE_MARK = "Figma takes about 10 s to say so";
 
+/** True for a time-out the server or the plugin gave a command (TIMED_OUT). */
+export function isCommandTimeout(message: string): boolean {
+	return TIMED_OUT.test(message);
+}
+
 /**
  * A time-out of a command that looks up a node, when its limit is shorter than
  * Figma's wait, followed by the note that a missing node may be why. Other

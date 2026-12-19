@@ -1214,3 +1214,40 @@ describe("Library Variable Tools — team library that never answers", () => {
 		});
 	});
 });
+
+describe("figma_import_library_variable when the plugin or the bridge times out first (round-2 review: GPT 8)", () => {
+	function importWith(executeCodeViaUI: () => Promise<any>) {
+		const server = createMockServer();
+		const connector = { getTargetFile: () => ({ fileKey: "FILE-A", fileName: "A" }), executeCodeViaUI };
+		registerLibraryVariableTools(server as any, async () => connector as any);
+		return server._getTool("figma_import_library_variable").handler({ variableKey: "k-bg" });
+	}
+
+	it.each([
+		["the plugin's script runner", async () => ({ success: false, error: "Execution timed out after 20000ms" })],
+		[
+			"the bridge's command",
+			async () => {
+				throw new Error("WebSocket command EXECUTE_CODE timed out after 22000ms");
+			},
+		],
+	])("names the file and says to pass its fileKey when %s times out", async (_label, executeCodeViaUI) => {
+		const result = await importWith(executeCodeViaUI);
+		const data = parseResult(result);
+		expect(result.isError).toBe(true);
+		expect(data.fileKey).toBe("FILE-A");
+		expect(data.fileName).toBe("A");
+		expect(data.hint).toMatch(/again is safe/);
+		expect(data.hint).toContain('fileKey: "FILE-A"');
+		expect(data.hint).not.toContain("subscribed");
+	});
+
+	it("keeps the plugin-offline hint for a bridge error that isn't a time-out", async () => {
+		const result = await importWith(async () => {
+			throw new Error("No plugin connected");
+		});
+		const data = parseResult(result);
+		expect(data.hint).toContain("plugin is running");
+		expect(data).not.toHaveProperty("fileKey");
+	});
+});
