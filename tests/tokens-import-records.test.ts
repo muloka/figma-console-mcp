@@ -394,12 +394,16 @@ describe("figma_import_tokens trusts recorded IDs only from the target file", ()
     ]);
     expect(foreign.existingCollections).toEqual([]);
 
-    // The same file recorded from the target goes by its collection id, as today.
-    const trusted = await createPlanFor("FILE");
-    expect(trusted.newCollections).toEqual([]);
-    expect(trusted.existingCollections).toEqual([
-      expect.objectContaining({ collectionId: "VariableCollectionId:1:1" }),
-    ]);
+    // The same file recorded from the target records the id of the collection now
+    // named "Theme", under the set name "Brand": refused, since no collection is
+    // named "Brand".
+    const connector = makeMockConnector(fileState());
+    const { res, body } = await runImportRaw(captureImportHandler(connector), {
+      payload: exportFrom(otherState, "FILE")[0].content,
+    });
+    expect(res.isError).toBe(true);
+    expect(body.error).toContain('token set "Brand" records the id of the collection now named "Theme"');
+    expect(connector.calls).toEqual([]);
   });
 
   it("refuses a set whose recorded collection id and name point to different live collections", async () => {
@@ -607,6 +611,119 @@ describe("figma_import_tokens trusts recorded IDs only from the target file", ()
     expect(connector.reads).toEqual([]);
   });
 });
+
+// ============================================================================
+// A recorded variableId pairs only inside its own collection and a fitting type
+// ============================================================================
+
+describe("a recorded variableId renames only a variable in the set's own collection whose type fits", () => {
+  /** Theme (color/bg COLOR, 1:10) and Spacing (gap FLOAT, VariableID:2:10). */
+  function twoSets(): FigmaState {
+    return {
+      variableCollections: [
+        { id: "VariableCollectionId:1:1", name: "Theme", modes: [{ modeId: "m1", name: "Default" }], variableIds: ["VariableID:1:10"] },
+        { id: "VariableCollectionId:2:1", name: "Spacing", modes: [{ modeId: "m2", name: "Default" }], variableIds: ["VariableID:2:10"] },
+      ],
+      variables: [
+        { id: "VariableID:1:10", name: "color/bg", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:1:1", valuesByMode: { m1: red } },
+        { id: "VariableID:2:10", name: "gap", resolvedType: "FLOAT" as const, variableCollectionId: "VariableCollectionId:2:1", valuesByMode: { m2: 4 } },
+      ],
+    };
+  }
+  /** A hand-written Theme file recording the target, whose `other` carries `variableId`. */
+  const themeWithOther = (variableId: string, other: Record<string, unknown>) =>
+    JSON.stringify({
+      $extensions: { "figma-console-mcp": { figmaFileKey: "FILE" } },
+      Theme: {
+        color: { bg: { $type: "color", $value: "#FF0000" } },
+        other: { ...other, $extensions: { "figma-console-mcp": { variableId } } },
+      },
+    });
+
+  it("a recorded variableId from another collection doesn't rename or write that variable (GPT B1)", async () => {
+    const connector = makeMockConnector(twoSets());
+    const body = await runImport(captureImportHandler(connector), {
+      payload: themeWithOther("VariableID:2:10", { $type: "number", $value: 55 }),
+    });
+    expect(updatesOf(connector.calls).filter((u: any) => u.variableId === "VariableID:2:10")).toEqual([]);
+    const creates = createsOf(connector.calls);
+    expect(creates).toHaveLength(1);
+    expect(creates[0].existingCollections).toEqual([
+      expect.objectContaining({
+        collectionId: "VariableCollectionId:1:1",
+        variables: [expect.objectContaining({ name: "other" })],
+      }),
+    ]);
+    expect(body.applyResult.renamed).toBe(0);
+    expect(body.warnings.join("\n")).toContain("Theme::other (records Spacing::gap, in another collection)");
+  });
+
+  it("a recorded variableId of a variable whose type the token can't be is a create", async () => {
+    const state = fileState();
+    state.variables = [
+      { ...state.variables[0], name: "color/bg" },
+      { ...state.variables[1], name: "color/other" },
+    ];
+    const connector = makeMockConnector(state);
+    const body = await runImport(captureImportHandler(connector), {
+      strategy: "merge",
+      payload: JSON.stringify({
+        $extensions: { "figma-console-mcp": { figmaFileKey: "FILE" } },
+        Theme: {
+          color: { bg: { $type: "color", $value: "#FF0000" } },
+          radius: { $type: "number", $value: 4, $extensions: { "figma-console-mcp": { variableId: "VariableID:1:12" } } },
+        },
+      }),
+    });
+    expect(updatesOf(connector.calls).filter((u: any) => u.newName === "radius")).toEqual([]);
+    const created = createsOf(connector.calls).flatMap((c: any) => c.existingCollections.flatMap((e: any) => e.variables));
+    expect(created).toEqual([expect.objectContaining({ name: "radius", resolvedType: "FLOAT" })]);
+    expect(body.warnings.join("\n")).toContain("Theme::radius (records Theme::color.other, a COLOR variable)");
+  });
+
+  it("a FLOAT variable exported as duration still renames by its recorded id", async () => {
+    const state: FigmaState = {
+      variableCollections: [
+        { id: "VariableCollectionId:1:1", name: "Theme", modes: [{ modeId: "m1", name: "Default" }], variableIds: ["VariableID:1:10"] },
+      ],
+      variables: [
+        { id: "VariableID:1:10", name: "motion/duration-fast", resolvedType: "FLOAT" as const, variableCollectionId: "VariableCollectionId:1:1", valuesByMode: { m1: 150 } },
+      ],
+    };
+    const connector = makeMockConnector(state);
+    const body = await runImport(captureImportHandler(connector), {
+      payload: edit(exportFrom(state, "FILE")[0].content, (doc) => {
+        doc.theme.motion["duration-quick"] = doc.theme.motion["duration-fast"];
+        delete doc.theme.motion["duration-fast"];
+      }),
+    });
+    expect(body.diff.summary.toRename).toBe(1);
+    expect(body.diff.summary.toCreate).toBe(0);
+    expect(updatesOf(connector.calls).find((u: any) => u.variableId === "VariableID:1:10").newName).toBe("motion/duration-quick");
+  });
+
+  it("an alias to a token its recorded id can't pair with points at the token's new variable", async () => {
+    const connector = makeMockConnector(twoSets());
+    await runImport(captureImportHandler(connector), {
+      payload: JSON.stringify({
+        $extensions: { "figma-console-mcp": { figmaFileKey: "FILE" } },
+        Theme: {
+          color: { bg: { $type: "color", $value: "#FF0000" } },
+          other: { $type: "number", $value: 55, $extensions: { "figma-console-mcp": { variableId: "VariableID:2:10" } } },
+          alias: { $type: "number", $value: "{other}" },
+        },
+      }),
+    });
+    const ids = JSON.stringify([...updatesOf(connector.calls), ...createsOf(connector.calls)]);
+    expect(ids).not.toContain("VariableID:2:10");
+    const [plan] = createsOf(connector.calls);
+    const defs = plan.existingCollections.flatMap((e: any) => e.variables);
+    expect(defs.find((d: any) => d.name === "alias").values).toEqual([
+      expect.objectContaining({ kind: "alias-pending" }),
+    ]);
+  });
+});
+
 
 // ============================================================================
 // mergeDocuments: per-mode provenance (Review Focus 2 and 3)

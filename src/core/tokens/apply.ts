@@ -8,6 +8,7 @@ import { sandboxSafeJson } from "../plugin-script-helpers.js";
 import { buildTokenLookup, isQualifiedOwner } from "./alias-resolver.js";
 import { clamp01, hexToRawRgba } from "./dialect.js";
 import { tokensByDiffKey } from "./pairing.js";
+import { inferFigmaResolvedType } from "./resolved-type.js";
 import type { Token, TokenDocument } from "./types.js";
 import { modeValue, tokenValueEqual } from "./value-equality.js";
 
@@ -772,28 +773,6 @@ export function buildUpdatePayloads(
   return updates;
 }
 
-/**
- * Map our internal TokenType to Figma's variable resolvedType.
- *
- * duration/cubicBezier map to the Config-2026 TIMING/EASING variable types
- * — but note the Figma Plugin API CANNOT create or setValueForMode on
- * TIMING/EASING variables (only BOOLEAN/COLOR/FLOAT/STRING are writable),
- * so callers must skip those with a warning instead of pushing them.
- * buildUpdatePayloads prefers the extension-recorded figmaResolvedType over
- * this inference, so FLOAT variables whose token type was name-inferred as
- * "duration" still write correctly as FLOAT.
- */
-function inferFigmaResolvedType(
-  type: string,
-): VariableUpdate["resolvedType"] | "TIMING" | "EASING" {
-  if (type === "color") return "COLOR";
-  if (type === "boolean") return "BOOLEAN";
-  if (type === "string" || type === "fontFamily") return "STRING";
-  if (type === "duration") return "TIMING";
-  if (type === "cubicBezier") return "EASING";
-  return "FLOAT"; // dimension, number, fontWeight, etc.
-}
-
 /** The update script for a list of updates: the template that was inline in applyUpdates. */
 export function buildUpdateScript(updates: VariableUpdate[]): string {
   // Serialize the update list into the script payload. JSON.stringify
@@ -1011,12 +990,14 @@ export function createResolvedType(token: Token): string {
 /**
  * Translate the diff's toCreate entries into a CreatePlan.
  *
- *   - Sets with no matching Figma collection (matched by the round-trip
- *     figmaCollectionId first, then by name) become newCollections carrying
- *     the set's FULL mode list. The import keeps a set's figmaCollectionId
- *     only from a file exported from this Figma file, and refuses one that
- *     names a different collection than the set's name does
- *     (assertCollectionIdsMatchNames).
+ *   - Sets with no Figma collection of their name become newCollections
+ *     carrying the set's FULL mode list. A set's existing collection is
+ *     chosen by name only: the import keeps a set's figmaCollectionId only
+ *     from a file exported from this Figma file, and refuses one that names
+ *     a collection with another name (assertRecordedCollectionsHaveSetNames,
+ *     assertCollectionIdsMatchNames), so after those refusals an id names
+ *     the set's own collection anyway, and a set is never sent to a
+ *     collection with another name here.
  *   - Variables missing from an existing collection go to that collection,
  *     with values pre-resolved to modeIds; values for modes the collection
  *     doesn't have are skipped with a warning.
@@ -1045,11 +1026,9 @@ export function buildCreatePlan(
     }
   }
 
-  // Figma collection lookup by ID and by name.
-  const collectionById = new Map<string, any>();
+  // Figma collection lookup by name.
   const collectionByName = new Map<string, any>();
   for (const c of figmaPayload.collections) {
-    collectionById.set(c.id, c);
     collectionByName.set(c.name, c);
   }
 
@@ -1067,12 +1046,9 @@ export function buildCreatePlan(
     if (!match) continue; // Defensive — toCreate keys come from codeDoc.
     const { set, token } = match;
 
-    // Which Figma collection does this set map to? Round-trip collection ID
-    // wins; name match second; otherwise the set needs a new collection.
-    const existingCollection =
-      (set.meta?.figmaCollectionId
-        ? collectionById.get(set.meta.figmaCollectionId)
-        : undefined) ?? collectionByName.get(set.name);
+    // Which Figma collection does this set map to? The one with its name;
+    // otherwise the set needs a new collection.
+    const existingCollection = collectionByName.get(set.name);
 
     // Resolve the Figma-native type, honoring the recorded resolvedType.
     const figmaNativeType = createResolvedType(token);

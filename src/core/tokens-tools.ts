@@ -74,7 +74,7 @@ import {
   type ApplyResult,
 } from "./tokens/apply.js";
 import { composedOpacityVariableIds, convertOpacityTokens } from "./tokens/opacity.js";
-import { pairCodeTokens, tokensByDiffKey } from "./tokens/pairing.js";
+import { pairCodeTokens, rejectedRecordedIds, tokensByDiffKey } from "./tokens/pairing.js";
 import { reconcileWithLastExport } from "./tokens/reconcile.js";
 import { dropUntrustedRecords } from "./tokens/records.js";
 import { resolveTokenTarget } from "./tokens/target.js";
@@ -126,7 +126,7 @@ ACCEPTS: DTCG JSON (canonical, fully supported including round-trip metadata pre
 
 APPLY PHASE (full bidirectional sync): toCreate entries create missing collections (with the token file's full mode list) and missing variables in one batched plugin round-trip — literal values first, alias values in a second pass so aliases between newly-created variables resolve. toUpdate entries push value updates in a batched round-trip, INCLUDING alias-target updates: when a token's value is a reference, it's written as a Figma variable alias if the reference resolves to an existing or just-created variable (unresolvable references skip with a warning). toDelete entries are STRICTLY gated behind \`strategy: "replace"\` — in replace mode, Figma variables absent from the token files are permanently deleted inside the collections the token files name; variables in other collections are left alone, with a warning. A loud warning lists the deleted count. merge (default) deletes nothing and only reports the Figma-only variables. TIMING/EASING variables cannot be created or written via the Plugin API and are skipped with a warning. Variable scopes and per-platform codeSyntax (from \`$extensions["figma-console-mcp"].scopes/.codeSyntax\`) are diffed and applied too — absent fields mean "no opinion" (Figma-side metadata is preserved), an explicit value is authoritative. \`scopes: []\` shows a variable in no picker and is written as \`[]\`; \`["ALL_SCOPES"]\` is the default, and the only scoping a BOOLEAN variable accepts. An update that failed after some of its writes landed counts as partly applied. Partial-success semantics: per-item errors surface in applyResult.errors[], each with its phase and, where known, its token key, variable id and mode, without failing the batch. A created variable none of whose values could be set counts as failed, and its id is in applyResult.createdButFailed. When nothing else was written and something failed, the reply is an error. If the plugin times out or stops answering, the later phases don't run, and applyResult.notRun lists the phases and deletes that didn't; the write it was waiting on may still land.
 
-DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
+DIFF-AWARE: Default \`strategy: "merge"\` diffs against current Figma state and applies only deltas. The hacked-color scenario — designer edits one hex value in their CSS — produces exactly one Figma API update, not a full collection rewrite. Match priority: exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file, that variable is in the collection the token set is named after, and its type fits the token's; otherwise it's a new token, and the reply warns.
 
 CONFLICT HANDLING: A \`merge\` import, and its dry-run, compare each token's value in each mode three ways: the token file's, the one the file recorded at its last export (\`lastSyncedValue\`), and Figma's. A token renamed in the file is compared with the variable its recorded variableId names, so the rename lands without writing an old value over a Figma edit. Changed only in Figma: kept, and listed in \`sync.figmaEditsKept\`. Changed only in the file: written. Changed the same way on both sides: nothing to write. Changed differently on both sides: a conflict, listed in \`sync.conflicts\` with all three values and settled by \`onConflict\` (the call's, else tokens.config.json's \`conflictResolution\`, else \`ask\`). \`ask\` writes nothing at all, creates included, and returns an error listing every conflict; \`figma-wins\` keeps Figma's value in each conflicting mode and applies the token's other changes; \`code-wins\` writes the file's value; \`skip\` leaves each conflicting token whole (values, rename, scopes, code syntax) and applies the rest. A dry-run lists the conflicts; its plan leaves them out under \`ask\` and \`figma-wins\`, leaves each conflicting token out whole under \`skip\`, and has the file's values under \`code-wins\`. A mode with no recorded value (a hand-written file, or one exported from another Figma file) follows the file, and \`sync.withoutRecord\` counts those tokens. A mode the file leaves out is left as Figma has it, and an update writes only the modes whose value differs from Figma's. The record changes only on export, so until the next export a value an import wrote counts as a Figma change: a Figma edit to it, or a new edit to it in the file, reads as a conflict, and a file reverted to its last-export value reads as a Figma edit and is kept. To use a file's value anyway, set it with figma_update_variable. Export refreshes the records, but it replaces the token files' values with Figma's, so export first only when the files hold no edits you haven't imported. \`replace\` skips the compare and writes the files' values over any Figma edits.
 
@@ -658,9 +658,28 @@ async function handleImport(
   //     and with or without a recorded id (replace would delete from both
   //     by name), then one whose trusted collection id and name point to two
   //     live collections: the diff would pair its tokens by name while
-  //     creates went by id, splitting the set across both. Dry-run included.
+  //     creates went by id, splitting the set across both. Then one whose
+  //     trusted collection id names a collection that now has another name
+  //     while none has the set's name: a renamed collection and a copied set
+  //     look alike. Dry-run included.
   assertSetNamesNameOneCollection(merged, figmaPayload.collections);
   assertCollectionIdsMatchNames(merged, figmaPayload.collections);
+  assertRecordedCollectionsHaveSetNames(merged, figmaPayload.collections);
+  const rejectedIds = rejectedRecordedIds(figmaDoc, merged);
+  if (rejectedIds.length > 0) {
+    const shown = rejectedIds
+      .slice(0, 10)
+      .map((r) =>
+        r.reason === "collection"
+          ? `${r.key} (records ${r.figmaKey}, in another collection)`
+          : `${r.key} (records ${r.figmaKey}, a ${r.resolvedType} variable)`,
+      )
+      .join(", ");
+    const more = rejectedIds.length - 10;
+    parseWarnings.push(
+      `${rejectedIds.length} token(s) record the id of a variable they can't stand for, so each is treated as a new token: ${shown}${more > 0 ? `, and ${more} more` : ""}. A variable keeps its collection and its type, so a recorded id copied from another collection's token, or kept after the token's type changed, can't rename it.`,
+    );
+  }
 
   const dryRun = args.dryRun === true || args.strategy === "dry-run";
   const strategy: "merge" | "replace" =
@@ -1988,6 +2007,44 @@ function assertCollectionIdsMatchNames(
 }
 
 /**
+ * Refuses, before anything is written, a code set with tokens whose recorded
+ * figmaCollectionId names a live collection that now has another name while no
+ * live collection has the set's name. A renamed collection and a set copied
+ * in the file look the same here, and importing a copy would write its values
+ * into the collection its id names. (When another collection has the set's
+ * name, assertCollectionIdsMatchNames refuses; an id that names no live
+ * collection is no clash.)
+ */
+function assertRecordedCollectionsHaveSetNames(
+  codeDoc: TokenDocument,
+  collections: Array<{ id: string; name: string }>,
+): void {
+  const q = JSON.stringify;
+  const clauses: string[] = [];
+  const fixes: string[] = [];
+  for (const set of codeDoc.sets) {
+    const id = set.meta?.figmaCollectionId;
+    if (set.tokens.length === 0 || id === undefined) continue;
+    const rec = collections.find((c) => c.id === id);
+    if (!rec || rec.name === set.name || collections.some((c) => c.name === set.name)) continue;
+    clauses.push(
+      `token set ${q(set.name)} records the id of the collection now named ${q(rec.name)} (${rec.id}), and no collection is named ${q(set.name)}`,
+    );
+    fixes.push(
+      `If they're the same collection, change the set's originalName to ${q(rec.name)} in the token files, or rename the collection to ${q(set.name)} in Figma. If the set is a copy meant to become a new collection, delete its figmaCollectionId from the token files instead.`,
+    );
+  }
+  if (clauses.length === 0) return;
+  const fix =
+    fixes.length === 1
+      ? fixes[0]
+      : "For each, if they're the same collection, change the set's originalName to the collection's name in the token files, or rename the collection to the set's name in Figma. If a set is a copy meant to become a new collection, delete its figmaCollectionId from the token files instead.";
+  throw new Error(
+    `[figma-console-mcp] Nothing was imported or changed: ${clauses.join("; ")}. ${fix} Both originalName and figmaCollectionId are in the set's $extensions["figma-console-mcp"]. The import can't tell a renamed collection from a copied set, and importing a copy would overwrite the collection its id names.`,
+  );
+}
+
+/**
  * Merge multiple TokenDocuments. Sets with the same name combine their
  * tokens; tokens with the same path within a set have their mode-values
  * merged (so splitByMode files reassemble cleanly into one multi-mode
@@ -2089,7 +2146,10 @@ function mergedTokenExtensions(found: Token, incoming: Token): Token["extensions
  * (reconcileWithLastExport) shares, so a rename is compared with the
  * variable it renames. The import drops recorded IDs from token files
  * exported from another Figma file before this runs (dropUntrustedRecords),
- * so only IDs from this file get here. A rename is routed to toRename (name
+ * so only IDs from this file get here. The variable must sit in the
+ * collection the token's set is named after and have a type the token's
+ * fits; otherwise the token is a create (rejectedRecordedIds, which the
+ * import warns about). A rename is routed to toRename (name
  * change + any value/meta changes), and its Figma-side counterpart is
  * EXCLUDED from toDelete. Without this, a path rename in the code file would
  * create a duplicate variable under merge, and under replace would

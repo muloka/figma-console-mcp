@@ -419,13 +419,14 @@ figma_import_tokens({
 - The config's source folder has no file matching `source.pattern`. The error names up to five JSON files found there.
 - The files produce 0 tokens.
 - A token set with tokens whose name two or more live collections share, under any strategy, a dry run included. Figma lets collections share a name, and tokens are matched to a collection by name, so rename all but one.
+- A token set with tokens whose recorded `figmaCollectionId` names a collection that now has another name, while no collection has the set's name, under any strategy, a dry run included. The import can't tell a renamed collection from a set copied to make a new one, and importing a copy would overwrite the collection its id names. If they're the same collection, change the set's `originalName` to the collection's name in the token files (or rename the collection in Figma). If the set is a copy meant to become a new collection, delete its `figmaCollectionId` from the token files.
 
 `merge` is the default strategy and it writes. To preview, pass `dryRun: true` (or `strategy: "dry-run"`).
 
-**Match priority** (how a code-side token gets paired to a Figma variable): exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file.
+**Match priority** (how a code-side token gets paired to a Figma variable): exact token path first; a token with no path match is a rename of the variable its recorded variableId names, when the token file was exported from this Figma file or records no file, that variable is in the collection the token set is named after, and its type fits the token's; otherwise it's a new token, and the reply warns.
 
 1. **Token path** (e.g. `color.primary`, in the collection the token set is named after).
-2. **Recorded variable ID** in `$extensions["figma-console-mcp"].variableId`, for a token with no path match. It survives renames in code.
+2. **Recorded variable ID** in `$extensions["figma-console-mcp"].variableId`, for a token with no path match, when that variable is in the collection the token set is named after and its type fits the token's. It survives renames in code. A recorded ID copied from another collection's token, or kept after the token's type changed, doesn't pair: the token is created, and the reply warns.
 
 A token file's recorded IDs and last-export values count only when its `figmaFileKey` is the file being written to, or when it records none (a hand-written file, or one exported before 0.6.11 without a pinned `figmaFile`); a branch and its main file are different files. From any other file they're ignored, and the reply lists the file in `recordsIgnored` and warns. Such a file's aliases to library variables (`{__library:…}`) aren't written either, and the reply lists them. A token set whose recorded collection id names one collection while another collection has the set's name is refused before anything is written.
 

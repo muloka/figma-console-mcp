@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { heldCollections, registerImportTokensTool } from "../src/core/tokens-tools.js";
+import { createFakeFigma, figmaConnector } from "./helpers/fake-figma";
 import {
   captureImportHandlerWith,
   edit,
@@ -259,7 +260,7 @@ describe("replace deletes only inside the collections the files name", () => {
       variables: base.variables,
     };
     const { connector, handler } = harness(state);
-    const body = await runImport(handler, {
+    const { res, body } = await runImportRaw(handler, {
       format: "dtcg",
       strategy: "replace",
       payload: JSON.stringify({
@@ -269,11 +270,12 @@ describe("replace deletes only inside the collections the files name", () => {
         },
       }),
     });
-    // The file's "Theme" records the id of Figma's "Renamed", but only a
-    // collection named "Theme" would be held, so nothing in "Renamed" is
-    // deleted, though the file holds neither of its variables.
+    // The file's "Theme" records the id of Figma's "Renamed", and no
+    // collection is named "Theme": the import is refused (the set may be the
+    // renamed collection or a copy), so nothing in "Renamed" is deleted.
+    expect(res.isError).toBe(true);
+    expect(body.error).toMatch(/records the id of the collection now named "Renamed"/);
     expect(deletes(connector.calls)).toEqual([]);
-    expect(body.warnings.join("\n")).toMatch(/Renamed/);
   });
 
   it("heldCollections holds the Figma sets a code set with tokens names", () => {
@@ -516,5 +518,131 @@ describe("a set named after two live collections", () => {
     const { res } = await runImportRaw(handler, { format: "dtcg", payload });
     expect(res.isError).toBeFalsy();
     expect(connector.calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a set whose recorded collection now has another name", () => {
+  /** figmaState() with its one collection renamed "Brand". */
+  const renamedState = (): FigmaState => {
+    const base = figmaState();
+    return { variableCollections: [{ ...base.variableCollections[0], name: "Brand" }], variables: base.variables };
+  };
+  /** The "Theme" export of figmaState(), recorded from file "FILE". */
+  const exported = () => exportFrom(figmaState(), "FILE")[0].content;
+  const clash = /^\[figma-console-mcp\] Nothing was imported or changed: token set "Theme" records the id of the collection now named "Brand" \(VariableCollectionId:1:1\), and no collection is named "Theme"\./;
+
+  it.each([["replace"], ["merge"], ["dry-run"]])(
+    "refuses a set whose recorded collection was renamed, under %s, and names both fixes",
+    async (strategy) => {
+      const connector = makeMockConnector(renamedState());
+      const handler = captureImportHandlerWith(async () => connector, { isRemoteMode: true });
+      const { res, body } = await runImportRaw(handler, { strategy, payload: exported() });
+      expect(res.isError).toBe(true);
+      expect(body.error).toMatch(clash);
+      expect(body.error).toContain('change the set\'s originalName to "Brand" in the token files');
+      expect(body.error).toContain('rename the collection to "Theme" in Figma');
+      expect(body.error).toContain("delete its figmaCollectionId from the token files");
+      expect(connector.calls).toEqual([]);
+    },
+  );
+
+  it("imports into the renamed collection once the set's originalName is changed to its name", async () => {
+    const fake = createFakeFigma(renamedState());
+    const connector = figmaConnector(fake);
+    const handler = captureImportHandlerWith(async () => connector, { isRemoteMode: true });
+    await runImport(handler, {
+      payload: edit(exported(), (doc) => {
+        doc.theme.$extensions["figma-console-mcp"].originalName = "Brand";
+        doc.theme.color.primary.$value = "#0000FF";
+        doc.theme.color.fresh = { $type: "color", $value: "#123456" };
+      }),
+    });
+    const after = fake.snapshot();
+    expect(after.variableCollections.map((c: any) => c.name)).toEqual(["Brand"]);
+    const named = (n: string) => after.variables.find((v: any) => v.name === n);
+    expect(Object.values(named("color/primary").valuesByMode)).toEqual([{ r: 0, g: 0, b: 1, a: 1 }]);
+    expect(named("color/fresh").variableCollectionId).toBe("VariableCollectionId:1:1");
+  });
+
+  /** The export copied to a set "Theme Dark", its records kept and its values changed. */
+  const copied = (keepCollectionId: boolean) =>
+    edit(exported(), (doc) => {
+      doc["theme-dark"] = doc.theme;
+      delete doc.theme;
+      doc["theme-dark"].$extensions["figma-console-mcp"].originalName = "Theme Dark";
+      if (!keepCollectionId) delete doc["theme-dark"].$extensions["figma-console-mcp"].figmaCollectionId;
+      doc["theme-dark"].color.primary.$value = "#111111";
+      doc["theme-dark"].color.accent.$value = "#222222";
+    });
+
+  it("refuses a copied set imported on its own, and leaves the collection its id names as it was", async () => {
+    const fake = createFakeFigma(figmaState());
+    const before = JSON.stringify(fake.snapshot());
+    const connector = figmaConnector(fake);
+    const handler = captureImportHandlerWith(async () => connector, { isRemoteMode: true });
+    const { res, body } = await runImportRaw(handler, { payload: copied(true) });
+    expect(res.isError).toBe(true);
+    expect(body.error).toContain(
+      'token set "Theme Dark" records the id of the collection now named "Theme" (VariableCollectionId:1:1), and no collection is named "Theme Dark"',
+    );
+    expect(connector.calls).toEqual([]);
+    expect(JSON.stringify(fake.snapshot())).toBe(before);
+  });
+
+  it("creates a copied set as a new collection once its figmaCollectionId is deleted, and warns", async () => {
+    const connector = makeMockConnector(figmaState());
+    const handler = captureImportHandlerWith(async () => connector, { isRemoteMode: true });
+    const body = await runImport(handler, { payload: copied(false) });
+    const creates = connector.calls.filter((c) => c.type === "create").map((c) => c.detail);
+    expect(creates).toHaveLength(1);
+    expect(creates[0].existingCollections).toEqual([]);
+    expect(creates[0].newCollections.map((c: any) => c.setName)).toEqual(["Theme Dark"]);
+    expect(creates[0].newCollections[0].variables.map((v: any) => v.name).sort()).toEqual(["color/accent", "color/primary"]);
+    const updated = connector.calls.filter((c) => c.type === "update").flatMap((c) => c.detail);
+    expect(updated.filter((u: any) => ["VariableID:1:10", "VariableID:1:11"].includes(u.variableId))).toEqual([]);
+    expect(body.warnings.join("\n")).toContain(
+      "Theme Dark::color.primary (records Theme::color.primary, in another collection)",
+    );
+  });
+
+  it("refuses two clashing sets with the generic fixes", async () => {
+    const base = figmaState();
+    const state: FigmaState = {
+      variableCollections: [
+        { ...base.variableCollections[0], name: "Brand" },
+        {
+          id: "VariableCollectionId:2:1",
+          name: "Space",
+          modes: [{ modeId: "m2", name: "Default" }],
+          variableIds: ["VariableID:2:10"],
+        },
+      ],
+      variables: [
+        ...base.variables,
+        {
+          id: "VariableID:2:10",
+          name: "gap",
+          resolvedType: "FLOAT" as const,
+          variableCollectionId: "VariableCollectionId:2:1",
+          valuesByMode: { m2: 4 },
+        },
+      ],
+    };
+    const was = figmaState({
+      variableCollections: [
+        base.variableCollections[0],
+        { ...state.variableCollections[1], name: "Spacing" },
+      ],
+      variables: state.variables,
+    });
+    const connector = makeMockConnector(state);
+    const handler = captureImportHandlerWith(async () => connector, { isRemoteMode: true });
+    const files = exportFrom(was, "FILE");
+    const { res, body } = await runImportRaw(handler, { payload: files[0].content });
+    expect(res.isError).toBe(true);
+    expect(body.error).toContain('token set "Theme" records the id of the collection now named "Brand"');
+    expect(body.error).toContain('token set "Spacing" records the id of the collection now named "Space"');
+    expect(body.error).toContain("For each, if they're the same collection");
+    expect(connector.calls).toEqual([]);
   });
 });

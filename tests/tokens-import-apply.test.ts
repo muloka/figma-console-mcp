@@ -121,6 +121,29 @@ describe("import apply phase — buildCreatePlan", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("puts a set into the collection with its name, not one its recorded id names under another name", () => {
+    const codeDoc: TokenDocument = {
+      sets: [
+        {
+          name: "Theme Dark",
+          modes: ["Default"],
+          meta: { figmaCollectionId: "VariableCollectionId:1:1" },
+          tokens: [{ path: ["color", "x"], type: "color", values: { Default: { literal: "#112233" } } }],
+        },
+      ],
+    } as any;
+    const toCreate = [{ path: "Theme Dark::color.x" }];
+    const plan = buildCreatePlan(
+      toCreate,
+      codeDoc,
+      normalizedFigmaPayload(), // 1:1 is named "Theme"
+      resolverFor(codeDoc, new Set(toCreate.map((e) => e.path))),
+      [],
+    );
+    expect(plan.existingCollections).toEqual([]);
+    expect(plan.newCollections.map((c) => c.setName)).toEqual(["Theme Dark"]);
+  });
+
   it("routes variables for an EXISTING collection with modeId-keyed values, warning on unknown modes", () => {
     const codeDoc = codeDocWith({
       setName: "Theme",
