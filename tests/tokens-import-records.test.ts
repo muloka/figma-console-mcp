@@ -12,6 +12,7 @@
 import { convertFigmaVariablesToDocument, type TokenDocument } from "../src/core/tokens/index.js";
 import { parseDtcg } from "../src/core/tokens/parsers/dtcg.js";
 import { dropUntrustedRecords } from "../src/core/tokens/records.js";
+import { rejectedRecordedIds } from "../src/core/tokens/pairing.js";
 import { makeAliasIdResolver, mergeDocuments } from "../src/core/tokens-tools.js";
 import { createFakeFigma, figmaConnector } from "./helpers/fake-figma";
 import {
@@ -659,16 +660,57 @@ describe("a recorded variableId renames only a variable in the set's own collect
     expect(body.warnings.join("\n")).toContain("Theme::other (records Spacing::gap, in another collection)");
   });
 
-  it("under replace the rejected-ids warning says the recorded variable is deleted; under merge it doesn't", async () => {
-    const sentence = "Under replace, the variable each one records is deleted when its collection is one the token files hold, and its bindings detach.";
+  it("under replace the rejected-ids warning names only the recorded variables replace deletes", async () => {
+    const rejectedWarning = (body: any) => body.warnings.find((w: string) => /can't stand for/.test(w));
+    // Spacing::gap sits in a collection the files don't name: replace leaves it, so it isn't named.
     for (const strategy of ["replace", "merge"]) {
       const connector = makeMockConnector(twoSets());
       const body = await runImport(captureImportHandler(connector), {
         strategy,
         payload: themeWithOther("VariableID:2:10", { $type: "number", $value: 55 }),
       });
-      const warning = body.warnings.find((w: string) => /can't stand for/.test(w));
-      expect(warning.endsWith(sentence)).toBe(strategy === "replace");
+      expect(rejectedWarning(body)).not.toContain("Under replace");
+    }
+
+    // A token retyped in its own collection: replace deletes the COLOR variable it records.
+    const retyped = edit(exportFrom(fileState(), "FILE")[0].content, (doc) => {
+      doc.theme.radius = { ...doc.theme.color.primary, $type: "number", $value: 4 };
+      delete doc.theme.color.primary;
+    });
+    const replaced = await runImport(captureImportHandler(makeMockConnector(fileState())), { strategy: "replace", payload: retyped });
+    expect(rejectedWarning(replaced)).toContain(
+      "Under replace, 1 variable(s) they record are deleted, and their bindings detach: Theme::color.primary.",
+    );
+    expect(replaced.applyResult.deleted).toBe(1);
+    const merged = await runImport(captureImportHandler(makeMockConnector(fileState())), { strategy: "merge", payload: retyped });
+    expect(rejectedWarning(merged)).not.toContain("Under replace");
+
+    // Another token renames the recorded variable, so replace deletes nothing (round-2 review, GPT 7).
+    const renamedToo = edit(exportFrom(fileState(), "FILE")[0].content, (doc) => {
+      const primary = doc.theme.color.primary;
+      delete doc.theme.color.primary;
+      doc.theme.radius = { ...primary, $type: "number", $value: 4 };
+      doc.theme.color.renamed = primary;
+    });
+    const kept = await runImport(captureImportHandler(makeMockConnector(fileState())), { strategy: "replace", payload: renamedToo });
+    expect(rejectedWarning(kept)).not.toContain("Under replace");
+    expect(kept.applyResult.renamed).toBe(1);
+    expect(kept.applyResult.deleted).toBe(0);
+  });
+
+  it("warns about a recorded id from another collection whether or not a token earlier in the file renamed that variable (round-2 review, Gemini Minor 4)", () => {
+    const state = twoSets();
+    const figmaDoc = convertFigmaVariablesToDocument(
+      { collections: state.variableCollections, variables: state.variables } as any,
+      { figmaFileKey: "FILE", mcpVersion: "test" },
+    ).document;
+    const live = figmaDoc.sets.find((set) => set.name === "Spacing")!.tokens[0];
+    const id = live.extensions?.["figma-console-mcp"]?.variableId as string;
+    const renamed = { name: "Spacing", modes: figmaDoc.sets.find((s) => s.name === "Spacing")!.modes, tokens: [{ ...live, path: ["renamed"] }] };
+    const copied = { name: "Theme", modes: ["Default"], tokens: [{ ...live, path: ["copied"], extensions: { "figma-console-mcp": { variableId: id } } }] };
+    for (const sets of [[renamed, copied], [copied, renamed]]) {
+      const rejected = rejectedRecordedIds(figmaDoc, { sets } as TokenDocument);
+      expect(rejected.map((r) => [r.key, r.reason])).toEqual([["Theme::copied", "collection"]]);
     }
   });
 

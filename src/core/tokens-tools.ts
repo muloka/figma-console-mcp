@@ -671,20 +671,6 @@ async function handleImport(
   const strategy: "merge" | "replace" =
     args.strategy === "replace" ? "replace" : "merge";
   const rejectedIds = rejectedRecordedIds(figmaDoc, merged);
-  if (rejectedIds.length > 0) {
-    const shown = rejectedIds
-      .slice(0, 10)
-      .map((r) =>
-        r.reason === "collection"
-          ? `${r.key} (records ${r.figmaKey}, in another collection)`
-          : `${r.key} (records ${r.figmaKey}, a ${r.resolvedType} variable)`,
-      )
-      .join(", ");
-    const more = rejectedIds.length - 10;
-    parseWarnings.push(
-      `${rejectedIds.length} token(s) record the id of a variable they can't stand for, so each is treated as a new token: ${shown}${more > 0 ? `, and ${more} more` : ""}. A variable keeps its collection and its type, so a recorded id copied from another collection's token, or kept after the token's type changed, can't rename it.${strategy === "replace" ? " Under replace, the variable each one records is deleted when its collection is one the token files hold, and its bindings detach." : ""}`,
-    );
-  }
 
   const dryRun = args.dryRun === true || args.strategy === "dry-run";
 
@@ -699,6 +685,33 @@ async function handleImport(
   if (strategy === "replace") {
     const { kept: deletes } = scopeDeletes(computeDiffPlan(figmaDoc, merged).toDelete, figmaDoc, merged, unwritableKeys);
     for (const del of deleteTargets(deletes, figmaDoc)) if (del.variableId) deletedIds.add(del.variableId);
+  }
+  if (rejectedIds.length > 0) {
+    const shown = rejectedIds
+      .slice(0, 10)
+      .map((r) =>
+        r.reason === "collection"
+          ? `${r.key} (records ${r.figmaKey}, in another collection)`
+          : `${r.key} (records ${r.figmaKey}, a ${r.resolvedType} variable)`,
+      )
+      .join(", ");
+    const more = rejectedIds.length - 10;
+    // Under replace, name only the recorded variables it deletes: one in a
+    // collection the files don't name, or that another token renames, stays.
+    const figmaIdByKey = new Map<string, unknown>(
+      [...tokensByDiffKey(figmaDoc)].map(([key, t]) => [key, t.extensions?.[FIGMA_MCP_EXTENSION_KEY]?.variableId]),
+    );
+    const deleted = [...new Set(rejectedIds.map((r) => r.figmaKey))].filter((key) => {
+      const id = figmaIdByKey.get(key);
+      return typeof id === "string" && deletedIds.has(id);
+    });
+    const deletedNote =
+      deleted.length > 0
+        ? ` Under replace, ${deleted.length} variable(s) they record are deleted, and their bindings detach: ${deleted.slice(0, 10).join(", ")}${deleted.length > 10 ? `, and ${deleted.length - 10} more` : ""}.`
+        : "";
+    parseWarnings.push(
+      `${rejectedIds.length} token(s) record the id of a variable they can't stand for, so each is treated as a new token: ${shown}${more > 0 ? `, and ${more} more` : ""}. A variable keeps its collection and its type, so a recorded id copied from another collection's token, or kept after the token's type changed, can't rename it.${deletedNote}`,
+    );
   }
   const opacity = convertOpacityTokens(
     merged,

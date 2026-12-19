@@ -54,9 +54,11 @@ function recordedIdCandidates(figmaDoc: TokenDocument, codeDoc: TokenDocument): 
     // copied, not renamed.
     const id = codeToken.extensions?.[FIGMA_MCP_EXTENSION_KEY]?.variableId;
     const figmaKey = typeof id === "string" ? figmaKeyByVariableId.get(id) : undefined;
-    if (figmaKey === undefined || codeTokens.has(figmaKey) || claimed.has(figmaKey)) continue;
+    if (figmaKey === undefined || codeTokens.has(figmaKey)) continue;
     // A variable keeps its collection and its type: a recorded id pairs only
-    // with a token of the same set name and a type that fits.
+    // with a token of the same set name and a type that fits. Checked before
+    // the claim, so a token that can't stand for the variable is reported
+    // whether or not another token renamed it first.
     if (figmaSets.get(figmaKey) !== codeSets.get(key)) {
       out.push({ key, figmaKey, reason: "collection" });
       continue;
@@ -66,6 +68,7 @@ function recordedIdCandidates(figmaDoc: TokenDocument, codeDoc: TokenDocument): 
       out.push({ key, figmaKey, reason: "type", resolvedType: resolvedType as string });
       continue;
     }
+    if (claimed.has(figmaKey)) continue;
     claimed.add(figmaKey);
     out.push({ key, figmaKey });
   }
