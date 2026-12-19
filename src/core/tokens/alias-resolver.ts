@@ -122,14 +122,39 @@ export function ambiguousAliasWarnings(
   }
   // One warning per key, even when a key is ambiguous both ways.
   const byKey = new Map<string, string[]>();
-  for (const { key, message, bare } of indexTokens(doc).ambiguities) {
+  const { ambiguities } = indexTokens(doc);
+  const clashes = new Set(ambiguities.filter((a) => !a.bare).map((a) => a.key));
+  for (const { key, message, bare } of ambiguities) {
     if (!referenced.has(key)) continue;
-    // The import resolves a shared bare path to a set-qualified owner only
-    // Figma has.
-    if (bare && isQualifiedOwner(figmaLookup?.get(key), key)) continue;
+    // The import resolves a key that's only a shared bare path to a
+    // set-qualified owner only Figma has.
+    if (bare && !clashes.has(key) && figmaDoc && figmaLookup && figmaQualifiedOwner(figmaDoc, figmaLookup, key)) {
+      continue;
+    }
     byKey.set(key, [...(byKey.get(key) ?? []), message]);
   }
   return [...byKey.values()].map((messages) => messages.join(" "));
+}
+
+/**
+ * The token in `figmaDoc` that owns `key` by its set-qualified name, the one
+ * place a key the code document leaves ambiguous as a shared bare path may
+ * still resolve. None when the owner's collection shares its name with
+ * another live collection that also has the token's path: `figmaLookup` kept
+ * only one of them, and it could be the wrong one.
+ */
+export function figmaQualifiedOwner(
+  figmaDoc: TokenDocument,
+  figmaLookup: Map<string, TokenLookupEntry>,
+  key: string,
+): TokenLookupEntry | undefined {
+  const owner = figmaLookup.get(key);
+  if (!owner || !isQualifiedOwner(owner, key)) return undefined;
+  const path = owner.token.path.join(".");
+  const holders = figmaDoc.sets.filter(
+    (set) => set.name === owner.setName && set.tokens.some((t) => t.path.join(".") === path),
+  );
+  return holders.length === 1 ? owner : undefined;
 }
 
 /**

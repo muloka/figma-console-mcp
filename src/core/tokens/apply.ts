@@ -5,7 +5,7 @@
  */
 
 import { sandboxSafeJson } from "../plugin-script-helpers.js";
-import { buildTokenLookup, isQualifiedOwner } from "./alias-resolver.js";
+import { buildTokenLookup, figmaQualifiedOwner } from "./alias-resolver.js";
 import { clamp01, hexToRawRgba } from "./dialect.js";
 import { tokensByDiffKey } from "./pairing.js";
 import { inferFigmaResolvedType, typeFits } from "./resolved-type.js";
@@ -208,12 +208,12 @@ export function makeAliasIdResolver(
     // token whose set-qualified key is this text owns it, as in 0.6.10.
     if (ambiguous.has(bare)) {
       // (Not a `<slug>.<path>` two same-slug sets both define, even when it's
-      // also a shared bare path: Figma's one match there could be the wrong
-      // collection. bareAmbiguous leaves those keys out.)
-      const owner = bareAmbiguous.has(bare) ? figmaLookup.get(bare) : undefined;
-      const ownerId = isQualifiedOwner(owner, bare)
-        ? owner?.token.extensions?.["figma-console-mcp"]?.variableId
-        : undefined;
+      // also a shared bare path, nor an owner two live collections with one
+      // name both hold: Figma's one match there could be the wrong
+      // collection. bareAmbiguous leaves the first out, figmaQualifiedOwner
+      // the second.)
+      const owner = bareAmbiguous.has(bare) ? figmaQualifiedOwner(figmaDoc, figmaLookup, bare) : undefined;
+      const ownerId = owner?.token.extensions?.["figma-console-mcp"]?.variableId;
       return typeof ownerId === "string" ? { id: ownerId } : null;
     }
     const codeEntry = codeLookup.get(bare);

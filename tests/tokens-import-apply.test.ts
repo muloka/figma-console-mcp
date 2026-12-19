@@ -492,6 +492,52 @@ describe("import apply phase — a key ambiguous both as a shared bare path and 
       ),
     ).toBe(true);
   });
+
+  it("warns about both of the key's ambiguities, since neither resolves it", () => {
+    const warning = ambiguousAliasWarnings(codeDoc, figmaDoc).find((w) => w.includes("{brand-light.x}"));
+    expect(warning).toContain('Token path "brand-light.x" exists in multiple collections ("A", "B")');
+  });
+});
+
+describe("import apply phase — a shared bare path whose set-qualified owner is in two live collections with one name", () => {
+  const live = (id: string) => ({ "figma-console-mcp": { variableId: id } });
+  const tok = (path: string[], id: string, reference?: string) => ({
+    path,
+    type: "color" as const,
+    values: { Default: reference ? { reference } : { literal: "#FF0000" } },
+    extensions: live(id),
+  });
+  // Light and Dark share theme.color.primary, and Figma has two collections
+  // named "Theme" (Figma allows it), each with color/primary.
+  const codeDoc: TokenDocument = {
+    sets: [
+      {
+        name: "Light",
+        modes: ["Default"],
+        tokens: [tok(["theme", "color", "primary"], "VariableID:l:p"), tok(["link"], "VariableID:l:link", "{theme.color.primary}")],
+      },
+      { name: "Dark", modes: ["Default"], tokens: [tok(["theme", "color", "primary"], "VariableID:d:p")] },
+    ],
+  };
+  const themeA = { name: "Theme", modes: ["Default"], tokens: [tok(["color", "primary"], "VariableID:ta:p")] };
+  const themeB = { name: "Theme", modes: ["Default"], tokens: [tok(["color", "primary"], "VariableID:tb:p")] };
+
+  it.each([
+    ["A first", [themeA, themeB]],
+    ["B first", [themeB, themeA]],
+  ])("leaves {theme.color.primary} unresolved and warned (%s)", (_label, sets) => {
+    const figmaDoc: TokenDocument = { sets };
+    const resolve = makeAliasIdResolver(figmaDoc, codeDoc, new Set(), new Map());
+    expect(resolve("{theme.color.primary}")).toBeNull();
+    expect(ambiguousAliasWarnings(codeDoc, figmaDoc).some((w) => w.includes('"theme.color.primary"'))).toBe(true);
+  });
+
+  it("still resolves to the owner when only one live collection has the name", () => {
+    const figmaDoc: TokenDocument = { sets: [themeA] };
+    const resolve = makeAliasIdResolver(figmaDoc, codeDoc, new Set(), new Map());
+    expect(resolve("{theme.color.primary}")).toEqual({ id: "VariableID:ta:p" });
+    expect(ambiguousAliasWarnings(codeDoc, figmaDoc).some((w) => w.includes('"theme.color.primary"'))).toBe(false);
+  });
 });
 
 // ============================================================================
