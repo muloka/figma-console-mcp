@@ -678,10 +678,16 @@ describe("a recorded variableId renames only a variable in the set's own collect
       delete doc.theme.color.primary;
     });
     const replaced = await runImport(captureImportHandler(makeMockConnector(fileState())), { strategy: "replace", payload: retyped });
-    expect(rejectedWarning(replaced)).toContain(
-      "Under replace, 1 variable(s) they record are deleted, and their bindings detach: Theme::color.primary.",
-    );
+    const deleteNote =
+      "Under replace, 1 variable(s) they record are deleted once every create and update has landed, and their bindings detach: Theme::color.primary.";
+    expect(rejectedWarning(replaced)).toContain(deleteNote);
     expect(replaced.applyResult.deleted).toBe(1);
+    // A create that fails holds the delete, and the warning doesn't say it ran.
+    const failing = createFakeFigma(fileState(), { throwOn: (call) => (call.method === "createVariable" ? "create failed" : undefined) });
+    const held = (await runImportRaw(captureImportHandler(figmaConnector(failing)), { strategy: "replace", payload: retyped })).body;
+    expect(rejectedWarning(held)).toContain(deleteNote);
+    expect(held.applyResult.notRun.deletes).toEqual([expect.objectContaining({ key: "Theme::color.primary" })]);
+    expect(failing.snapshot().variables.map((v) => v.name)).toContain("color/primary");
     const merged = await runImport(captureImportHandler(makeMockConnector(fileState())), { strategy: "merge", payload: retyped });
     expect(rejectedWarning(merged)).not.toContain("Under replace");
 

@@ -707,7 +707,7 @@ async function handleImport(
     });
     const deletedNote =
       deleted.length > 0
-        ? ` Under replace, ${deleted.length} variable(s) they record are deleted, and their bindings detach: ${deleted.slice(0, 10).join(", ")}${deleted.length > 10 ? `, and ${deleted.length - 10} more` : ""}.`
+        ? ` Under replace, ${deleted.length} variable(s) they record are deleted once every create and update has landed, and their bindings detach: ${deleted.slice(0, 10).join(", ")}${deleted.length > 10 ? `, and ${deleted.length - 10} more` : ""}.`
         : "";
     parseWarnings.push(
       `${rejectedIds.length} token(s) record the id of a variable they can't stand for, so each is treated as a new token: ${shown}${more > 0 ? `, and ${more} more` : ""}. A variable keeps its collection and its type, so a recorded id copied from another collection's token, or kept after the token's type changed, can't rename it.${deletedNote}`,
