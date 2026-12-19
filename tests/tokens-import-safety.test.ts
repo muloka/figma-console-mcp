@@ -779,6 +779,42 @@ describe("a set whose recorded collection now has another name", () => {
       }
     });
 
+    it("warns about the file's own aliases, not the values merge keeps from Figma", async () => {
+      // Two live collections share the slug "brand-light"; accent is the
+      // only token whose value is, on one side, an alias to it.
+      const state = (accent: unknown): FigmaState => {
+        const base = figmaState();
+        base.variables[1] = { ...base.variables[1], valuesByMode: { m1: accent as any } };
+        for (const [n, name] of [[3, "Brand Light"], [4, "Brand/Light"]] as const) {
+          base.variableCollections.push({ id: `VariableCollectionId:${n}:1`, name, modes: [{ modeId: `m${n}`, name: "Default" }], variableIds: [`VariableID:${n}:10`] });
+          base.variables.push({ id: `VariableID:${n}:10`, name: "ink", resolvedType: "COLOR" as const, variableCollectionId: `VariableCollectionId:${n}:1`, valuesByMode: { [`m${n}`]: { r: 0, g: 0, b: 0, a: 1 } } });
+        }
+        return base;
+      };
+      const aliasTo = { type: "VARIABLE_ALIAS", id: "VariableID:3:10" };
+      const blue = { r: 0, g: 0, b: 1, a: 1 };
+      const liveWarning = (body: any) => body.warnings.filter((w: string) => w.includes("can't say which one it means"));
+      const exported = (accent: unknown) => {
+        const one = state(accent);
+        one.variableCollections = one.variableCollections.filter((c) => c.name !== "Brand/Light");
+        one.variables = one.variables.filter((v) => v.variableCollectionId !== "VariableCollectionId:4:1");
+        return exportFrom(one, "FILE")[0].content;
+      };
+      // [the file's accent, Figma's accent, whether the file's aliases use the shared slug]
+      for (const [fileAccent, figmaAccent, warned] of [
+        [blue, aliasTo, false],
+        [aliasTo, blue, true],
+      ] as const) {
+        for (const dryRun of [true, false]) {
+          const fake = createFakeFigma(state(figmaAccent));
+          const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+          const body = await runImport(handler, { payload: exported(fileAccent), dryRun });
+          expect(body.sync.figmaEditsKept).toHaveLength(1);
+          expect(liveWarning(body)).toHaveLength(warned ? 1 : 0);
+        }
+      }
+    });
+
     it("rebinds under replace an alias an earlier import pointed at the live collection with the old name", async () => {
       const aliased = figmaState();
       aliased.variables[1] = { ...aliased.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "VariableID:1:10" } } };

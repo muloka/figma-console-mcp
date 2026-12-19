@@ -827,7 +827,8 @@ async function handleImport(
   // an ask stop and an apply. Paths that collections merely share, as
   // per-brand collections do, aren't warned.
   parseWarnings.push(...ambiguousAliasWarnings(codeDoc, figmaDoc));
-  parseWarnings.push(...sharedLiveSlugWarnings(codeDoc, figmaDoc));
+  // The file's own aliases: merge may keep Figma's value instead.
+  parseWarnings.push(...sharedLiveSlugWarnings(merged, figmaDoc));
 
   // Slim the diff for the response: full entries blow past LLM context for
   // large design systems. Show counts + a sample of first N entries from
