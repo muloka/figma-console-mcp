@@ -77,8 +77,9 @@ export function parseDtcg(input: ParseInput): ParseResult {
 
   // Each top-level group is a TokenSet. Walk it to extract its tokens.
   const sets: TokenSet[] = [];
-  // A set's key in this file → its name's slug, for each key that isn't.
-  const ownKeys = new Map<string, string>();
+  // A set's key in this file → its name's slug and its token paths, for
+  // each key that isn't its name's slug.
+  const ownKeys = new Map<string, { slug: string; paths: Set<string> }>();
   for (const [setKey, setNode] of Object.entries(root as DtcgGroup)) {
     if (setKey.startsWith("$")) continue; // $extensions etc.
     if (!setNode || typeof setNode !== "object") {
@@ -89,7 +90,7 @@ export function parseDtcg(input: ParseInput): ParseResult {
     }
     const set = extractSet(setKey, setNode as DtcgGroup, warnings, fileMode);
     const slug = slugifySetName(set.name);
-    if (slug !== setKey) ownKeys.set(setKey, slug);
+    if (slug !== setKey) ownKeys.set(setKey, { slug, paths: new Set(set.tokens.map((t) => t.path.join("."))) });
     sets.push(set);
   }
   if (ownKeys.size > 0) {
@@ -163,20 +164,27 @@ function extractSet(
  * `token` with its references, and its last-export record's, naming each of
  * this file's sets by its name's slug where the file names it by another
  * key (an originalName changed by hand, or a key written by hand). The rest
- * of the import, and Figma, know a set only by that slug. Only the file's
- * own references are rewritten: another file that uses the key means
- * whatever that file means by it, such as a live collection with that name.
+ * of the import, and Figma, know a set only by that slug. Only a reference
+ * to a token the set holds in this file is rewritten, and only when one key
+ * of the file can mean it: any other is left as written, as 0.6.10 read
+ * it, since it may name a token in another file, a live collection with
+ * that name, or a bare path (Tokens Studio).
  */
-function withSlugReferences(token: Token, ownKeys: Map<string, string>): Token {
-  // Longest key first: "brand.v2.x" is in "brand.v2", not "brand".
-  const keys = [...ownKeys].sort(([a], [b]) => b.length - a.length);
+function withSlugReferences(
+  token: Token,
+  ownKeys: Map<string, { slug: string; paths: Set<string> }>,
+): Token {
   const rewrite = (value: unknown): unknown => {
     if (!value || typeof value !== "object") return value;
     const reference = (value as TokenValue).reference;
     if (typeof reference !== "string" || !parseDtcgReference(reference)) return value;
     const body = reference.slice(1, -1);
-    const own = keys.find(([key]) => body.startsWith(`${key}.`));
-    return own ? { ...(value as TokenValue), reference: `{${own[1]}.${body.slice(own[0].length + 1)}}` } : value;
+    const owners = [...ownKeys].filter(
+      ([key, { paths }]) => body.startsWith(`${key}.`) && paths.has(body.slice(key.length + 1)),
+    );
+    if (owners.length !== 1) return value;
+    const [key, { slug }] = owners[0];
+    return { ...(value as TokenValue), reference: `{${slug}.${body.slice(key.length + 1)}}` };
   };
   const rewriteAll = <T>(values: Record<string, T>): Record<string, T> =>
     Object.fromEntries(Object.entries(values).map(([mode, value]) => [mode, rewrite(value) as T]));

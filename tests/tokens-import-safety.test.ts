@@ -665,6 +665,67 @@ describe("a set whose recorded collection now has another name", () => {
       }
     });
 
+    it("leaves a reference as written when its file's set with that key doesn't hold the path", async () => {
+      // Live: Theme (1:1, color/primary 1:10) and Brand (3:1, primary 3:10).
+      const state = (): FigmaState => {
+        const base = figmaState();
+        return {
+          variableCollections: [
+            ...base.variableCollections,
+            { id: "VariableCollectionId:3:1", name: "Brand", modes: [{ modeId: "m3", name: "Default" }], variableIds: ["VariableID:3:10"] },
+          ],
+          variables: [
+            ...base.variables,
+            { id: "VariableID:3:10", name: "primary", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:3:1", valuesByMode: { m3: { r: 0, g: 0, b: 0, a: 1 } } },
+          ],
+        };
+      };
+      const theme = JSON.stringify({ theme: { $extensions: { "figma-console-mcp": { originalName: "Theme" } }, color: { primary: color("#ff0000") } } });
+      const linked = (doc: Record<string, unknown>) => JSON.stringify(doc);
+      const cases = [
+        // Its own "theme" set holds only tint: the reference is Theme's.
+        linked({ theme: { $extensions: { "figma-console-mcp": { originalName: "Brand" } }, tint: color("#00ff00"), link: ref("theme.color.primary") } }),
+        // "theme.color" is Brand's key, but Brand holds no "primary".
+        linked({ "theme.color": { $extensions: { "figma-console-mcp": { originalName: "Brand" } }, tint: color("#00ff00") }, links: { link: ref("theme.color.primary") } }),
+      ];
+      for (const own of cases) {
+        for (const files of [[own, theme], [theme, own]]) {
+          const fake = createFakeFigma(state());
+          const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+          const body = await runImport(handler, { files: files.map((content, i) => ({ path: `f${i}.json`, content })) });
+          expect(body.warnings).toEqual([]);
+          const link = fake.snapshot().variables.find((v) => v.name === "link");
+          expect(Object.values(link?.valuesByMode ?? {})).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:1:10" }]);
+        }
+      }
+    });
+
+    it("reads a reference as the one key of its file whose set holds the path, not the longest", async () => {
+      const fake = createFakeFigma(figmaState());
+      const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+      const payload = JSON.stringify({
+        Old: { $extensions: { "figma-console-mcp": { originalName: "Theme" } }, color: { primary: color("#ff0000") }, link: ref("Old.color.primary") },
+        "Old.color": { $extensions: { "figma-console-mcp": { originalName: "Brand" } }, tint: color("#00ff00") },
+      });
+      const body = await runImport(handler, { payload });
+      expect(body.warnings).toEqual([]);
+      const link = fake.snapshot().variables.find((v) => v.name === "link");
+      expect(Object.values(link?.valuesByMode ?? {})).toEqual([{ type: "VARIABLE_ALIAS", id: "VariableID:1:10" }]);
+    });
+
+    it("keeps a Tokens Studio file's bare path though a set has its first segment as its name", async () => {
+      const fake = createFakeFigma(figmaState());
+      const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+      const payload = JSON.stringify({
+        $metadata: { tokenSetOrder: ["Brand", "Base"] },
+        Brand: { tint: color("#00ff00") },
+        Base: { Brand: { ink: color("#000000") }, brand: { ink: color("#111111") }, link: ref("Brand.ink") },
+      });
+      await runImport(handler, { format: "auto", payload });
+      const byName = (name: string) => fake.snapshot().variables.find((v) => v.name === name);
+      expect(Object.values(byName("link")?.valuesByMode ?? {})).toEqual([{ type: "VARIABLE_ALIAS", id: byName("Brand/ink")?.id }]);
+    });
+
     it("rebinds under replace an alias an earlier import pointed at the live collection with the old name", async () => {
       const aliased = figmaState();
       aliased.variables[1] = { ...aliased.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "VariableID:1:10" } } };
