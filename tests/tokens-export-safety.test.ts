@@ -878,6 +878,18 @@ describe("findUnmanagedTokenLoss", () => {
     });
   });
 
+  it("counts a token with no record of its own, in a set recording an unexported collection, that the new output overwrites at the same path (round-2 review: GPT 9)", () => {
+    const set = (collectionId: string, fg: any) => ({ $extensions: { "figma-console-mcp": { figmaCollectionId: collectionId } }, fg });
+    const before = J({ theme: set("C:1", tok()) });
+    const after = J({ theme: set("C:2", tok(stamp("V:2", "C:2"))) });
+    expect(findUnmanagedTokenLoss(before, after, new Set(["C:2"]))).toEqual({
+      codeOnly: [],
+      otherCollections: ["theme.fg"],
+    });
+    // The same token in the set of the collection being exported is written over, as before.
+    expect(findUnmanagedTokenLoss(J({ theme: set("C:2", tok()) }), after, new Set(["C:2"]))).toBeNull();
+  });
+
   it("finds no loss when the same collection writes the same path again", () => {
     const before = J({ "brand-light": { fg: tok(stamp("V:1", "C:1")) } });
     const after = J({ "brand-light": { fg: tok(stamp("V:1", "C:1")) } });

@@ -1471,32 +1471,32 @@ export function findUnmanagedTokenLoss(
   const next = parseJsonContent(newContent);
   if (!existing || !next) return null;
 
-  const collect = (
-    node: unknown,
-    path: string[],
-    out: Map<string, Record<string, unknown> | undefined>,
-  ): void => {
+  type Found = { record: Record<string, unknown> | undefined; setCollectionId: string | undefined };
+  // Each token's own record, and the figmaCollectionId its set records.
+  const collect = (node: unknown, path: string[], out: Map<string, Found>, setCollectionId?: string): void => {
     if (!isPlainObject(node)) return;
     if ("$value" in node) {
-      out.set(path.join("."), mcpExtension(node));
+      out.set(path.join("."), { record: mcpExtension(node), setCollectionId });
       return;
     }
+    const own = mcpExtension(node)?.figmaCollectionId;
     for (const [key, child] of Object.entries(node)) {
       if (key.startsWith("$")) continue;
-      collect(child, [...path, key], out);
+      collect(child, [...path, key], out, typeof own === "string" ? own : setCollectionId);
     }
   };
 
-  const before = new Map<string, Record<string, unknown> | undefined>();
-  const after = new Map<string, Record<string, unknown> | undefined>();
+  const before = new Map<string, Found>();
+  const after = new Map<string, Found>();
   collect(existing.value, [], before);
   collect(next.value, [], after);
   if (before.size === 0) return null;
 
   const loss: UnmanagedTokenLoss = { codeOnly: [], otherCollections: [] };
-  for (const [path, record] of before) {
-    const otherCollection =
-      typeof record?.collectionId === "string" && !exportedCollectionIds.has(record.collectionId);
+  for (const [path, { record, setCollectionId }] of before) {
+    // A token with no collection of its own goes by its set's.
+    const collectionId = typeof record?.collectionId === "string" ? record.collectionId : setCollectionId;
+    const otherCollection = typeof collectionId === "string" && !exportedCollectionIds.has(collectionId);
     if (after.has(path)) {
       // The new output still has this path, but it's another collection's
       // token this export would overwrite (two names that slugify alike).
