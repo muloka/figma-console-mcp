@@ -137,6 +137,45 @@ export function ambiguousAliasWarnings(
 }
 
 /**
+ * One warning for each set slug a token's alias reference in `doc` starts
+ * with and that two live collections' names in `figmaDoc` share. An alias
+ * reference names a collection by its slug, so neither the diff nor the
+ * resolver can tell those collections apart: Figma's alias to either reads
+ * the same. A slug two of `doc`'s own sets share is left to
+ * ambiguousAliasWarnings.
+ */
+export function sharedLiveSlugWarnings(doc: TokenDocument, figmaDoc: TokenDocument): string[] {
+  const namesBySlug = (d: TokenDocument) => {
+    const names = new Map<string, Set<string>>();
+    for (const set of d.sets) {
+      const slug = slugifySetName(set.name);
+      names.set(slug, (names.get(slug) ?? new Set()).add(set.name));
+    }
+    return names;
+  };
+  const live = [...namesBySlug(figmaDoc)].filter(([, names]) => names.size > 1);
+  if (live.length === 0) return [];
+  const own = namesBySlug(doc);
+  const example = new Map<string, string>();
+  for (const set of doc.sets) {
+    for (const token of set.tokens) {
+      for (const value of Object.values(token.values)) {
+        if (!value.reference) continue;
+        const body = bareReference(value.reference);
+        for (const [slug] of live) {
+          if ((own.get(slug)?.size ?? 0) > 1 || example.has(slug)) continue;
+          if (body.startsWith(`${slug}.`)) example.set(slug, value.reference);
+        }
+      }
+    }
+  }
+  return [...example].map(([slug, reference]) => {
+    const names = [...live.find(([s]) => s === slug)![1]].map((n) => `"${n}"`).join(", ");
+    return `Collections ${names} in Figma all become "${slug}" in alias references, so a reference like ${reference} can't say which one it means: this import can't check an alias to either, or correct one that points at the wrong one. Rename one in Figma so their names slugify differently.`;
+  });
+}
+
+/**
  * The token in `figmaDoc` that owns `key` by its set-qualified name, the one
  * place a key the code document leaves ambiguous as a shared bare path may
  * still resolve. None when the owner's collection shares its name with

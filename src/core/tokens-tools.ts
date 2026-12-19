@@ -43,6 +43,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { createChildLogger } from "./logger.js";
 import {
   ambiguousAliasWarnings,
+  sharedLiveSlugWarnings,
   convertFigmaVariablesToDocument,
   ExportTokensInputSchema,
   FIGMA_MCP_EXTENSION_KEY,
@@ -826,6 +827,7 @@ async function handleImport(
   // an ask stop and an apply. Paths that collections merely share, as
   // per-brand collections do, aren't warned.
   parseWarnings.push(...ambiguousAliasWarnings(codeDoc, figmaDoc));
+  parseWarnings.push(...sharedLiveSlugWarnings(codeDoc, figmaDoc));
 
   // Slim the diff for the response: full entries blow past LLM context for
   // large design systems. Show counts + a sample of first N entries from

@@ -726,6 +726,43 @@ describe("a set whose recorded collection now has another name", () => {
       expect(Object.values(byName("link")?.valuesByMode ?? {})).toEqual([{ type: "VARIABLE_ALIAS", id: byName("Brand/ink")?.id }]);
     });
 
+    it("warns that an alias to two live collections whose names share a slug can't be checked", async () => {
+      // The file's set is renamed in Figma to a name another live collection
+      // shares a slug with, and Figma's alias points at the other one.
+      for (const [renamed, other, slug] of [
+        ["THEME", "Theme", "theme"],
+        ["Brand Light", "Brand/Light", "brand-light"],
+      ]) {
+        const aliased = figmaState();
+        aliased.variables[1] = { ...aliased.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "VariableID:1:10" } } };
+        const payload = edit(exportFrom(aliased, "FILE")[0].content, (doc) => {
+          doc.theme.$extensions["figma-console-mcp"].originalName = renamed;
+        });
+        const live = (): FigmaState => {
+          const base = figmaState();
+          base.variables[1] = { ...base.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "VariableID:3:10" } } };
+          return {
+            variableCollections: [
+              { ...base.variableCollections[0], name: renamed },
+              { id: "VariableCollectionId:3:1", name: other, modes: [{ modeId: "m3", name: "Default" }], variableIds: ["VariableID:3:10"] },
+            ],
+            variables: [
+              ...base.variables,
+              { id: "VariableID:3:10", name: "color/primary", resolvedType: "COLOR" as const, variableCollectionId: "VariableCollectionId:3:1", valuesByMode: { m3: { r: 0, g: 0, b: 0, a: 1 } } },
+            ],
+          };
+        };
+        for (const strategy of ["replace", "merge"]) {
+          const fake = createFakeFigma(live());
+          const handler = captureImportHandlerWith(async () => figmaConnector(fake), { isRemoteMode: true });
+          const body = await runImport(handler, { strategy, payload });
+          const warning = body.warnings.find((w: string) => w.includes("can't say which one it means"));
+          expect(warning).toContain(`Collections "${renamed}", "${other}" in Figma all become "${slug}" in alias references`);
+          expect(warning).toContain(`{${slug}.color.primary}`);
+        }
+      }
+    });
+
     it("rebinds under replace an alias an earlier import pointed at the live collection with the old name", async () => {
       const aliased = figmaState();
       aliased.variables[1] = { ...aliased.variables[1], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "VariableID:1:10" } } };

@@ -77,6 +77,7 @@ export {
   formatDtcgReference,
   parseDtcgReference,
   referenceTargetPath,
+  sharedLiveSlugWarnings,
   slugifySetName,
 } from "./alias-resolver.js";
 
