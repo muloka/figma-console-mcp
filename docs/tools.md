@@ -1,13 +1,8 @@
----
-title: "Tools Reference"
-description: "Complete API reference for all 107 MCP tools, including parameters, return values, and usage examples."
----
-
 # Available Tools - Detailed Documentation
 
 This guide provides detailed documentation for each tool, including when to use them and best practices.
 
-> **Note:** Local Mode (NPX/Git) provides **112 tools** with full read/write capabilities and real-time monitoring.
+> **Note:** Local Mode (NPX/Git) provides **95 tools** with full read/write capabilities and real-time monitoring.
 
 ## Quick Reference
 
@@ -25,6 +20,7 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_import_tokens` | Push code-side token edits back to Figma (diff-aware merge) |
 | **🎨 Design System** | `figma_get_variables` | Extract design tokens/variables |
 | | `figma_get_styles` | Get color, text, effect styles |
+| | `figma_get_text_styles` | List a file's local text styles, with their IDs and fonts |
 | | `figma_get_component` | Get component data |
 | | `figma_get_component_for_development` | Component + visual reference |
 | | `figma_get_component_image` | Just the component image |
@@ -85,11 +81,11 @@ This guide provides detailed documentation for each tool, including when to use 
 | **🖼️ Image** | `figma_set_image_fill` | Set image fill on nodes |
 | **🔍 Accessibility** | `figma_lint_design` | 9 WCAG checks, plus 5 opt-in best-practice hints |
 | | `figma_audit_component_accessibility` | Deep component scorecard: states, focus, color-blind simulation |
-| | `figma_scan_code_accessibility` | Scan HTML with axe-core: ARIA, labels, landmarks, semantics (visual rules off) |
 | **📌 FigJam** | `figjam_create_sticky` | Create a sticky note |
 | | `figjam_create_stickies` | Batch create up to 200 stickies |
 | | `figjam_create_connector` | Connect two nodes with optional label |
 | | `figjam_create_shape_with_text` | Create a labeled shape (diamond, ellipse, etc.) |
+| | `figjam_create_section` | Create a section to group related content |
 | | `figjam_create_table` | Create a table with cell data |
 | | `figjam_create_code_block` | Create a code block |
 | | `figjam_auto_arrange` | Arrange nodes in grid/row/column layout |
@@ -565,6 +561,28 @@ figma_get_styles({
 
 ---
 
+### `figma_get_text_styles`
+
+List all local text styles in a file. It reads the file live through the plugin, so it needs no REST token.
+
+**Usage:**
+```javascript
+figma_get_text_styles({
+  fileKey: 'aBcD1234EfGh5678'
+})
+```
+
+**Parameters:**
+- `fileKey` (optional): The file to read (see [Targeting a file](#targeting-a-file-filekey)). Uses the active file if omitted
+
+**Returns:**
+- `styles`: One entry per local text style, with its `id`, `name`, `description`, font (`fontFamily`, `fontStyle`) and `fontSize`, plus `letterSpacing`, `lineHeight`, `textCase` and `textDecoration`
+- `count`: Number of styles
+
+Use a style's `id` to apply it to a text node with `figma_execute`: `await textNode.setTextStyleIdAsync(id)`.
+
+---
+
 ### `figma_get_component`
 
 Get component data in two export formats: metadata (default) or reconstruction specification.
@@ -775,10 +793,9 @@ figma_get_file_for_plugin({
 When the named file isn't connected, the tool is refused and sends nothing, unless it can read the same file over the REST API: the `fileUrl` tools, `figma_take_screenshot` and `figma_get_design_system_kit` do that instead. None of them falls back to the active file.
 
 The exceptions:
-- the FigJam (`figjam_*`) and Slides tools, which work in the active board or deck (`figma_get_text_styles` takes `fileKey`);
+- the FigJam tools (`figjam_*`), which work in the active board;
 - the session tools, which are about the connection rather than a file: `figma_get_status`, `figma_diagnose`, `figma_list_open_files`, `figma_navigate`, `figma_reconnect`, `figma_reload_plugin`, the console tools, and `figma_get_design_changes`, which reads the active file's change buffer;
-- `figma_get_library_components` and `figma_get_library_component_by_key`, which read a published library over the REST API;
-- `figma_scan_code_accessibility`, which reads code.
+- `figma_get_library_components` and `figma_get_library_component_by_key`, which read a published library over the REST API.
 
 - A refusal names the file and lists the connected files with their keys.
 - `figma_get_design_system_kit` reads the tokens through the plugin in that file when the plugin is connected there, and over the REST API otherwise. Components and styles always come over the REST API.
@@ -2447,9 +2464,7 @@ figma_post_comment({
 **Returns:**
 - `comment`: Created comment object with `id`, `message`, `created_at`, `user`, `client_meta`
 
-<Warning>
-**@mentions are not supported via the API.** Including `@name` in the message renders as plain text, not a clickable Figma mention tag. Clickable @mentions with notifications are a Figma UI-only feature. To notify specific people, share the comment link or use Figma's built-in notification system.
-</Warning>
+> **Warning:** **@mentions are not supported via the API.** Including `@name` in the message renders as plain text, not a clickable Figma mention tag. Clickable @mentions with notifications are a Figma UI-only feature. To notify specific people, share the comment link or use Figma's built-in notification system.
 
 ---
 
@@ -2661,7 +2676,7 @@ figma_set_image_fill({
 
 ## 🔍 Accessibility Tools
 
-Three tools provide full-spectrum accessibility coverage across design and code — without maintaining a rule database. Design-side checks are bounded by Figma's API; code-side checks delegate to axe-core (Deque).
+Two tools check accessibility in the design. What they can check is bounded by Figma's API. To compare the design's intent with the code, use [`figma_check_design_parity`](#figma_check_design_parity).
 
 ### `figma_lint_design`
 
@@ -2833,54 +2848,6 @@ figma_audit_component_accessibility()
 | Annotations (10%) | Component description + accessibility notes |
 | Color-Blind Safety (20%) | Contrast preserved under protanopia, deuteranopia, tritanopia |
 
-### `figma_scan_code_accessibility`
-
-Scan HTML code for accessibility violations using axe-core (Deque). Runs structural/semantic checks via JSDOM — no browser needed. Visual rules (color contrast) are disabled since they're handled by `figma_lint_design`.
-
-**Mode:** Local (standalone — no Figma connection required)
-
-**When to Use:**
-- Scanning component HTML for ARIA, label, and semantic issues
-- Checking code accessibility before merging
-- Generating a CodeSpec for design-to-code parity comparison
-- Validating that implemented code matches design accessibility intent
-
-**Usage:**
-```javascript
-// Scan component HTML
-figma_scan_code_accessibility({
-  html: '<button></button><img src="photo.jpg">'
-})
-
-// Filter to WCAG 2.0 AA rules only
-figma_scan_code_accessibility({
-  html: '<input type="text">',
-  tags: ["wcag2aa"]
-})
-
-// Auto-generate CodeSpec for parity checking
-figma_scan_code_accessibility({
-  html: '<button aria-label="Save" disabled>Save</button>',
-  mapToCodeSpec: true
-})
-```
-
-**Parameters:**
-- `html` (required): HTML string to scan (fragment or full document)
-- `tags` (optional): WCAG tag filter — `["wcag2a"]`, `["wcag2aa"]`, `["wcag22aa"]`, `["best-practice"]`
-- `context` (optional): CSS selector to scope the scan
-- `mapToCodeSpec` (optional): If true, auto-generates `codeSpecAccessibility` for use with `figma_check_design_parity`
-- `includePassingRules` (optional): Include pass/incomplete counts
-
-**End-to-end workflow:**
-```
-1. figma_lint_design          → visual a11y on design side
-2. figma_audit_component_a11y → component scorecard
-3. figma_scan_code_a11y       → structural a11y on code side
-   └─ mapToCodeSpec: true     → auto-generate CodeSpec
-4. figma_check_design_parity  → compare design intent vs code
-```
-
 ---
 
 ## 📌 FigJam Tools
@@ -2938,6 +2905,22 @@ Create a labeled shape for flowcharts and diagrams.
 | `shapeType` | string | No       | ROUNDED_RECTANGLE (default), DIAMOND, ELLIPSE, TRIANGLE_UP, TRIANGLE_DOWN, PARALLELOGRAM_RIGHT, PARALLELOGRAM_LEFT, ENG_DATABASE, ENG_QUEUE, ENG_FILE, ENG_FOLDER |
 | `x`         | number | No       | X position |
 | `y`         | number | No       | Y position |
+
+### `figjam_create_section`
+
+Create a section, a container for grouping related content. To put an element in it, place the element within the section's bounds, then call `section.appendChild(node)` with `figma_execute`.
+
+**Mode:** Local
+
+**Parameters:**
+| Parameter   | Type   | Required | Description |
+|-------------|--------|----------|-------------|
+| `name`      | string | No       | Section name (max 500 chars) |
+| `x`         | number | No       | X position |
+| `y`         | number | No       | Y position |
+| `width`     | number | No       | Width in pixels (1-20,000, default: 1000) |
+| `height`    | number | No       | Height in pixels (1-20,000, default: 800) |
+| `fillColor` | string | No       | Fill color as hex, such as `#FFF4D6` |
 
 ### `figjam_create_table`
 

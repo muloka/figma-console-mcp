@@ -71,8 +71,8 @@ Every registered tool passes through three centralized layers at startup:
 | Area | Primary path | Notes |
 |---|---|---|
 | Status, console, selection, design changes, `figma_execute` | Plugin WebSocket | No REST token needed |
-| Variable reads & token export/import | Plugin WebSocket | `figma_get_variables` and MCP Apps fall back to REST (Enterprise only) if disconnected |
-| All write tools (variables, nodes, components, slots, FigJam, Slides) | Plugin WebSocket | No REST token needed |
+| Variable reads & token export/import | Plugin WebSocket | `figma_get_variables` falls back to REST (Enterprise only) if disconnected |
+| All write tools (variables, nodes, components, slots, FigJam) | Plugin WebSocket | No REST token needed |
 | Screenshots (`figma_take_screenshot`, `figma_capture_screenshot`) | Plugin WebSocket | `figma_take_screenshot` uses REST for PDF, and when a REST token is set and the plugin can't capture from the target file (not connected there, or the capture fails for a reason other than a missing node) |
 | Component search & details (design-system manifest) | Plugin WebSocket | Built from live plugin variable & component scans |
 | Styles, file data, versions, comments, component images/dev specs, design-system kit, parity, component docs, library components | Figma REST API | Requires `FIGMA_ACCESS_TOKEN` (`src/core/figma-api.ts`) |
@@ -125,7 +125,6 @@ All caches live in memory and clear when the server exits:
 figma-console-mcp/
 ├── src/
 │   ├── local.ts                         # Entrypoint, stdio + HTTP MCP server, tool wiring
-│   ├── apps/                            # Optional MCP Apps (ENABLE_MCP_APPS=true)
 │   └── core/
 │       ├── websocket-server.ts          # Multi-file WS server, /health, sharedReads, console buffer
 │       ├── websocket-connector.ts       # IFigmaConnector implementation over WebSocket
@@ -144,7 +143,7 @@ figma-console-mcp/
 │       ├── file-generations.ts          # Per-file monotonic generation counters
 │       ├── plugin-import-dir.ts         # Syncs plugin assets to ~/.figma-console-mcp/toko-relay/
 │       ├── plugin-name.ts               # Plugin display name and folder constants
-│       └── *-tools.ts / tokens/ / diff/ # Tool registrations (112 tools)
+│       └── *-tools.ts / tokens/ / diff/ # Tool registrations (95 tools)
 ├── figma-desktop-bridge/
 │   ├── manifest.json                    # Toko Relay manifest (localhost-only networkAccess)
 │   ├── code.js                          # Plugin worker (Figma Plugin API, QuickJS)

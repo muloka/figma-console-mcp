@@ -68,10 +68,10 @@ grep -o "var PLUGIN_VERSION = '[0-9.]*'" figma-desktop-bridge/code.js
 #    enforces the <= invariant.
 
 # 3. clean build + verify — dist/ is packed WHOLE (files: ["dist"]), so build it
-#    from empty with exactly the two targets the package needs
-rm -rf dist && command npm run build:local && command npm run build:apps
+#    from empty
+rm -rf dist && command npm run build
 command npm test
-command npm pack --dry-run 2>&1 | grep -cE 'dist/apps/.*/mcp-app\.html'   # must print 2
+command npm pack --dry-run 2>&1 | grep -c 'dist/apps/'   # must print 0
 
 # 4. push, wait for CI green
 jj bookmark set main -r @
@@ -139,18 +139,15 @@ Notes on the non-obvious bits:
 
 - **`command npm`, not `npm`** — a `~/.zshrc` wrapper on this machine has masked npm
   exit codes. Fixed 2026-07-20, but `command npm` is immune regardless.
-- **`build:local` + `build:apps`** — since 0.6.0 (Cloud Mode removed) this is exactly
-  what `npm run build` runs. Before 0.6.0, `build` also chained `build:cloudflare`,
-  which exited 2 on a known upstream type defect, so `&&` short-circuited and tests
-  never ran.
-- **`rm -rf dist`, then `build:local` + `build:apps`** — the package ships whatever
-  sits in `dist/`, and until 0.5.4 nothing checked it. Before 0.6.0,
-  `build:cloudflare` emitted the Worker's tsc output to `dist/cloudflare/`, and
-  0.1.0–0.5.0 and 0.5.4 shipped a stale copy, including code later fixed for
-  security; `rm -rf dist` keeps any leftover from an old checkout out of the
-  tarball. `build:local` does not produce the two MCP App bundles
-  (`dist/apps/*/mcp-app.html`, vite via `build:apps`): 0.1.x–0.3.0, 0.5.1 and 0.5.2
-  shipped without them, so reading those app resources failed with ENOENT. The
+- **`npm run build`** is the server build (`build:local`) and nothing else since 0.6.12,
+  which removed the MCP Apps and their Vite build (`build:apps`). Before 0.6.0, `build`
+  also chained `build:cloudflare`, which exited 2 on a known upstream type defect, so
+  `&&` short-circuited and tests never ran.
+- **`rm -rf dist` first** — the package ships whatever sits in `dist/`, and until 0.5.4
+  nothing checked it. Before 0.6.0, `build:cloudflare` emitted the Worker's tsc output to
+  `dist/cloudflare/`, and 0.1.0–0.5.0 and 0.5.4 shipped a stale copy, including code later
+  fixed for security. The same goes for `dist/apps/`: a checkout built before 0.6.12 still
+  has the two MCP App bundles there, and without the `rm -rf` they'd ship. The
   `npm pack --dry-run` count catches that.
 - **`--ignore-scripts`** — `prepublishOnly` runs `npm run build`, which would rebuild
   `dist/` after step 3 verified it. Skipping it publishes exactly what was verified.

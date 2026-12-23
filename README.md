@@ -6,7 +6,7 @@
 [![MCP](https://img.shields.io/badge/MCP-Compatible-blue)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Connect AI agents directly to **Figma Desktop**: read and write variables and design tokens, components, slots, nodes, styles, comments, FigJam boards and Slides decks; diff file versions; audit accessibility; and run Plugin API code — 112 tools in all.
+Connect AI agents directly to **Figma Desktop**: read and write variables and design tokens, components, slots, nodes, styles, comments and FigJam boards; diff file versions; audit accessibility; and run Plugin API code — 95 tools in all.
 
 ```
 AI app (stdio or HTTP) ⇄ @muloka/figma-console-mcp ⇄ localhost WebSocket ⇄ Toko Relay plugin ⇄ Figma Desktop
@@ -75,7 +75,7 @@ npx @muloka/figma-console-mcp --print-path
 
 ### 3. Optional: add a Figma personal access token
 
-Variables, component search and details, writes, screenshots, FigJam, Slides, and `figma_execute` work through Toko Relay with **no REST token** and on **any Figma plan**.
+Variables, component search and details, writes, screenshots, FigJam, and `figma_execute` work through Toko Relay with **no REST token** and on **any Figma plan**.
 
 Add `FIGMA_ACCESS_TOKEN` to the server's `env` for the tools that read through Figma's REST API: version history, comments, styles, full file data, component images and development specs, the design-system kit, design parity, component docs, library components, and PDF screenshots.
 
@@ -92,9 +92,9 @@ Add `FIGMA_ACCESS_TOKEN` to the server's `env` for the tools that read through F
 | **Components & slots** | Search, visual specs, instantiation, variant sets, auto-arrange, Slots | `figma_get_design_system_kit`, `figma_create_component_set`, `figma_arrange_component_set`, `figma_instantiate_component`, `figma_append_to_slot` |
 | **Canvas & layout** | Create, clone, move, resize, rename, fills/strokes/images, text, annotations | `figma_create_child`, `figma_set_fills`, `figma_set_text`, `figma_set_annotations`, `figma_take_screenshot` |
 | **Plugin API code** | Run arbitrary Figma Plugin API scripts with live console capture | `figma_execute`, `figma_get_console_logs`, `figma_watch_console` |
-| **Audits & parity** | Design linting, component accessibility scorecards, HTML a11y scan, code parity | `figma_lint_design`, `figma_audit_component_accessibility`, `figma_scan_code_accessibility`, `figma_check_design_parity` |
+| **Audits & parity** | Design linting, component accessibility scorecards, code parity | `figma_lint_design`, `figma_audit_component_accessibility`, `figma_check_design_parity` |
 | **Versions & comments** | Version history, structural diffs, node blame, changelogs, comments *(REST token)* | `figma_diff_versions`, `figma_blame_node`, `figma_generate_changelog`, `figma_post_comment` |
-| **FigJam & Slides** | Stickies, connectors, shapes, sections, tables, slide decks and transitions | `figjam_create_stickies`, `figjam_create_connector`, `figma_create_slide`, `figma_add_text_to_slide` |
+| **FigJam** | Stickies, connectors, shapes, sections, tables, code blocks | `figjam_create_stickies`, `figjam_create_connector` |
 | **Status & files** | Connection diagnostics, open files, selection, target locking | `figma_get_status`, `figma_diagnose`, `figma_list_open_files`, `figma_navigate` |
 
 Try asking:
@@ -102,9 +102,7 @@ Try asking:
 - *"Get the Button component specs and implement it in React using our tokens."*
 - *"Create a card component with an image, title, and action button, then screenshot it to check spacing."*
 
-Every tool's input schema is Claude- and Gemini-clean (plain object roots, no `propertyNames`, tuples, or `z.any()`), JSON replies carry `_mcp: "figma-console-mcp"`, and tool errors are prefixed `[figma-console-mcp]`. Full 112-tool reference: [docs/tools.md](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md).
-
-With `ENABLE_MCP_APPS=true`, hosts that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) also get a Token Browser (`figma_browse_tokens`) and Design System Dashboard (`figma_audit_design_system`).
+Every tool's input schema is Claude- and Gemini-clean (plain object roots, no `propertyNames`, tuples, or `z.any()`), JSON replies carry `_mcp: "figma-console-mcp"`, and tool errors are prefixed `[figma-console-mcp]`. Full 95-tool reference: [docs/tools.md](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md).
 
 ---
 
@@ -130,7 +128,7 @@ claude mcp add --transport http figma-console http://localhost:3333/mcp
 
 ### Working in several files at once
 
-- **`fileKey` targeting:** every tool that works on a Design file takes an optional `fileKey` or `fileUrl` and sends its plugin calls only to that file. If that file isn't connected, the tool is refused or reads the same file over the REST API; it never falls back to another file. The FigJam and Slides tools work in the active board or deck. See [docs/tools.md](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md#targeting-a-file-filekey) for the exceptions.
+- **`fileKey` targeting:** every tool that works on a Design file takes an optional `fileKey` or `fileUrl` and sends its plugin calls only to that file. If that file isn't connected, the tool is refused or reads the same file over the REST API; it never falls back to another file. The FigJam tools work in the active board. See [docs/tools.md](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md#targeting-a-file-filekey) for the exceptions.
 - **Verifiable targeting & pins:** `figma_execute` returns `fileContext` (`{ fileName, fileKey }`) and `resultAnalysis`. `figma_navigate` with `lock: true` pins the active file so untargeted commands never drift if another file connects or disconnects.
 
 ---
@@ -143,7 +141,6 @@ claude mcp add --transport http figma-console http://localhost:3333/mcp
 | `MCP_HTTP_PORT` | off | Also serve MCP over Streamable HTTP at `http://localhost:<port>/mcp`. |
 | `FIGMA_WS_PORT` | `9223` | Preferred plugin WebSocket port (falls back across `9223–9232`). |
 | `FIGMA_WS_HOST` | `localhost` | Interface the WebSocket server binds. The plugin WebSocket has no auth — keep it on loopback. See [security](https://github.com/muloka/figma-console-mcp/blob/main/docs/security.md#the-plugin-and-its-websocket). |
-| `ENABLE_MCP_APPS` | off | Set to `true` to register the two optional MCP App views. |
 | `LOG_LEVEL` | `info` (`warn` when started in a terminal) | Server log level (`trace`–`fatal`; logs go to stderr). |
 
 ---
@@ -152,7 +149,7 @@ claude mcp add --transport http figma-console http://localhost:3333/mcp
 
 - [Setup guide](https://github.com/muloka/figma-console-mcp/blob/main/docs/setup.md) — Claude, Cursor, Windsurf, VS Code (Copilot), OpenAI Codex, Local Git, and migrating from Figma Desktop Bridge
 - [Toko Relay plugin README](https://github.com/muloka/figma-console-mcp/blob/main/figma-desktop-bridge/README.md) — plugin window states, Pause, Activity log, and plugin development
-- [Tool reference](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md) — all 112 tools and `fileKey` targeting
+- [Tool reference](https://github.com/muloka/figma-console-mcp/blob/main/docs/tools.md) — all 95 tools and `fileKey` targeting
 - [Troubleshooting](https://github.com/muloka/figma-console-mcp/blob/main/docs/troubleshooting.md) — connection recovery, stale servers, Docker, and logs
 - [Use cases](https://github.com/muloka/figma-console-mcp/blob/main/docs/use-cases.md) — end-to-end prompt workflows
 - [Security and privacy](https://github.com/muloka/figma-console-mcp/blob/main/docs/security.md) & [Security policy](https://github.com/muloka/figma-console-mcp/blob/main/SECURITY.md) — network connections, data flow, `figma_execute`, and vulnerability reporting
@@ -168,7 +165,7 @@ This fork is frozen at upstream **v1.36.0** with selective cherry-picks and does
 npm ci
 npm test               # Jest
 npx tsc --noEmit       # typecheck
-npm run build          # build:local (server) && build:apps (MCP App bundles)
+npm run build          # compile the server to dist/
 npm run dev:local      # run from source with tsx
 ```
 

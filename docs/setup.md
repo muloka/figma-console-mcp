@@ -20,7 +20,7 @@ This fork is published on npm as **`@muloka/figma-console-mcp`**. The unscoped `
 
 **Best for:** anyone who wants the full set of tools with automatic updates.
 
-**What you get:** all 112 tools, including design creation, variable management, component instantiation and design-to-code workflows, plus the Toko Relay plugin.
+**What you get:** all 95 tools, including design creation, variable management, component instantiation and design-to-code workflows, plus the Toko Relay plugin.
 
 ### Before you start
 
@@ -32,7 +32,7 @@ You need:
 
 ### Step 1: Get your Figma token
 
-The token is optional. Without it, everything that works through the plugin still works: variable reads, component search and details, writes, screenshots, FigJam, Slides and `figma_execute`, on any Figma plan. The tools that read through Figma's REST API need it: version history, comments, styles, full file data, component images and development specs, the design-system kit, design parity, component docs, library components and PDF screenshots. To go without one, skip this step and leave `FIGMA_ACCESS_TOKEN` out of the configuration in step 2.
+The token is optional. Without it, everything that works through the plugin still works: variable reads, component search and details, writes, screenshots, FigJam and `figma_execute`, on any Figma plan. The tools that read through Figma's REST API need it: version history, comments, styles, full file data, component images and development specs, the design-system kit, design parity, component docs, library components and PDF screenshots. To go without one, skip this step and leave `FIGMA_ACCESS_TOKEN` out of the configuration in step 2.
 
 1. Open [Manage personal access tokens](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) in Figma's help.
 2. Follow the steps to **create a new personal access token**.
@@ -197,7 +197,7 @@ You're all set.
 
 **Best for:** people who want to choose when to update, or who want to work on the code.
 
-**What you get:** the same 112 tools as the NPX setup. You update by pulling and rebuilding.
+**What you get:** the same 95 tools as the NPX setup. You update by pulling and rebuilding.
 
 ### Before you start
 
@@ -465,12 +465,6 @@ If your MCP client doesn't see the server:
    - the output of `figma_diagnose`, if the server starts
 
 Please report problems with this fork here, not upstream.
-
----
-
-## Optional: MCP Apps
-
-MCP Apps are two interactive views, a Token Browser and a Design System Dashboard, for clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps). They are off by default. To turn them on, add `"ENABLE_MCP_APPS": "true"` to the `env` of your config. See [MCP Apps](mcp-apps.md).
 
 ---
 

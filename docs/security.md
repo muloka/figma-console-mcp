@@ -69,10 +69,6 @@ When you start the server with `npx`, npx downloads the package from the npm reg
 
 A file's content, such as layer names, text and comments, reaches your AI app as data. If a file comes from someone you don't trust, check what your AI app asks to run.
 
-## Scanning HTML: `figma_scan_code_accessibility`
-
-`figma_scan_code_accessibility` parses the HTML you give it in jsdom and checks it with axe-core inside the server. The HTML's `<script>` tags and inline event handlers never run, and nothing it links to is fetched.
-
 ## What it can reach
 
 | Through | Can | Can't |
@@ -99,6 +95,8 @@ To clear stale servers, a server runs `curl` against `http://localhost:<port>/he
 ## Not in this fork
 
 Upstream's Cloud Mode was removed in 0.6.0: the Cloudflare Workers deployment, remote SSE, OAuth, the hosted relay and pairing codes. Since 0.6.6 the plugin has no cloud pairing either. Nothing in this fork runs anywhere but your machine. If you use upstream's Cloud Mode, its security model is upstream's; see [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp).
+
+The server no longer scans HTML for accessibility problems. To run those checks, use the axe DevTools browser extension, Chrome DevTools for agents, or `@axe-core/playwright`.
 
 ## Certifications and agreements
 

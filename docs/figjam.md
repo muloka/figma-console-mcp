@@ -1,8 +1,3 @@
----
-title: "FigJam Support"
-description: "AI agents can now create and read FigJam boards — sticky notes, flowcharts, tables, code blocks, and more. A complete guide to the 9 FigJam tools."
----
-
 # AI Meets Collaborative Whiteboarding
 
 Figma Console MCP now extends beyond Figma Design files into **FigJam** — Figma's collaborative whiteboarding tool used by millions of teams for brainstorming, planning, diagramming, and retrospectives.
@@ -23,30 +18,16 @@ With Figma Console MCP, every one of those elements is now accessible to AI agen
 
 AI assistants connected through Figma Console MCP can now interact with FigJam boards programmatically:
 
-<CardGroup cols={2}>
-  <Card title="Create Sticky Notes" icon="note-sticky">
-    Place individual stickies or batch-create up to 200 at once, with 9 color options for categorization and visual grouping.
-  </Card>
-  <Card title="Build Flowcharts" icon="diagram-project">
-    Create shapes (rectangles, diamonds, ellipses, engineering symbols) and connect them with labeled connectors to produce complete diagrams.
-  </Card>
-  <Card title="Generate Tables" icon="table">
-    Create structured tables up to 100 rows by 50 columns, pre-populated with cell data — perfect for comparison matrices and planning grids.
-  </Card>
-  <Card title="Share Code Snippets" icon="code">
-    Add code blocks with language-specific syntax highlighting directly to the board for technical reviews and documentation.
-  </Card>
-  <Card title="Auto-Arrange Layouts" icon="grid">
-    Organize elements into grid, horizontal, or vertical layouts with configurable spacing — no manual dragging required.
-  </Card>
-  <Card title="Read Board Contents" icon="eye">
-    Retrieve all board elements with full type-specific serialization, including sticky text, shape types, table data, and connector graphs.
-  </Card>
-</CardGroup>
+- **Create Sticky Notes.** Place individual stickies or batch-create up to 200 at once, with 9 color options for categorization and visual grouping.
+- **Build Flowcharts.** Create shapes (rectangles, diamonds, ellipses, engineering symbols) and connect them with labeled connectors to produce complete diagrams.
+- **Generate Tables.** Create structured tables up to 100 rows by 50 columns, pre-populated with cell data — perfect for comparison matrices and planning grids.
+- **Share Code Snippets.** Add code blocks with language-specific syntax highlighting directly to the board for technical reviews and documentation.
+- **Auto-Arrange Layouts.** Organize elements into grid, horizontal, or vertical layouts with configurable spacing — no manual dragging required.
+- **Read Board Contents.** Retrieve all board elements with full type-specific serialization, including sticky text, shape types, table data, and connector graphs.
 
 ---
 
-## The 9 FigJam Tools
+## The 10 FigJam Tools
 
 | Tool | Description |
 |------|-------------|
@@ -54,6 +35,7 @@ AI assistants connected through Figma Console MCP can now interact with FigJam b
 | `figjam_create_stickies` | Batch-create up to 200 sticky notes in a single call |
 | `figjam_create_connector` | Connect two nodes with a connector line and optional text label |
 | `figjam_create_shape_with_text` | Create a labeled shape for flowcharts and diagrams |
+| `figjam_create_section` | Create a section to group related content, with an optional name, size and fill color |
 | `figjam_create_table` | Create a table with rows, columns, and pre-populated cell data |
 | `figjam_create_code_block` | Add a code snippet with language syntax highlighting |
 | `figjam_auto_arrange` | Arrange nodes in grid, horizontal, or vertical layouts |
@@ -80,9 +62,7 @@ The `figjam_create_shape_with_text` tool supports the following shape types for 
 
 Nine color options for visual categorization: `YELLOW`, `BLUE`, `GREEN`, `PINK`, `ORANGE`, `PURPLE`, `RED`, `LIGHT_GRAY`, `GRAY`.
 
-<Tip>
-For full parameter details, default values, and return types, see the [FigJam Tools reference](tools.md#-figjam-tools).
-</Tip>
+> **Tip:** For full parameter details, default values, and return types, see the [FigJam Tools reference](tools.md#-figjam-tools).
 
 ---
 
@@ -188,13 +168,13 @@ The AI calls `figjam_get_connections` to return the complete edge list with star
 
 ### Editor Type Detection
 
-The Toko Relay plugin reports `figma.editorType` when it connects to the MCP server. When the plugin is running inside a FigJam board, the server automatically makes all 9 FigJam tools available. When running in a Figma Design file, the FigJam tools are hidden and runtime guards prevent accidental use.
+The Toko Relay plugin reports `figma.editorType` when it connects to the MCP server. All 10 FigJam tools are always listed. They work when the active file is a FigJam board, and refuse in any other file.
 
-This means there is no configuration toggle or mode switch. The tools appear based on context.
+There is no configuration toggle or mode switch.
 
 ### Same Plugin, New Canvas
 
-FigJam support uses the **same Toko Relay plugin** you already have installed. There is no separate plugin for FigJam. Open any FigJam board, run the Toko Relay plugin, and the FigJam tools become available alongside the standard toolset.
+FigJam support uses the **same Toko Relay plugin** you already have installed. There is no separate plugin for FigJam. Open any FigJam board, run the Toko Relay plugin, and the FigJam tools work there.
 
 ### Runtime Safety
 
@@ -204,21 +184,11 @@ If a FigJam tool is called while connected to a Figma Design file, it returns a 
 
 ## Getting Started
 
-<Steps>
-  <Step title="Open a FigJam Board">
-    Open any FigJam board in Figma Desktop. You can create a new board from the Figma home screen or open an existing one.
-  </Step>
-  <Step title="Run the Plugin">
-    Launch the plugin from **Plugins > Development > Toko Relay**. The plugin connects to the MCP server and reports that the editor type is FigJam.
-  </Step>
-  <Step title="Ask Your AI Assistant to Create">
-    Start with a simple prompt like *"Create a yellow sticky note that says Hello from AI"* to verify the connection, then move on to more complex workflows like flowcharts, tables, and batch operations.
-  </Step>
-</Steps>
+1. **Open a FigJam Board.** Open any FigJam board in Figma Desktop. You can create a new board from the Figma home screen or open an existing one.
+2. **Run the Plugin.** Launch the plugin from **Plugins > Development > Toko Relay**. The plugin connects to the MCP server and reports that the editor type is FigJam.
+3. **Ask Your AI Assistant to Create.** Start with a simple prompt like *"Create a yellow sticky note that says Hello from AI"* to verify the connection, then move on to more complex workflows like flowcharts, tables, and batch operations.
 
-<Info>
-If you have not set up the Toko Relay plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for both Figma Design files and FigJam boards.
-</Info>
+> **Note:** If you have not set up the Toko Relay plugin yet, follow the [Setup Guide](setup.md) first. The same plugin installation works for both Figma Design files and FigJam boards.
 
 ---
 
@@ -229,6 +199,4 @@ FigJam support was built by the community and merged into the main project. Reco
 - **klgral (G Klas)** — Authored the original FigJam write tools: sticky notes, batch stickies, connectors, shapes, tables, code blocks, and auto-arrange.
 - **lukemoderwell (Luke Moderwell)** — Authored the FigJam read tools (`figjam_get_board_contents` and `figjam_get_connections`) and contributed documentation.
 
-<Note>
-Figma Console MCP is open source. If you want to contribute new tools or improvements, visit [this fork's GitHub repository](https://github.com/muloka/figma-console-mcp).
-</Note>
+> **Note:** Figma Console MCP is open source. If you want to contribute new tools or improvements, visit [this fork's GitHub repository](https://github.com/muloka/figma-console-mcp).

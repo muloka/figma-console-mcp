@@ -26,7 +26,7 @@ Without MCP, AI assistants are limited to what they already know. With MCP, they
 - **Extract:** pull design tokens, components, and styles as structured data
 - **Sync:** bidirectional token sync between Figma and your codebase (DTCG + CSS)
 - **Create:** build UI components and layouts directly in Figma through conversation
-- **Audit:** accessibility scanning with WCAG checks, component scorecards, and code analysis
+- **Audit:** accessibility scanning with WCAG checks, component scorecards, and code parity
 
 ### In plain English:
 
@@ -111,19 +111,18 @@ Stop treating Figma as a screenshot machine.
 "Get the Button component specs and implement it in React using our design tokens"
 ```
 
-### Accessibility: full-spectrum scanning
+### Accessibility: checks on your designs
 
-WCAG coverage across design and code, without maintaining a rule database.
+WCAG checks on the design itself, and a comparison with the code that implements it.
 
 **With Figma Console MCP, you can:**
 - Lint designs with 9 WCAG checks, plus 5 opt-in best-practice hints
 - Audit components for state coverage, focus quality, and color-blind safety
-- Scan HTML code with axe-core for ARIA, labels, landmarks and semantics (visual rules such as color contrast are off, because the scan doesn't render the page)
 - Compare design intent vs code implementation with parity checks
 
 **Example prompt:**
 ```
-"Run an accessibility audit on the Button component and scan the code for issues"
+"Run an accessibility audit on the Button component and compare it with our React code"
 ```
 
 ### Design system teams: manage large token libraries
@@ -147,7 +146,7 @@ Scale your design system management with AI assistance.
 
 ### Recommended: NPX Setup (Full Capabilities)
 
-Get all 112 tools including design creation, variable management, and component instantiation.
+Get all 95 tools including design creation, variable management, and component instantiation.
 
 1. **Get a Figma token.** Visit [Figma Help](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) and create a personal access token.
 2. **Configure your MCP client.** Add the server, `npx -y @muloka/figma-console-mcp@latest`, with your token to Claude Code, Cursor, Windsurf, Claude Desktop, or any MCP client.
@@ -240,7 +239,7 @@ Yes! Figma Console MCP is open-source (MIT license).
 
 - [Setup guide](setup.md): connect your AI assistant in minutes
 - [Use cases](use-cases.md): real-world examples and workflows
-- [All tools](tools.md): complete reference for 112 tools
+- [All tools](tools.md): complete reference for 95 tools
 
 ---
 

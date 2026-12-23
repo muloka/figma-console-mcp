@@ -517,7 +517,7 @@ This workflow leverages the screenshot feedback loop for precise design control.
 ## 📚 More Examples
 
 See also:
-- [Tool Documentation](tools.md) - Complete API reference for all 112 tools
+- [Tool Documentation](tools.md) - Complete API reference for all 95 tools
 - [Architecture Overview](architecture.md) - Understanding the architecture
 - [Example Prompts](introduction.md#what-can-i-do-with-it) - Quick prompt examples
 - [Troubleshooting](troubleshooting.md) - Solutions to common issues

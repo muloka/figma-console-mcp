@@ -127,10 +127,15 @@ and diff the files it touched. It is **high value** if it touches any of:
   carried as `tkywkxyq`; #95 serverInfo.version, carried as `ouvpoytt`). Keep
   one of the two, not both.
 
+**Drop these hunks when cherry-picking,** as with Cloud Mode: upstream changes to the
+Slides tools, the MCP Apps (`src/apps/`, `vite.config.ts`) and the HTML accessibility
+scan (`accessibility-tools.ts`). The fork removed all three in 0.6.12 (#134).
+`figma_get_text_styles` is the one survivor of `slides-tools.ts`. It lives in
+`src/core/text-style-tools.ts`, so port an upstream change to it by hand.
+
 It is **near-zero value** if upstream's changes are confined to surface nobody
-here uses or works on — new tools, or features on slides / FigJam / slots /
-annotations / diff-version / enrichment / the HTML accessibility scan /
-design-system audits and docs. `figma_execute` already covers anything the
+here uses or works on — new tools, or features on FigJam / slots /
+annotations / diff-version / enrichment / design-system audits and docs. `figma_execute` already covers anything the
 consumer might want from those, so taking them adds only merge work. **Skip**
 such commits. (Until 2026-12-08 this list also named token export-import, so
 the v1.46.0 and v2.3.3 audits skipped token, lint and component-loading fixes;
@@ -167,7 +172,7 @@ On upstream **v1.36.0** (last full sync 2026-07-20; frozen since):
 | `rnvmysps` | fix: an older server must not tell a newer plugin to re-import | **Cherry-picked upstream commit** (`e5e2df87`, shipped in v1.39.1 — the v1.39.0 release is its ancestor; "v1.39.0" in its message is the version the bug was observed ON. Authorship preserved). Direction-aware `computePluginUpdateAvailable` + exported `compareSemver`. jj's 3-way merge auto-resolved `tests/plugin-version-sync.test.ts` correctly: fork's `pluginLineageVersion` anchor and renamed lineage test kept, upstream's direction/compareSemver test blocks adopted, and the test's local `compareSemver` helper replaced by the new export. **Abandon as empty on next full sync** |
 | `ptsyuqzy` | feat(bridge): write tools take an optional fileKey (TECH-32, v0.5.1) | Fork-authored per-file targeting for `figma_execute` + the six token-sync write tools, by binding the connector's server to one file. **Upstream did its own `figma_execute` fileKey** (`0a675df4` + `885b07bf`, v1.39.0) by threading `fileKey` as a third `executeCodeViaUI` argument, later extended to slots and component reads. Two implementations of one feature: a full sync must pick one, not merge both — see the v1.46.0 audit |
 | `rvksstkr` | fix(http): refuse non-loopback Host and Origin on the local HTTP endpoint | Fork-authored. New module `src/core/http-request-guard.ts` (zero conflict surface) + a 2-line hook in the fork-owned `startHttpServer`. Rules follow upstream's `rejectReason()` from its own v1.44.0 endpoint, minus the bearer token. Guarded by `tests/http-request-guard.test.ts` (real HTTP requests). If the fork ever adopts upstream's endpoint, drop this with `mnklvnvw` |
-| `ppkxypkq` | security: no script execution in the a11y scan | **Partial cherry-pick** of upstream `fe3af0b6` (v1.41.0, TJ's authorship): `accessibility-tools.ts` + its test only. The commit's Cloud Mode OAuth / `/sse` work and token-browser escapes were restored away. **On a full sync onto ≥ v1.41.0 this empties — abandon it** |
+| `ppkxypkq` | security: no script execution in the a11y scan | **Partial cherry-pick** of upstream `fe3af0b6` (v1.41.0, TJ's authorship): `accessibility-tools.ts` + its test only. The commit's Cloud Mode OAuth / `/sse` work and token-browser escapes were restored away. **The scan is gone since 0.6.12 (#134): on a full sync, abandon this** |
 | `mplnqyxt` | fix(deps): MCP SDK 1.26 → 1.32.2, staying on zod 3 | `package.json`/lockfile + a `@ts-expect-error` at `FigmaConsoleMCPv3.server` in `src/index.ts`, **copied verbatim from upstream `167799f0`** so the hunk is identical to upstream's and merges clean. `agents` 0.7 (Cloud only) keeps a nested SDK 1.26 that npm audit still reports. On a full sync onto ≥ v1.43.0, take upstream's lockfile (it also moves zod to 4) and abandon this |
 | `uyywqvok` | fix: relay drops resultAnalysis and fileContext on EXECUTE_CODE | **Cherry-picked upstream commit** (`63745813`, shipped in v1.39.0, TJ's authorship). 7 lines in `ui.html`'s `handleResult` — a region the fork's dispatch-budget delta does not touch. Makes TECH-32 targeting verifiable from the response. **Abandon as empty on next full sync** |
 | `ntksozps` | fix: harden local HTTP transport, port discovery, heartbeat, and write tools | Fork-authored server-only hardening: wraps `reqServer` for `_mcp` identity before `registerTools()` on `/mcp` and closes on `res.close`; tightens `http-request-guard.ts` to exact loopback `host:port` + `http(s):` Origin; replaces CJS `require('child_process')` in `port-discovery.ts` (making startup orphan reaping actually run under ESM), adds 3-way `isMcpProcess` check + eviction candidate loop + PID-checked `unadvertisePort`; guards `ws.ping()` in `startHeartbeat()`; adds `VariableID:` aliases to `figma_batch_update_variables` + `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA` validation across batch variable tools; wires `invalidateVariablesCache()` on variable writes |
@@ -189,7 +194,7 @@ On upstream **v1.36.0** (last full sync 2026-07-20; frozen since):
 | `mpopztzo` | feat(bridge): record which file each sent command targeted | Fork-authored. New `src/core/call-context.ts` (an AsyncLocalStorage record of the files one tool call sent commands to) plus one `recordCommandTarget(fileKey)` call in `FigmaWebSocketServer.sendCommand` (`websocket-server.ts`), made after `ws.send` succeeds with the resolved file key. On a sync that touches `sendCommand`, keep that call after a successful send — without it no write clears its file's caches |
 | `xpwllpyq` + `qswwnwyu` | fix(cache): write tools clear their own files' caches when they settle; variable writes clear only the files they touched | Fork-authored, building on `srmpslzr` and `vlpsxpzm`. `attachWriteInvalidation` (fork-owned `cache-invalidation.ts`) wraps every registered tool through the SDK's `RegisteredTool.update({ callback })`; `registerTools` in `local.ts` calls it straight after `applyToolAnnotations`. `invalidateAfterVariableWrite` (`design-system-manifest.ts`) takes the call's files. A tool registered anywhere other than `registerTools` would escape the wrapper: `tests/local-write-invalidation.test.ts` fails on any unwrapped tool on the stdio and HTTP servers |
 | `knukonyz` | fix(design-system): component details and token values report fetch failures | Fork-authored. `figma_get_component_details` and `figma_get_token_values` in `local.ts` add `warnings` from `ensureDesignSystemCache()` to their not-found and success replies, as `figma_search_components` does. Small hunks; re-apply by hand if upstream rewrites those replies |
-| `srxoyqys` | fix(variables): REST fallbacks cache the same shape as every other store | Fork-authored. New `restVariablesCacheData` in `figma-api.ts`, next to `formatVariables`. All four REST stores go through it (two in `figma-tools.ts`, the MCP Apps token browser and dashboard in `local.ts`), and the two `local.ts` app readers drop their raw-REST fallback. `tests/local-cache-hooks.test.ts` counts the helper's calls in both files |
+| `srxoyqys` | fix(variables): REST fallbacks cache the same shape as every other store | Fork-authored. New `restVariablesCacheData` in `figma-api.ts`, next to `formatVariables`. All four REST stores go through it (two in `figma-tools.ts`, the MCP Apps token browser and dashboard in `local.ts`), and the two `local.ts` app readers drop their raw-REST fallback. `tests/local-cache-hooks.test.ts` counts the helper's calls in both files. **The two in `local.ts` went with the MCP Apps in 0.6.12 (#134)** |
 | `knsyxknt` | fix: 0.6.5 review follow-ups | Fork-authored. Each cache clear in the write wrapper gets its own `try`, so one failing clear can't skip the other; comment and log fixes in `local.ts`'s variable hook |
 | `figma-desktop-bridge/` cloud pairing | feat(plugin): remove cloud pairing; the manifest allows localhost only (0.6.6) | Fork-authored removal of the plugin's cloud pairing UI (cloud icon, pairing row, `cloudDial` and friends, the `cloudConfig` restore and `STORE_CLOUD_CONFIG` in `code.js`) and of the `southleft.com` entries in `manifest.json`. **Upstream changes to the plugin's cloud pairing code are drop-on-pick**, as are hunks in `manifest.json`'s `networkAccess` that add a relay host. `tests/plugin-no-cloud.test.ts` fails if any cloud text returns |
 | `tvtsvlkz` + `zqutkqqq` + `rkurmoso` + `zovpppmo` + `vszvsyom` | feat(plugin): the plugin's own name, ID and import folder; server text names it (0.6.6) | Fork-authored. New `src/core/plugin-name.ts` (name, old name, menu path, import-folder name, `pluginUpdateHint`) and `src/core/plugin-import-dir.ts` (`pluginImportDir`, `setupStablePluginDir`, which never writes upstream's `~/.figma-console-mcp/plugin/`). `manifest.json` `name` and `id` changed; `FORK_PLUGIN_REVISION` 2. Every server string that points a person to the plugin interpolates the constants, so about 75 tool descriptions in the tools-list snapshot differ from upstream's "Desktop Bridge" wording. **Upstream text that mentions the plugin needs hand-merging**, and an upstream `manifest.json` change must keep the fork's name and ID |
@@ -221,7 +226,7 @@ On upstream **v1.36.0** (last full sync 2026-07-20; frozen since):
 | `xumtwsvm` | fix(tokens): exported files no longer point at upstream's schema URLs (0.6.9, #31) | Fork-authored. `$schema` removed from DTCG export (`figma-converter.ts`), from the document `parseDtcg` builds, and from both suggested `tokens.config.json` scaffolds; the type is `$schema?: string`, and a file that has one still loads. **Upstream hunks that write a `southleft.com/schemas` URL are drop-on-pick** |
 | `wryrpmrw` | fix: explain per-item batch errors; annotation hint only when no plugin is connected (0.6.9, #35) | Fork-authored changes to **upstream code**: `handleMessage` (`websocket-server.ts`) runs `explain` over each string `result.data.errors[i].error`; the three annotation tools add their hint only when `isNoPluginError` (`annotation-tools.ts`) is true. **An upstream change to `handleMessage`'s response branch or the annotation catch blocks needs hand-merging** |
 | `susryqnp` | test(guard): flag variable methods given an id under dynamic-page (0.6.9) | Fork-authored rules in `tests/dynamic-page-guard.test.ts` for `setBoundVariable`, `set`/`clearExplicitVariableModeForCollection` and `figma.variables.createVariable` given an ID. **A cherry-pick that passes a variable or collection ID to them fails CI** |
-| `wvvynwvv` | fix(token-browser): show a composed colour as its parts instead of black (0.6.9, #46) | Ported by hand from upstream `7f0d8bfe63` (v1.40.9, credited to Isabella Minzly), its `src/apps/token-browser/ui/mcp-app.ts` hunk only. The rest of that commit was not taken: its export, import, `figma_get_variables` and manifest hunks conflict with the 0.6.9 rewrites, and its dashboard hunks are on unused surface. The cell helpers move to new `src/apps/token-browser/ui/cell-format.ts`, which uses `isComposedColor` from `variable-resolution.ts`, with an escaping `esc` that needs no DOM; the cell's title names both parts in full. **An upstream change to the Token Browser's `fmtCell` / `copyAttr` lands in `cell-format.ts`** |
+| `wvvynwvv` | fix(token-browser): show a composed colour as its parts instead of black (0.6.9, #46) | Ported by hand from upstream `7f0d8bfe63` (v1.40.9, credited to Isabella Minzly), its `src/apps/token-browser/ui/mcp-app.ts` hunk only. The rest of that commit was not taken: its export, import, `figma_get_variables` and manifest hunks conflict with the 0.6.9 rewrites, and its dashboard hunks are on unused surface. The cell helpers move to new `src/apps/token-browser/ui/cell-format.ts`, which uses `isComposedColor` from `variable-resolution.ts`, with an escaping `esc` that needs no DOM; the cell's title names both parts in full. **The Token Browser is gone since 0.6.12 (#134): drop upstream changes to it** |
 | `tlqwmkxn` | fix: report a selection made before the plugin connected (0.6.10, #53) | Ported by hand from upstream `90236ed7` (v2.1.2). `code.js` sends `getSelectionSnapshot()` (between `selection-snapshot` markers) in `GET_FILE_INFO`, and registers the `selectionchange` listener at load. `websocket-server.ts` stores a `FILE_INFO` snapshot only when it is a selection. **Not taken:** the live-read fallback in `figma_get_selection` for a plugin that sends no snapshot, since mixed-version servers aren't supported |
 | `ttkwtqsq` + `xosmwkwx` | fix(plugin): components load in one search with no timer pauses (0.6.10, #53) | Ported by hand from upstream `8d1504a7` (v1.41.1), its `GET_LOCAL_COMPONENTS` extraction only: one `figma.root.findAllWithCriteria` search replaces the page-batched walk and its `setTimeout` yields. `componentPropertyDefinitions` is read once per node and never on a variant, which throws (`xosmwkwx`, which also holds #38 fixes). **Not taken:** the same commit's `ANALYZE_COMPONENT_SET` changes. An upstream change to `GET_LOCAL_COMPONENTS` needs hand-merging |
 | `xlzpvvko` | fix(plugin): deep reads survive mixed text; State=Default matches in any case (0.6.10, #53) | Ported by hand from upstream `7a012065` (`b7285bb5` merges it) into the fork's async `extractNodeProps`: mixed text adds `styledSegments` from `getStyledTextSegments`, a mixed corner radius or stroke weight comes as `"MIXED"` with `cornerRadiuses` / `strokeWeights`, and `DEEP_GET_COMPONENT` writes any symbol as `"MIXED"` before posting. `ANALYZE_COMPONENT_SET` matches `State=Default` and the size axis in any case, the only part of the component-set analysis rounds taken. **Diverges:** instances keep `getMainComponentAsync()` (`nlmuzzls`), not upstream's `n.mainComponent` |
@@ -428,8 +433,8 @@ v1.36.0 base, cherry-picks only.
   - MCP Tasks and Skills over MCP. They serve only the design-system tools.
   - The `onToolCall` hook. It exists for LRU eviction, and the fork runs one
     server.
-  - MCP Apps `e777225b`. It ports more directly now that the fork is on
-    ext-apps 2.0.4, but nothing that uses this fork renders MCP Apps.
+  - MCP Apps `e777225b`. Nothing that uses this fork renders MCP Apps, and
+    0.6.12 removed them (#134).
 - `088228df`, `1c1ffbc2` and `1ad206a5` stay as decided above; their reasons
   have nothing to do with the SDK.
 
@@ -599,11 +604,12 @@ into `.notes/specs/` silently emptied its change.
   with upstream's direction tests and imports `compareSemver` from
   `websocket-server`; if a cherry-pick conflicts there, that blend is the
   desired end state.
-- **code.js now carries fork-only orphan-cleanup deltas** in five handlers:
+- **code.js now carries fork-only orphan-cleanup deltas** in four handlers:
   CREATE_CONNECTOR (validate-before-create), CREATE_CHILD_NODE,
-  ADD_TEXT_TO_SLIDE, CREATE_TABLE (tracked-node removal in catch, with the
+  CREATE_TABLE (tracked-node removal in catch, with the
   `table`→`ctTable` rename), CREATE_STICKIES (id in failed rows, `sticky`→
-  `batchSticky` in the loop). The nine remaining orphan-capable handlers are
+  `batchSticky` in the loop). A fifth, ADD_TEXT_TO_SLIDE, went with the Slides
+  tools in 0.6.12 (#134). The nine remaining orphan-capable handlers are
   deliberately NOT fixed (accepted tail, recorded in origin issue #11) to
   bound divergence. If upstream adds its own cleanup to any of these
   handlers, prefer upstream's version and drop ours. CREATE_VARIABLE_COLLECTION
@@ -646,9 +652,7 @@ into `.notes/specs/` silently emptied its change.
   ratchet that baselined upstream defects is gone: `src/index.ts` left with
   Cloud Mode, and the two MCP App UIs' 6 + 6 errors (passing the whole host
   context to ext-apps' theming helpers) were fixed by porting upstream
-  `e777225b`'s `applyHostContext` into `src/apps/shared/ui/host.ts`. A
-  cherry-pick touching `src/apps/*/ui/mcp-app.ts` must keep them on that helper;
-  upstream's later versions of those files are a full rewrite, not a patch.
+  `e777225b`'s `applyHostContext`. Those UIs are gone too, since 0.6.12 (#134).
 - **Upstream tickets** tracked the fork deltas: HTTP transport → #48,
   VariableID aliases → #52, close-handler robustness → #94, hardcoded
   serverInfo.version → #95. None were PR'd (the fork implements locally), and
