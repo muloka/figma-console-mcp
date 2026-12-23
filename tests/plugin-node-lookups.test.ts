@@ -20,8 +20,6 @@ const READ_HANDLERS = [
 	"LINT_DESIGN",
 	"AUDIT_COMPONENT_ACCESSIBILITY",
 	"GET_CONNECTIONS",
-	"GET_SLIDE_CONTENT",
-	"GET_SLIDE_TRANSITION",
 ];
 
 const WRITE_HANDLERS = [
@@ -47,14 +45,6 @@ const WRITE_HANDLERS = [
 	"APPEND_TO_SLOT",
 	"RESET_SLOT",
 	"CREATE_CONNECTOR",
-	"DELETE_SLIDE",
-	"DUPLICATE_SLIDE",
-	"SET_SLIDE_TRANSITION",
-	"FOCUS_SLIDE",
-	"SKIP_SLIDE",
-	"SET_SLIDE_BACKGROUND",
-	"ADD_TEXT_TO_SLIDE",
-	"ADD_SHAPE_TO_SLIDE",
 ];
 
 const LOOKUP = "getNodeByIdAsync(";
@@ -81,7 +71,7 @@ describe("node lookups in code.js", () => {
 		});
 		expect(offenders).toEqual([]);
 		expect(inLive).toBe(1);
-		expect(inReads).toBeGreaterThanOrEqual(12);
+		expect(inReads).toBeGreaterThanOrEqual(10);
 	});
 
 	it("every write handler uses the shared lookup", () => {
@@ -94,7 +84,7 @@ describe("node lookups in code.js", () => {
 
 	it("the lists cover every handler that looks up a node", () => {
 		const names = branchNames();
-		expect(names.length).toBeGreaterThanOrEqual(70);
+		expect(names).toHaveLength(57);
 		const lookers = names.filter((name) => {
 			const body = sliceHandler(name);
 			return body.includes(LOOKUP) || body.includes("getLiveNodeAsync(") || body.includes("resolveSlotNode(");

@@ -48,7 +48,7 @@ const TOOL_NAME_RE = /^[a-zA-Z0-9_-]+$/;
 const MCP_PREFIX_BUDGET = "mcp__figma-console__".length; // 20 chars
 const MAX_PREFIXED_NAME_LEN = 64;
 const MAX_TOOL_NAME_LEN = MAX_PREFIXED_NAME_LEN - MCP_PREFIX_BUDGET; // 44 chars
-const EXPECTED_TOOL_COUNT = 112;
+const EXPECTED_TOOL_COUNT = 96;
 
 /**
  * Tools that take neither `fileKey` nor `fileUrl`. Every other tool works on a
@@ -83,24 +83,6 @@ const NO_FILE_TARGET_TOOLS: readonly string[] = [
 	"figjam_auto_arrange",
 	"figjam_get_board_contents",
 	"figjam_get_connections",
-	// Slides tools work in the active deck (`figma_get_text_styles` also works
-	// in a Design file and takes `fileKey`).
-	"figma_list_slides",
-	"figma_get_slide_content",
-	"figma_get_slide_grid",
-	"figma_get_slide_transition",
-	"figma_get_focused_slide",
-	"figma_create_slide",
-	"figma_delete_slide",
-	"figma_duplicate_slide",
-	"figma_reorder_slides",
-	"figma_set_slide_transition",
-	"figma_skip_slide",
-	"figma_add_text_to_slide",
-	"figma_add_shape_to_slide",
-	"figma_set_slide_background",
-	"figma_set_slides_view_mode",
-	"figma_focus_slide",
 ];
 
 /** Every tool that exposes a top-level `fileKey`. */
@@ -429,7 +411,7 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 	});
 
 	describe("Gemini-clean invariants", () => {
-		it("emits zero propertyNames keywords across all 112 tools", () => {
+		it(`emits zero propertyNames keywords across all ${EXPECTED_TOOL_COUNT} tools`, () => {
 			const issues: string[] = [];
 			for (const tool of tools) {
 				for (const path of findKeywordPaths(tool.inputSchema, "propertyNames")) {
@@ -439,7 +421,7 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(issues).toEqual([]);
 		});
 
-		it("emits zero tuple-shaped items arrays or prefixItems across all 112 tools", () => {
+		it(`emits zero tuple-shaped items arrays or prefixItems across all ${EXPECTED_TOOL_COUNT} tools`, () => {
 			const issues: string[] = [];
 			for (const tool of tools) {
 				for (const path of findTupleSchemas(tool.inputSchema)) {
@@ -449,7 +431,7 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(issues).toEqual([]);
 		});
 
-		it("emits zero empty z.any() schemas across all 112 tools", () => {
+		it(`emits zero empty z.any() schemas across all ${EXPECTED_TOOL_COUNT} tools`, () => {
 			const issues: string[] = [];
 			for (const tool of tools) {
 				for (const path of findEmptyAnySchemas(tool.inputSchema)) {
@@ -500,7 +482,7 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 		});
 
 		it("every named exception is registered and takes neither", () => {
-			expect(NO_FILE_TARGET_TOOLS).toHaveLength(39);
+			expect(NO_FILE_TARGET_TOOLS).toHaveLength(23);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const wrong: string[] = [];
 			for (const name of NO_FILE_TARGET_TOOLS) {
@@ -556,7 +538,7 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 
 		it("marks every *_delete_* tool destructiveHint: true", () => {
 			const deletes = tools.filter((t) => t.name.includes("_delete_"));
-			expect(deletes).toHaveLength(6);
+			expect(deletes).toHaveLength(5);
 			expect(deletes.filter((t) => annotationsOf(t).destructiveHint !== true).map((t) => t.name)).toEqual([]);
 		});
 
@@ -567,9 +549,9 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(updates.filter((n) => annotationsOf(byName.get(n)!).destructiveHint !== true)).toEqual([]);
 		});
 
-		it("annotates all 116 tools when ENABLE_MCP_APPS=true", () => {
+		it("annotates all 100 tools when ENABLE_MCP_APPS=true", () => {
 			const withApps = dumpLiveToolsList({ ENABLE_MCP_APPS: "true" });
-			expect(withApps).toHaveLength(116);
+			expect(withApps).toHaveLength(100);
 			expect(withApps.filter((t) => !t.annotations).map((t) => t.name)).toEqual([]);
 		});
 	});

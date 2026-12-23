@@ -33,12 +33,12 @@ describe("tool annotations", () => {
 	const names = registeredToolNames(join(__dirname, "..", "src"));
 
 	it("finds the registered tools", () => {
-		expect(names.size).toBe(116);
+		expect(names.size).toBe(100);
 	});
 
 	it("marks every update tool destructive but keeps it idempotent unless overridden", () => {
 		const updates = Object.entries(TOOL_KINDS).filter(([, kind]) => kind === "update").map(([name]) => name);
-		expect(updates).toHaveLength(22);
+		expect(updates).toHaveLength(18);
 		for (const name of updates) {
 			const expectedIdempotent = HINT_OVERRIDES[name]?.idempotentHint ?? true;
 			expect({ name, ...hintsFor(name) }).toMatchObject({

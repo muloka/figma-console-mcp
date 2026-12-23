@@ -95,7 +95,7 @@ import {
 import { registerTokenBrowserApp } from "./apps/token-browser/server.js";
 import { registerDesignSystemDashboardApp } from "./apps/design-system-dashboard/server.js";
 import { registerFigJamTools } from "./core/figjam-tools.js";
-import { registerSlidesTools } from "./core/slides-tools.js";
+import { registerTextStyleTools } from "./core/text-style-tools.js";
 import { registerSlotTools } from "./core/slot-tools.js";
 import { applyToolAnnotations } from "./core/tool-annotations.js";
 import { callFileKey, currentCallFiles } from "./core/call-context.js";
@@ -3172,8 +3172,8 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 			() => this.getDesktopConnector(),
 		);
 
-		// Register Figma Slides tools (slide management, transitions, content)
-		registerSlidesTools(
+		// Register figma_get_text_styles
+		registerTextStyleTools(
 			server,
 			(fileKey) => this.getDesktopConnector(fileKey),
 		);

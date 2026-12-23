@@ -55,7 +55,7 @@ describe("stdio", () => {
 		try {
 			expect(client.getServerVersion()?.name).toBe("Figma Console MCP (Local)");
 			const { tools } = await client.listTools();
-			expect(tools.length).toBe(112);
+			expect(tools.length).toBe(96);
 			expect(tools.filter((t) => !t.annotations).map((t) => t.name)).toEqual([]);
 		} finally {
 			await client.close();
@@ -100,7 +100,7 @@ describe("stdio", () => {
 			send({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} });
 			const list = await reply(3);
 			expect(list.error).toBeUndefined();
-			expect(list.result.tools).toHaveLength(112);
+			expect(list.result.tools).toHaveLength(96);
 			expect(list.result.tools.filter((t: { annotations?: unknown }) => !t.annotations).map((t: { name: string }) => t.name)).toEqual([]);
 		} finally {
 			await kill();
@@ -116,7 +116,7 @@ describe("stdio", () => {
 		try {
 			expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
 			const { tools } = await client.listTools();
-			expect(tools.length).toBe(112);
+			expect(tools.length).toBe(96);
 			expect(JSON.stringify(tools)).not.toContain("propertyNames");
 		} finally {
 			await client.close();

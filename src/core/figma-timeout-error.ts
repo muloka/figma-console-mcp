@@ -43,10 +43,8 @@ export function explainFigmaTimeoutError(message: string, file: { fileName?: str
 export type NodeLookup = { nodeId: string } | { script: true };
 
 export function nodeLookupOf(method: string, params: Record<string, any>): NodeLookup | undefined {
-	for (const key of ["nodeId", "slideId"]) {
-		const id = params[key];
-		if (typeof id === "string" && id) return { nodeId: id };
-	}
+	const id = params.nodeId;
+	if (typeof id === "string" && id) return { nodeId: id };
 	if (method === "EXECUTE_CODE" && typeof params.code === "string" && /getNodeByIdAsync\s*\(/.test(params.code)) {
 		return { script: true };
 	}

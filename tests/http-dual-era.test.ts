@@ -291,7 +291,7 @@ describe("MCP_HTTP_PORT endpoint", () => {
 		it("serves a raw 2026-07-28 request with a loopback Host (control)", async () => {
 			const reply = await send(port, { headers: modernHeaders, body: modernList });
 			expect(reply.status).toBe(200);
-			expect(reply.messages.find((m) => m.id === 11)?.result?.tools?.length).toBeGreaterThan(100);
+			expect(reply.messages.find((m) => m.id === 11)?.result?.tools?.length).toBeGreaterThan(90);
 		});
 
 		it("refuses a 2026-07-28 request with a foreign Host", async () => {

@@ -191,7 +191,7 @@ const scriptNote = (where: string) =>
 describe("nodeLookupOf", () => {
 	it("takes the node id a command names", () => {
 		expect(nodeLookupOf("GET_ANNOTATIONS", { nodeId: "1:2" })).toEqual({ nodeId: "1:2" });
-		expect(nodeLookupOf("DELETE_SLIDE", { slideId: "3:4" })).toEqual({ nodeId: "3:4" });
+		expect(nodeLookupOf("DELETE_NODE", { nodeId: "3:4" })).toEqual({ nodeId: "3:4" });
 	});
 
 	it("notes a script that looks up nodes", () => {
@@ -214,7 +214,7 @@ describe("explainShortTimeout", () => {
 	});
 
 	it("also when the plugin's own limit ran out, with or without a number", () => {
-		const msg = "GET_SLIDE_CONTENT request timed out after 10000ms";
+		const msg = "GET_ANNOTATIONS request timed out after 10000ms";
 		expect(explainShortTimeout(msg, { nodeId: "3:4" }, deck)).toBe(msg + nodeNote("3:4", ` ("Deck", K)`));
 		expect(explainShortTimeout("Component request timed out", { nodeId: "1:2" }, { fileKey: "K" })).toBe(
 			"Component request timed out" + nodeNote("1:2", " (K)"),
@@ -298,10 +298,10 @@ describe("a node command that runs out of time", () => {
 
 	it("the plugin's limit, sent back as an error", async () => {
 		const { server, reply } = setup();
-		const p = server.sendCommand("GET_SLIDE_CONTENT", { slideId: "3:4" }, 1000);
-		reply({ error: "GET_SLIDE_CONTENT request timed out after 10000ms" });
+		const p = server.sendCommand("GET_ANNOTATIONS", { nodeId: "3:4" }, 1000);
+		reply({ error: "GET_ANNOTATIONS request timed out after 10000ms" });
 		await expect(p).rejects.toMatchObject({
-			message: "GET_SLIDE_CONTENT request timed out after 10000ms" + nodeNote("3:4", ` ("Deck", K)`),
+			message: "GET_ANNOTATIONS request timed out after 10000ms" + nodeNote("3:4", ` ("Deck", K)`),
 		});
 	});
 

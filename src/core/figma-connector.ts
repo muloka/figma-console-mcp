@@ -121,23 +121,7 @@ export interface IFigmaConnector {
   getBoardContents(params: { nodeTypes?: string[]; maxNodes?: number }): Promise<any>;
   getConnections(): Promise<any>;
 
-  // Slides operations
-  listSlides(): Promise<any>;
-  getSlideContent(params: { slideId: string }): Promise<any>;
-  createSlide(params: { row?: number; col?: number }): Promise<any>;
-  deleteSlide(params: { slideId: string }): Promise<any>;
-  duplicateSlide(params: { slideId: string }): Promise<any>;
-  getSlideGrid(): Promise<any>;
-  reorderSlides(params: { grid: string[][] }): Promise<any>;
-  setSlideTransition(params: { slideId: string; style: string; duration: number; curve: string }): Promise<any>;
-  getSlideTransition(params: { slideId: string }): Promise<any>;
-  setSlidesViewMode(params: { mode: string }): Promise<any>;
-  getFocusedSlide(): Promise<any>;
-  focusSlide(params: { slideId: string }): Promise<any>;
-  skipSlide(params: { slideId: string; skip: boolean }): Promise<any>;
-  addTextToSlide(params: { slideId: string; text: string; x?: number; y?: number; fontSize?: number; fontFamily?: string; fontStyle?: string; color?: string; textAlign?: string; width?: number; lineHeight?: number; letterSpacing?: number; textCase?: string }): Promise<any>;
-  addShapeToSlide(params: { slideId: string; shapeType: string; x: number; y: number; width: number; height: number; fillColor?: string }): Promise<any>;
-  setSlideBackground(params: { slideId: string; color: string }): Promise<any>;
+  // Text styles
   getTextStyles(): Promise<any>;
 
   // Annotation operations

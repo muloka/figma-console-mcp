@@ -197,24 +197,6 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
 	figjam_create_table: "create",
 	figjam_create_code_block: "create",
 	figjam_auto_arrange: "update",
-
-	// ── Slides ───────────────────────────────────────────────────────────────
-	figma_list_slides: "read",
-	figma_get_slide_content: "read",
-	figma_get_slide_grid: "read",
-	figma_get_slide_transition: "read",
-	figma_get_focused_slide: "read",
-	figma_create_slide: "create",
-	figma_duplicate_slide: "create",
-	figma_add_text_to_slide: "create",
-	figma_add_shape_to_slide: "create",
-	figma_set_slide_transition: "update",
-	figma_set_slide_background: "update",
-	figma_skip_slide: "update",
-	figma_reorder_slides: "update",
-	figma_focus_slide: "session",
-	figma_set_slides_view_mode: "session",
-	figma_delete_slide: "destructive",
 };
 
 /**

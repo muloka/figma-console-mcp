@@ -313,8 +313,8 @@ describe("local.ts editor guards", () => {
 		const expected = Object.keys(TOOL_KINDS)
 			.filter((t) => WRITE_KINDS.includes(TOOL_KINDS[t]) && !DEV_MODE_ALLOWED.includes(t))
 			.sort();
-		// Decision 7: the 56 create, update and destructive tools less the four exempt.
-		expect(expected).toHaveLength(52);
+		// Decision 7: the 47 create, update and destructive tools less the four exempt.
+		expect(expected).toHaveLength(43);
 		for (const transport of ["stdio", "http"]) {
 			expect([...result.devRefused[transport]].sort()).toEqual(expected);
 			expect(result.devSent[transport]).toEqual([]);

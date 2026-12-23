@@ -48,11 +48,12 @@ describe("sliceHandler", () => {
 
 	it("slices the first and the last branch of the real code.js", () => {
 		expect(sliceHandler("EXECUTE_CODE")).toContain("EXECUTE_CODE");
-		expect(sliceHandler("ADD_SHAPE_TO_SLIDE")).toContain("ADD_SHAPE_TO_SLIDE");
+		expect(sliceHandler("GET_TEXT_STYLES")).toContain("GET_TEXT_STYLES");
 		const names = branchNames();
 		expect(names).toContain("EXECUTE_CODE");
-		expect(names).toContain("ADD_SHAPE_TO_SLIDE");
+		expect(names).toContain("GET_TEXT_STYLES");
 		expect(names[0]).toBe("EXECUTE_CODE");
+		expect(names[names.length - 1]).toBe("GET_TEXT_STYLES");
 	});
 });
 
@@ -91,26 +92,6 @@ type RowOptions = { ids?: string[]; sections?: string[]; globals?: Record<string
 
 const SLOT_SECTIONS = ["live-node", "resolve-slot-node"];
 
-const SLIDES = { __editorType: "slides" };
-const SLIDE_WRITES = [
-	"DELETE_SLIDE",
-	"DUPLICATE_SLIDE",
-	"SET_SLIDE_TRANSITION",
-	"FOCUS_SLIDE",
-	"SKIP_SLIDE",
-	"SET_SLIDE_BACKGROUND",
-	"ADD_TEXT_TO_SLIDE",
-	"ADD_SHAPE_TO_SLIDE",
-];
-const SLIDE_READS = ["GET_SLIDE_CONTENT", "GET_SLIDE_TRANSITION"];
-const SLIDE_FIELDS: Record<string, Record<string, unknown>> = {
-	SET_SLIDE_TRANSITION: { style: "DISSOLVE" },
-	SKIP_SLIDE: { skip: true },
-	SET_SLIDE_BACKGROUND: { color: "#FF0000" },
-	ADD_TEXT_TO_SLIDE: { text: "t" },
-	ADD_SHAPE_TO_SLIDE: { shapeType: "RECTANGLE" },
-};
-
 const HANDLERS: Array<[string, string, Record<string, unknown>, RowOptions?]> = [
 	["CLONE_NODE", "RECTANGLE", {}],
 	["DELETE_NODE", "RECTANGLE", {}],
@@ -136,9 +117,6 @@ const HANDLERS: Array<[string, string, Record<string, unknown>, RowOptions?]> = 
 	],
 	["RESET_SLOT", "SLOT", {}, { ids: ["slotId"], sections: SLOT_SECTIONS }],
 	["APPEND_TO_SLOT", "SLOT", { nodeType: "RECTANGLE" }, { ids: ["slotId"], sections: SLOT_SECTIONS }],
-	...SLIDE_WRITES.map(
-		(type) => [type, "SLIDE", SLIDE_FIELDS[type] ?? {}, { ids: ["slideId"], globals: SLIDES }] as [string, string, Record<string, unknown>, RowOptions],
-	),
 ];
 
 describe("node handlers refuse a node that isn't in the document", () => {
@@ -380,23 +358,5 @@ describe("INSTANTIATE_COMPONENT", () => {
 		expect(sent[0].success).toBe(true);
 		expect(sent[0].warnings.join(";")).toMatch(/was deleted; instance placed on current page/);
 		expect(parent.appendChild).not.toHaveBeenCalled();
-	});
-});
-
-describe("slide handlers", () => {
-	const slideFigma = (node: unknown) => ({ getNodeByIdAsync: async () => node, mixed: Symbol("mixed") });
-	const run = (type: string, node: unknown) =>
-		runHandler(type, { msg: { slideId: "9:9", ...SLIDE_FIELDS[type] }, figma: slideFigma(node), globals: SLIDES });
-
-	it.each([...SLIDE_WRITES, ...SLIDE_READS])("%s: a missing slide says not found", async (type) => {
-		const sent = await run(type, null);
-		expect(sent).toHaveLength(1);
-		expect(sent[0].error).toBe("Slide not found: 9:9");
-	});
-
-	it.each([...SLIDE_WRITES, ...SLIDE_READS])("%s: a node of another type is not a slide", async (type) => {
-		const sent = await run(type, nodeCases("FRAME", "9:9").live.node);
-		expect(sent).toHaveLength(1);
-		expect(sent[0].error).toBe("Node 9:9 is not a SLIDE");
 	});
 });
