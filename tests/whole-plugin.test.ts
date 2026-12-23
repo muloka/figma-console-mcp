@@ -172,13 +172,16 @@ describe("each command is its own function", () => {
 		expect(functions).toEqual(table.map(([, name]) => name));
 	});
 
-	it("a script can't see another command's variables", async () => {
+	it.each([
+		["read", "createdClones", "return createdClones;"],
+		["set", "i", "i = 0; return i;"],
+	])("a script can't %s another command's variable", async (_verb, name, code) => {
 		const plugin = await loadWholePlugin();
-		await plugin.send({ type: "EXECUTE_CODE", requestId: "r1", code: "return createdClones;" });
+		await plugin.send({ type: "EXECUTE_CODE", requestId: "r1", code });
 		expect(plugin.posted).toHaveLength(1);
 		expect(plugin.posted[0]).toMatchObject({
 			success: false,
-			error: "ReferenceError: createdClones is not defined",
+			error: `ReferenceError: ${name} is not defined`,
 		});
 	});
 
