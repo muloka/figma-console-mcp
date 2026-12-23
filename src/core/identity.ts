@@ -174,8 +174,7 @@ export function identifyToolHandler<F extends ToolHandler>(handler: F, options: 
  * codebase uses. SDK v1's legacy `tool` (which did NOT route through
  * `registerTool`) is wrapped too when a base class has it — SDK v2 does not —
  * kept for parity with upstream, whose Cloud Mode still runs on v1. Nothing else on the server is
- * touched: low-level request handlers, resources and ext-apps registration all
- * see a stock McpServer.
+ * touched: low-level request handlers and resources see a stock McpServer.
  *
  *   const IdentifiedMcpServer = withToolIdentity(McpServer);
  *   const server = new IdentifiedMcpServer({ name, version });

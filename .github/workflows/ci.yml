@@ -52,8 +52,8 @@ jobs:
             exit 1
           fi
 
-      # build:local + build:apps: the two MCP App bundles (vite + ext-apps) are
-      # built here too, so a bundle that no longer builds fails CI, not a release.
+      # The build uses its own tsconfig (tsconfig.local.json), which the Typecheck
+      # job doesn't run, so a build that no longer works fails CI, not a release.
       - name: Build
         run: npm run build
 
@@ -72,8 +72,6 @@ jobs:
       - run: npm ci
 
       # The whole tree typechecks clean since 0.6.0, so any error fails CI. This
-      # replaced a per-file ratchet that baselined upstream defects: src/index.ts
-      # (Cloud Mode, removed) and the two MCP App UIs' theming calls (fixed for
-      # ext-apps v2 via src/apps/shared/ui/host.ts).
+      # replaced a per-file ratchet that baselined upstream defects.
       - name: Typecheck
         run: npx tsc --noEmit

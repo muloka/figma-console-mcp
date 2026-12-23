@@ -119,10 +119,6 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
 	figma_audit_component_accessibility: "read",
 	figma_scan_code_accessibility: "read",
 	figma_check_design_parity: "read",
-	figma_audit_design_system: "read",
-	ds_dashboard_refresh: "read",
-	figma_browse_tokens: "read",
-	token_browser_refresh: "read",
 
 	// ── Version history & comments ───────────────────────────────────────────
 	figma_get_file_versions: "read",

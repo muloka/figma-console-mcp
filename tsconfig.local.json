@@ -8,6 +8,6 @@
 		"declarationMap": true,
 		"sourceMap": true
 	},
-	"include": ["src/local.ts", "src/core/**/*.ts", "src/browser/base.ts", "src/browser/local.ts", "src/apps/**/server.ts"],
+	"include": ["src/local.ts", "src/core/**/*.ts", "src/browser/base.ts", "src/browser/local.ts"],
 	"exclude": ["node_modules", "dist"]
 }

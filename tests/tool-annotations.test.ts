@@ -18,13 +18,12 @@ function registeredToolNames(dir: string, out = new Set<string>()): Set<string> 
 	for (const entry of readdirSync(dir)) {
 		const p = join(dir, entry);
 		if (statSync(p).isDirectory()) {
-			if (entry !== "ui") registeredToolNames(p, out);
+			registeredToolNames(p, out);
 			continue;
 		}
 		if (!p.endsWith(".ts")) continue;
 		const src = readFileSync(p, "utf8");
 		for (const m of src.matchAll(/\.(?:tool|registerTool)\(\s*["'`]([a-z_]+)["'`]/g)) out.add(m[1]);
-		for (const m of src.matchAll(/registerAppTool\(\s*\w+,\s*["'`]([a-z_]+)["'`]/g)) out.add(m[1]);
 	}
 	return out;
 }
@@ -33,7 +32,7 @@ describe("tool annotations", () => {
 	const names = registeredToolNames(join(__dirname, "..", "src"));
 
 	it("finds the registered tools", () => {
-		expect(names.size).toBe(100);
+		expect(names.size).toBe(96);
 	});
 
 	it("marks every update tool destructive but keeps it idempotent unless overridden", () => {

@@ -305,9 +305,7 @@ function validateClaudeRootSchema(tool: ToolDefinition): string[] {
 }
 
 function dumpLiveToolsList(extraEnv: Record<string, string> = {}): ToolDefinition[] {
-	const env = { ...process.env, LOG_LEVEL: "silent" };
-	delete env.ENABLE_MCP_APPS;
-	Object.assign(env, extraEnv);
+	const env = { ...process.env, LOG_LEVEL: "silent", ...extraEnv };
 
 	const outFile = join(tmpdir(), `tools-list-${process.pid}-${Date.now()}.json`);
 	try {
@@ -549,11 +547,6 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(updates.filter((n) => annotationsOf(byName.get(n)!).destructiveHint !== true)).toEqual([]);
 		});
 
-		it("annotates all 100 tools when ENABLE_MCP_APPS=true", () => {
-			const withApps = dumpLiveToolsList({ ENABLE_MCP_APPS: "true" });
-			expect(withApps).toHaveLength(100);
-			expect(withApps.filter((t) => !t.annotations).map((t) => t.name)).toEqual([]);
-		});
 	});
 
 	describe("Full tools/list baseline snapshot", () => {
@@ -568,6 +561,13 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(existsSync(SNAPSHOT_PATH)).toBe(true);
 			const baseline = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf-8")) as ToolDefinition[];
 			expect(tools).toEqual(baseline);
+		});
+
+		// The variable turned on the MCP Apps until 0.6.12 (#134).
+		it("ENABLE_MCP_APPS=true, left in a config, changes nothing", () => {
+			const baseline = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf-8")) as ToolDefinition[];
+			const names = dumpLiveToolsList({ ENABLE_MCP_APPS: "true" }).map((t) => t.name);
+			expect(names).toEqual(baseline.map((t) => t.name));
 		});
 	});
 });
