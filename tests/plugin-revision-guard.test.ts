@@ -11,6 +11,7 @@ import {
 	getBundledForkPluginRevision,
 	parseBundledForkPluginRevision,
 } from "../src/core/websocket-server";
+import { sliceHandler } from "./helpers/plugin-handlers";
 
 const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
 
@@ -45,10 +46,7 @@ describe("#19 plugin revision guard", () => {
 	});
 
 	it("GET_FILE_INFO reports the revision", () => {
-		const start = codeJs.indexOf("msg.type === 'GET_FILE_INFO'");
-		expect(start).toBeGreaterThan(-1);
-		const handler = codeJs.slice(start, codeJs.indexOf("else if (msg.type ===", start + 1));
-		expect(handler).toContain("forkPluginRevision: FORK_PLUGIN_REVISION");
+		expect(sliceHandler("GET_FILE_INFO")).toContain("forkPluginRevision: FORK_PLUGIN_REVISION");
 	});
 
 	it("getBundledForkPluginRevision() reads the shipped code.js", () => {

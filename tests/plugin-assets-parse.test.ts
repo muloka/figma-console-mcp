@@ -2,11 +2,10 @@
  * Standing guard: the Desktop Bridge plugin assets must parse.
  *
  * figma-desktop-bridge/{code.js,ui.html} are raw plugin assets, NOT TypeScript.
- * `npm run build:local` compiles src/*.ts and never touches them, and no other
- * test executes the real files (bridge-handler-dispatch.test.ts exercises a
- * mirror). So a syntax error introduced while editing them would sail through
- * the build and the entire suite undetected — and only surface when Figma tries
- * to load the plugin.
+ * `npm run build:local` compiles src/*.ts and never touches them, and no test
+ * runs all of ui.html (whole-plugin.test.ts runs all of code.js). So a syntax
+ * error introduced while editing it could sail through the build and the suite
+ * undetected — and only surface when Figma tries to load the plugin.
  *
  * This test parses each asset (without executing it) so a broken edit fails CI
  * immediately. vm.Script compiles/parses only — undefined plugin globals like
@@ -16,6 +15,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as vm from "vm";
+import { sliceHandler } from "./helpers/plugin-handlers";
 
 const PLUGIN_DIR = path.resolve(__dirname, "..", "figma-desktop-bridge");
 
@@ -100,22 +100,13 @@ describe("Desktop Bridge plugin assets parse", () => {
 	});
 
 	it("CREATE_VARIABLE_COLLECTION rolls back the collection on failure", () => {
-		const code = fs.readFileSync(path.join(PLUGIN_DIR, "code.js"), "utf8");
-		const start = code.indexOf("msg.type === 'CREATE_VARIABLE_COLLECTION'");
-		const end = code.indexOf("msg.type === 'DELETE_VARIABLE'");
-		const handler = code.slice(start, end);
-		expect(start).toBeGreaterThan(-1);
+		const handler = sliceHandler("CREATE_VARIABLE_COLLECTION");
 		expect(handler).toContain("newCollection.remove()");
 		expect(handler).toContain("partially-created collection rolled back");
 	});
 
 	it("CREATE_VARIABLE removes a half-made variable on failure", () => {
-		const code = fs.readFileSync(path.join(PLUGIN_DIR, "code.js"), "utf8");
-		const start = code.indexOf("msg.type === 'CREATE_VARIABLE'");
-		const end = code.indexOf("msg.type === 'CREATE_VARIABLE_COLLECTION'");
-		expect(start).toBeGreaterThan(-1);
-		expect(end).toBeGreaterThan(start);
-		const handler = code.slice(start, end);
+		const handler = sliceHandler("CREATE_VARIABLE");
 		// Declared before the try, so the catch can see a variable created
 		// before a later step (setValueForMode, hex parsing, scopes) threw.
 		const declared = handler.indexOf("var variable = null");

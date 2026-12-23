@@ -48,30 +48,19 @@ const WRITE_HANDLERS = [
 ];
 
 const LOOKUP = "getNodeByIdAsync(";
+const lookups = (source: string) => source.split(LOOKUP).length - 1;
 
 describe("node lookups in code.js", () => {
 	it("only read handlers look up nodes directly", () => {
-		const lines = codeJs.split("\n");
-		const liveNode = sliceSection(codeJs, "live-node", "code.js");
-		const liveStart = lines.findIndex((l) => /^\s*\/\/ live-node:begin\s*$/.test(l));
-		const liveEnd = lines.findIndex((l) => /^\s*\/\/ live-node:end\s*$/.test(l));
-		const inLive = liveNode.split(LOOKUP).length - 1;
-		const reads = new Set(READ_HANDLERS);
-		let handler = "";
-		let inReads = 0;
-		const offenders: Array<{ line: number; handler: string }> = [];
-		lines.forEach((text, i) => {
-			const head = /^\s*(?:else )?if \(msg\.type === '([A-Z0-9_]+)'\)/.exec(text);
-			if (head) handler = head[1];
-			if (i > liveStart && i < liveEnd) return;
-			const count = text.split(LOOKUP).length - 1;
-			if (count === 0) return;
-			if (reads.has(handler)) inReads += count;
-			else offenders.push({ line: i + 1, handler });
-		});
+		const offenders = branchNames().filter((name) => lookups(sliceHandler(name)) > 0 && !READ_HANDLERS.includes(name));
 		expect(offenders).toEqual([]);
-		expect(inLive).toBe(1);
-		expect(inReads).toBeGreaterThanOrEqual(10);
+	});
+
+	it("outside the read handlers there is one lookup: getLiveNodeAsync's", () => {
+		const inReads = READ_HANDLERS.map((name) => lookups(sliceHandler(name)));
+		expect(inReads.filter((count) => count === 0)).toEqual([]);
+		expect(lookups(sliceSection(codeJs, "live-node", "code.js"))).toBe(1);
+		expect(lookups(codeJs)).toBe(inReads.reduce((sum, count) => sum + count, 0) + 1);
 	});
 
 	it("every write handler uses the shared lookup", () => {

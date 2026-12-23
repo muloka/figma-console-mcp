@@ -2,8 +2,9 @@
  * Run the plugin's message handlers from code.js against a fake `figma`.
  *
  * A handler is the `if (msg.type === 'NAME') {` branch of `figma.ui.onmessage`.
- * `sliceHandler` cuts one out, and `runHandler` runs it the way phase 2's
- * tests did, by hand through `new Function`.
+ * `sliceHandler` cuts one out, `handlerSource` makes it runnable, and
+ * `runHandler` runs it through `new Function`, in strict mode as Figma does.
+ * To run all of code.js instead, see ./whole-plugin.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,6 +37,11 @@ export function branchNames(source = codeJs): string[] {
 	return [...body.matchAll(/^\s*(?:else )?if \(msg\.type === '([A-Z0-9_]+)'\)/gm)].map((m) => m[1]);
 }
 
+/** Statements that run the command on a variable `msg`, inside an async function. */
+export function handlerSource(type: string): string {
+	return "if (false) {} " + sliceHandler(type);
+}
+
 export interface RunOptions {
 	msg: Record<string, unknown>;
 	figma: Record<string, unknown>;
@@ -65,7 +71,7 @@ export async function runHandler(type: string, options: RunOptions): Promise<any
 		"figma",
 		"console",
 		...Object.keys(globals),
-		prelude + "\nreturn (async () => { if (false) {} " + sliceHandler(type) + " })();",
+		'"use strict";\n' + prelude + "\nreturn (async () => { " + handlerSource(type) + " })();",
 	);
 	await run({ type, requestId: "r1", ...options.msg }, figma, quiet, ...Object.values(globals));
 	return sent;

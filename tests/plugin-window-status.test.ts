@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { runHandler } from "./helpers/plugin-handlers";
 import { uiSection } from "./helpers/plugin-sections";
 
 const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
@@ -194,13 +195,10 @@ describe("plugin window size", () => {
 		}
 	});
 
-	it("RESIZE_UI without a size falls back to the closed window, 240 x 68", () => {
-		const start = codeJs.indexOf("else if (msg.type === 'RESIZE_UI')");
-		const slice = codeJs.slice(start, codeJs.indexOf("else if (msg.type ===", start + 1));
+	it("RESIZE_UI without a size falls back to the closed window, 240 x 68", async () => {
 		const resize = jest.fn();
-		const run = new Function("msg", "figma", "if (false) {} " + slice);
-		run({ type: "RESIZE_UI" }, { ui: { resize } });
-		run({ type: "RESIZE_UI", width: 240, height: 169 }, { ui: { resize } });
+		await runHandler("RESIZE_UI", { msg: {}, figma: { ui: { resize } } });
+		await runHandler("RESIZE_UI", { msg: { width: 240, height: 169 }, figma: { ui: { resize } } });
 		expect(resize.mock.calls).toEqual([
 			[240, 68],
 			[240, 169],

@@ -5,16 +5,7 @@
  * `c.name`, so categories came back as bare IDs and `categoryName` was always
  * null. These tests run the real handlers from code.js against a fake figma.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const codeJs = readFileSync(join(__dirname, "..", "figma-desktop-bridge", "code.js"), "utf8");
-
-function sliceHandler(type: string): string {
-	const start = codeJs.indexOf("else if (msg.type === '" + type + "')");
-	expect(start).toBeGreaterThan(-1);
-	return codeJs.slice(start, codeJs.indexOf("else if (msg.type ===", start + 1));
-}
+import { handlerSource } from "./helpers/plugin-handlers";
 
 const CATEGORIES = [
 	{ id: "1:0", label: "Development", color: "green", isPreset: true },
@@ -38,7 +29,7 @@ async function runHandler(type: string, msg: Record<string, unknown>) {
 		"msg",
 		"figma",
 		"console",
-		"return (async () => { if (false) {} " + sliceHandler(type) + " })();",
+		'"use strict";\nreturn (async () => { ' + handlerSource(type) + " })();",
 	);
 	await run({ type, requestId: "r1", nodeId: "n:1", ...msg }, figma, quiet);
 	expect(postMessage).toHaveBeenCalledTimes(1);

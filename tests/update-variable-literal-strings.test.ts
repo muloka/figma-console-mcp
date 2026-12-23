@@ -5,18 +5,11 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { handlerSource } from "./helpers/plugin-handlers";
 import { uiSection } from "./helpers/plugin-sections";
 
 const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
-const codeJs = readFileSync(join(PLUGIN_DIR, "code.js"), "utf8");
 const uiHtml = readFileSync(join(PLUGIN_DIR, "ui.html"), "utf8");
-
-const START = "else if (msg.type === 'UPDATE_VARIABLE')";
-const handlerStart = codeJs.indexOf(START);
-const handlerSlice = codeJs.slice(
-	handlerStart,
-	codeJs.indexOf("else if (msg.type ===", handlerStart + 1),
-);
 
 async function runHandler(
 	resolvedType: string,
@@ -45,7 +38,7 @@ async function runHandler(
 		"figma",
 		"hexToFigmaRGB",
 		"serializeVariable",
-		"return (async () => { if (false) {} " + handlerSlice + " })();",
+		'"use strict";\nreturn (async () => { ' + handlerSource("UPDATE_VARIABLE") + " })();",
 	);
 	await run(msg, figma, hexToFigmaRGB, (v: unknown) => v);
 	expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
@@ -55,10 +48,6 @@ async function runHandler(
 const ALIAS = { type: "VARIABLE_ALIAS", id: "VariableID:1:2" };
 
 describe("UPDATE_VARIABLE literalStrings (plugin handler)", () => {
-	it("finds the handler", () => {
-		expect(handlerStart).toBeGreaterThan(-1);
-	});
-
 	it("a STRING variable with literalStrings keeps a VariableID: string as text", async () => {
 		const set = await runHandler("STRING", "VariableID:1:2", true);
 		expect(set).toHaveBeenCalledWith("M", "VariableID:1:2");

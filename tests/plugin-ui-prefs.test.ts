@@ -3,18 +3,7 @@
  * figma.clientStorage under one key. code.js answers GET_UI_PREFS and stores
  * SET_UI_PREFS; these tests run each handler for real against a fake figma.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const PLUGIN_DIR = join(__dirname, "..", "figma-desktop-bridge");
-const codeJs = readFileSync(join(PLUGIN_DIR, "code.js"), "utf8");
-
-function handlerSlice(type: string): string {
-	const start = codeJs.indexOf(`else if (msg.type === '${type}')`);
-	if (start < 0) throw new Error(`code.js has no ${type} handler`);
-	const end = codeJs.indexOf("else if (msg.type ===", start + 1);
-	return codeJs.slice(start, end);
-}
+import { handlerSource } from "./helpers/plugin-handlers";
 
 function fakeFigma() {
 	return {
@@ -27,7 +16,7 @@ function run(type: string, msg: Record<string, unknown>, figma: ReturnType<typeo
 	const fn = new Function(
 		"msg",
 		"figma",
-		"return (async () => { if (false) {} " + handlerSlice(type) + " })();",
+		'"use strict";\nreturn (async () => { ' + handlerSource(type) + " })();",
 	);
 	return fn(msg, figma);
 }

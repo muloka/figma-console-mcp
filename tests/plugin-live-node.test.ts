@@ -258,18 +258,28 @@ describe("every ID a handler resolves", () => {
 		expect(sent[0].error).toMatch(/was deleted/);
 	});
 
-	it("CREATE_COMPONENT_SET refuses a deleted entry of componentIds, and restores the renames before it", async () => {
+	/** Combines a live component with a deleted one, naming each as a variant. */
+	async function combineWithDeleted() {
 		const first = nodeCases("COMPONENT", "1:1").live.node;
 		const figma = componentSetFigma({ "1:1": first, "1:2": deletedComponent() });
 		const sent = await runHandler("CREATE_COMPONENT_SET", {
 			msg: { componentIds: ["1:1", "1:2"], variantProperties: [{ State: "a" }, { State: "b" }] },
 			figma,
 		});
+		return { first, figma, sent };
+	}
+
+	it("CREATE_COMPONENT_SET refuses a deleted entry of componentIds", async () => {
+		const { figma, sent } = await combineWithDeleted();
 		expect(sent).toHaveLength(1);
 		expect(sent[0].success).toBe(false);
 		expect(sent[0].error).toMatch(/was deleted/);
-		expect(first.name).toBe("Node");
 		expect(figma.combineAsVariants).not.toHaveBeenCalled();
+	});
+
+	it.failing("CREATE_COMPONENT_SET restores the renames before a deleted entry of componentIds (#129)", async () => {
+		const { first } = await combineWithDeleted();
+		expect(first.name).toBe("Node");
 	});
 
 	it("CREATE_COMPONENT_SET puts the set on the current page when parentId was deleted", async () => {

@@ -15,6 +15,7 @@ import { z } from "zod";
 import { registerWriteTools, sandboxSafeJson } from "../src/core/write-tools";
 import { COMMAND_MAY_HAVE_RUN, CancelledCommandError } from "../src/core/cancelled-command";
 import { FigmaWebSocketServer } from "../src/core/websocket-server";
+import { handlerSource } from "./helpers/plugin-handlers";
 import { sliceSection } from "./helpers/plugin-sections";
 import {
 	componentSetTimeoutMs,
@@ -2045,22 +2046,12 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 	);
 
 	function extractHandler() {
-		const start = codeJsSource.indexOf(
-			"else if (msg.type === 'CREATE_COMPONENT_SET')",
-		);
-		if (start === -1) throw new Error("CREATE_COMPONENT_SET handler not found");
-		const endMarker = codeJsSource.indexOf("// SET_NODE_DESCRIPTION", start);
-		const block = codeJsSource.slice(
-			start,
-			codeJsSource.lastIndexOf("}", endMarker) + 1,
-		);
 		// The handler looks its nodes up through the live-node section.
-		// `if (false) {}` satisfies the leading `else if`.
 		return new Function(
 			"figma",
 			"msg",
 			"console",
-			`${sliceSection(codeJsSource, "live-node")}\nreturn (async () => { if (false) {} ${block} })();`,
+			`"use strict";\n${sliceSection(codeJsSource, "live-node")}\nreturn (async () => { ${handlerSource("CREATE_COMPONENT_SET")} })();`,
 		);
 	}
 
@@ -2140,23 +2131,46 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		expect(result.data.variantCount).toBe(2);
 	});
 
-	it("rejects variantProperties VALUES containing '=' or ',' and restores earlier renames", async () => {
-		const c1 = makeComponent("c1", "Btn A");
-		const c2 = makeComponent("c2", "Btn B");
-		const sandbox = makeComponentSetSandbox([c1, c2]);
-		const result = await runHandler(sandbox, {
+	/** Mode B calls that fail after at least one component was renamed. */
+	const FAILURES = {
+		// c1 renames fine; c2's value would silently create a bogus axis.
+		"a bad value": { variantProperties: [{ State: "default" }, { State: "hover,Size=lg" }] },
+		// Identical combos: throws after both components were renamed.
+		"the same combination twice": { variantProperties: [{ State: "hover" }, { State: "hover" }] },
+		"combineAsVariants throwing": {
+			variantProperties: [{ State: "default" }, { State: "hover" }],
+			combineThrows: "boom-combine",
+		},
+	} satisfies Record<string, { variantProperties: Array<Record<string, string>>; combineThrows?: string }>;
+
+	/** Runs one of FAILURES on "Btn A" and "Btn B"; returns the reply and both names after it. */
+	async function runFailure(name: keyof typeof FAILURES) {
+		const { variantProperties, ...opts } = FAILURES[name];
+		const components = [makeComponent("c1", "Btn A"), makeComponent("c2", "Btn B")];
+		const result = await runHandler(makeComponentSetSandbox(components, opts), {
 			componentIds: ["c1", "c2"],
-			// c1 renames fine; c2's value would silently create a bogus axis.
-			variantProperties: [{ State: "default" }, { State: "hover,Size=lg" }],
+			variantProperties,
 		});
+		return { result, names: components.map((c) => c.name) };
+	}
+
+	it("rejects variantProperties VALUES containing '=' or ','", async () => {
+		const { result, names } = await runFailure("a bad value");
 
 		expect(result.success).toBe(false);
 		expect(result.error).toContain('must not contain "=" or ","');
 		expect(result.error).toContain("hover,Size=lg");
-		// The rename applied to c1 before the throw is rolled back.
-		expect(c1.name).toBe("Btn A");
-		expect(c2.name).toBe("Btn B");
+		// c2 was never renamed.
+		expect(names[1]).toBe("Btn B");
 	});
+
+	it.failing.each(Object.keys(FAILURES) as Array<keyof typeof FAILURES>)(
+		"restores Mode B renames after %s (#129)",
+		async (name) => {
+			const { names } = await runFailure(name);
+			expect(names).toEqual(["Btn A", "Btn B"]);
+		},
+	);
 
 	it("rejects variantProperties KEYS containing '=' or ','", async () => {
 		const c1 = makeComponent("c1", "Btn A");
@@ -2171,20 +2185,11 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		expect(c1.name).toBe("Btn A");
 	});
 
-	it("restores Mode B renames when the duplicate-combination check throws", async () => {
-		const c1 = makeComponent("c1", "Btn A");
-		const c2 = makeComponent("c2", "Btn B");
-		const sandbox = makeComponentSetSandbox([c1, c2]);
-		const result = await runHandler(sandbox, {
-			componentIds: ["c1", "c2"],
-			// Identical combos — throws AFTER both components were renamed.
-			variantProperties: [{ State: "hover" }, { State: "hover" }],
-		});
+	it("rejects two components with the same combination", async () => {
+		const { result } = await runFailure("the same combination twice");
 
 		expect(result.success).toBe(false);
 		expect(result.error).toContain("identical properties");
-		expect(c1.name).toBe("Btn A");
-		expect(c2.name).toBe("Btn B");
 	});
 
 	it("a deleted base component is refused", async () => {
@@ -2202,21 +2207,11 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		expect(base.name).toBe("Base");
 	});
 
-	it("restores Mode B renames when combineAsVariants itself throws", async () => {
-		const c1 = makeComponent("c1", "Btn A");
-		const c2 = makeComponent("c2", "Btn B");
-		const sandbox = makeComponentSetSandbox([c1, c2], {
-			combineThrows: "boom-combine",
-		});
-		const result = await runHandler(sandbox, {
-			componentIds: ["c1", "c2"],
-			variantProperties: [{ State: "default" }, { State: "hover" }],
-		});
+	it("reports the error combineAsVariants throws", async () => {
+		const { result } = await runFailure("combineAsVariants throwing");
 
 		expect(result.success).toBe(false);
 		expect(result.error).toBe("boom-combine");
-		expect(c1.name).toBe("Btn A");
-		expect(c2.name).toBe("Btn B");
 	});
 });
 

@@ -7,14 +7,7 @@
  * `mainComponent`. These tests run the real handler from code.js against
  * fake nodes whose `mainComponent` getter throws the same way.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const codeJs = readFileSync(join(__dirname, "..", "figma-desktop-bridge", "code.js"), "utf8");
-
-const START = "else if (msg.type === 'DEEP_GET_COMPONENT')";
-const handlerStart = codeJs.indexOf(START);
-const handlerSlice = codeJs.slice(handlerStart, codeJs.indexOf("else if (msg.type ===", handlerStart + 1));
+import { handlerSource } from "./helpers/plugin-handlers";
 
 type FakeNode = Record<string, any>;
 
@@ -53,7 +46,7 @@ async function deepGet(root: FakeNode, depth?: number) {
 		"figma",
 		"extractSlots",
 		"console",
-		"return (async () => { if (false) {} " + handlerSlice + " })();",
+		'"use strict";\nreturn (async () => { ' + handlerSource("DEEP_GET_COMPONENT") + " })();",
 	);
 	await run(
 		{ type: "DEEP_GET_COMPONENT", requestId: "r1", nodeId: root.id, depth },
@@ -71,10 +64,6 @@ describe("DEEP_GET_COMPONENT main component references", () => {
 	const set = node("COMPONENT_SET", "set:1", { name: "Button" });
 	const variant = node("COMPONENT", "comp:1", { name: "Size=Large", key: "k1", parent: set });
 	const icon = node("COMPONENT", "comp:2", { name: "Icon", key: "k2", parent: node("PAGE", "page:1") });
-
-	it("finds the handler", () => {
-		expect(handlerStart).toBeGreaterThan(-1);
-	});
 
 	it("reads an instance's main component through getMainComponentAsync", async () => {
 		const button = instance("inst:1", variant);

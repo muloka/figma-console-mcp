@@ -6,14 +6,12 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { handlerSource } from "./helpers/plugin-handlers";
 import { sliceSection } from "./helpers/plugin-sections";
 
 const codeJs = readFileSync(join(__dirname, "..", "figma-desktop-bridge", "code.js"), "utf8");
 
 const snapshotSource = sliceSection(codeJs, "selection-snapshot", "code.js");
-const START = "else if (msg.type === 'GET_FILE_INFO')";
-const handlerStart = codeJs.indexOf(START);
-const handlerSlice = codeJs.slice(handlerStart, codeJs.indexOf("else if (msg.type ===", handlerStart + 1));
 
 type Fake = Record<string, any>;
 
@@ -39,9 +37,10 @@ function run(selection: Fake[] | (() => Fake[])) {
 		"PLUGIN_VERSION",
 		"FORK_PLUGIN_REVISION",
 		"__editorType",
-		snapshotSource +
-			"\nreturn (async () => { if (false) {} " +
-			handlerSlice +
+		'"use strict";\n' +
+			snapshotSource +
+			"\nreturn (async () => { " +
+			handlerSource("GET_FILE_INFO") +
 			" })();",
 	);
 	return handler({ type: "GET_FILE_INFO", requestId: "r1" }, figma, "9.9.9", 77, "figma").then(() => {
