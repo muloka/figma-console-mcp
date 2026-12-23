@@ -3829,7 +3829,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			"focus indicators (2.4.7), touch targets (2.5.8), image alt text (1.1.1), heading hierarchy (1.3.1), " +
 			"reflow/responsive (1.4.10), and reading order (1.3.2). " +
 			"Best-practice hints (opt-in via rules: ['best-practice'] or ['all']): text sizing, line height, letter spacing, paragraph spacing, and disabled-state guidance on component sets. " +
-			"Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern, see figma_scan_code_accessibility), not specific design values — so these are non-normative hints scoped to multi-line text only. " +
+			"Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern), not specific design values — so these are non-normative hints scoped to multi-line text only. " +
 			"Design system checks (5 rules): hardcoded colors, missing text styles, default names, detached components, and token misuse (a color variable whose name says one role, used for another: a bg, surface or container variable as a text fill, or a text or foreground variable as a frame's background). token-misuse reads the role from words anywhere in the variable's name; tokenRoles changes the word lists. " +
 			"Layout checks: missing auto-layout, empty containers. " +
 			"Default audit runs WCAG + design-system + layout (best-practice hints excluded). " +

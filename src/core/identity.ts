@@ -167,7 +167,7 @@ export function identifyToolHandler<F extends ToolHandler>(handler: F, options: 
 /**
  * Subclass an McpServer class so every tool registered on it goes through
  * identifyToolHandler, and its schemas drop `propertyNames: {type:"string"}`
- * (see quietStringRecordKeys) — without modifying the ~112 tool handlers.
+ * (see quietStringRecordKeys) — without modifying the ~95 tool handlers.
  *
  * Relies only on the SDK's public registration methods, where the callback is
  * always the last argument. `registerTool` is the path every tool in this

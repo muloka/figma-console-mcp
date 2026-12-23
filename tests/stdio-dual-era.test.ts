@@ -55,7 +55,7 @@ describe("stdio", () => {
 		try {
 			expect(client.getServerVersion()?.name).toBe("Figma Console MCP (Local)");
 			const { tools } = await client.listTools();
-			expect(tools.length).toBe(96);
+			expect(tools.length).toBe(95);
 			expect(tools.filter((t) => !t.annotations).map((t) => t.name)).toEqual([]);
 		} finally {
 			await client.close();
@@ -100,8 +100,40 @@ describe("stdio", () => {
 			send({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} });
 			const list = await reply(3);
 			expect(list.error).toBeUndefined();
-			expect(list.result.tools).toHaveLength(96);
+			expect(list.result.tools).toHaveLength(95);
 			expect(list.result.tools.filter((t: { annotations?: unknown }) => !t.annotations).map((t: { name: string }) => t.name)).toEqual([]);
+		} finally {
+			await kill();
+		}
+	});
+
+	it("a removed tool's name gets an error, and the server goes on", async () => {
+		// A saved prompt or an old session can still name a tool that went in 0.6.12 (#134).
+		const wsPort = await freePort();
+		const { send, reply, kill } = rawStdioSession(join(REPO_ROOT, "src", "local.ts"), {
+			FIGMA_WS_PORT: String(wsPort),
+			LOG_LEVEL: "silent",
+		});
+		try {
+			send({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "initialize",
+				params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "old-prompt", version: "0" } },
+			});
+			await reply(1);
+			send({ jsonrpc: "2.0", method: "notifications/initialized" });
+
+			const notFound = (name: string) => ({ code: -32602, message: `Tool ${name} not found` });
+			send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "figma_create_slide", arguments: {} } });
+			expect((await reply(2)).error).toEqual(notFound("figma_create_slide"));
+
+			const scan = { name: "figma_scan_code_accessibility", arguments: { html: "<p>x</p>" } };
+			send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: scan });
+			expect((await reply(3)).error).toEqual(notFound("figma_scan_code_accessibility"));
+
+			send({ jsonrpc: "2.0", id: 4, method: "tools/list", params: {} });
+			expect((await reply(4)).result.tools).toHaveLength(95);
 		} finally {
 			await kill();
 		}
@@ -116,7 +148,7 @@ describe("stdio", () => {
 		try {
 			expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
 			const { tools } = await client.listTools();
-			expect(tools.length).toBe(96);
+			expect(tools.length).toBe(95);
 			expect(JSON.stringify(tools)).not.toContain("propertyNames");
 		} finally {
 			await client.close();

@@ -32,7 +32,7 @@ describe("tool annotations", () => {
 	const names = registeredToolNames(join(__dirname, "..", "src"));
 
 	it("finds the registered tools", () => {
-		expect(names.size).toBe(96);
+		expect(names.size).toBe(95);
 	});
 
 	it("marks every update tool destructive but keeps it idempotent unless overridden", () => {

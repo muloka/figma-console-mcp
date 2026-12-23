@@ -46,7 +46,6 @@ import { registerAnnotationTools } from "./core/annotation-tools.js";
 import { registerDeepComponentTools } from "./core/deep-component-tools.js";
 import { registerDesignSystemTools } from "./core/design-system-tools.js";
 import { registerLibraryTools, registerLibraryVariableTools } from "./core/library-tools.js";
-import { registerAccessibilityTools } from "./core/accessibility-tools.js";
 import { registerDiagnoseTool } from "./core/diagnose-tool.js";
 import { PLUGIN_MENU_PATH, PLUGIN_NAME, PLUGIN_NAME_WITH_OLD, OLD_PLUGIN_NAME, pluginUpdateHint } from "./core/plugin-name.js";
 import { pluginImportDir, setupStablePluginDir } from "./core/plugin-import-dir.js";
@@ -3102,9 +3101,6 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 		registerLibraryVariableTools(server, (fileKey) => this.getDesktopConnector(fileKey), {
 			onVariableWrite: () => this.invalidateVariablesCache(),
 		});
-
-		// Register code-side accessibility scanning (axe-core + JSDOM)
-		registerAccessibilityTools(server);
 
 		// Register figma_diagnose — designer-readable health check + cross-MCP disambiguator.
 		// This is the first tool to point a confused user at: it self-identifies the server,

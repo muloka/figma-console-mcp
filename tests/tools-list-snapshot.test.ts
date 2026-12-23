@@ -48,7 +48,7 @@ const TOOL_NAME_RE = /^[a-zA-Z0-9_-]+$/;
 const MCP_PREFIX_BUDGET = "mcp__figma-console__".length; // 20 chars
 const MAX_PREFIXED_NAME_LEN = 64;
 const MAX_TOOL_NAME_LEN = MAX_PREFIXED_NAME_LEN - MCP_PREFIX_BUDGET; // 44 chars
-const EXPECTED_TOOL_COUNT = 96;
+const EXPECTED_TOOL_COUNT = 95;
 
 /**
  * Tools that take neither `fileKey` nor `fileUrl`. Every other tool works on a
@@ -70,8 +70,6 @@ const NO_FILE_TARGET_TOOLS: readonly string[] = [
 	// A published library, read by key over the REST API.
 	"figma_get_library_components",
 	"figma_get_library_component_by_key",
-	// Reads code, not a file.
-	"figma_scan_code_accessibility",
 	// FigJam tools work in the active board.
 	"figjam_create_sticky",
 	"figjam_create_stickies",
@@ -480,7 +478,7 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 		});
 
 		it("every named exception is registered and takes neither", () => {
-			expect(NO_FILE_TARGET_TOOLS).toHaveLength(23);
+			expect(NO_FILE_TARGET_TOOLS).toHaveLength(22);
 			const byName = new Map(tools.map((t) => [t.name, t]));
 			const wrong: string[] = [];
 			for (const name of NO_FILE_TARGET_TOOLS) {

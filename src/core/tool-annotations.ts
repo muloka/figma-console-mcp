@@ -117,7 +117,6 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
 	// ── Audits & reports (compute only) ──────────────────────────────────────
 	figma_lint_design: "read",
 	figma_audit_component_accessibility: "read",
-	figma_scan_code_accessibility: "read",
 	figma_check_design_parity: "read",
 
 	// ── Version history & comments ───────────────────────────────────────────

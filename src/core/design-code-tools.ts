@@ -2614,7 +2614,7 @@ const codeSpecSchema = z.object({
 		// "is not of type 'object', 'boolean'". See issue #64. A constrained array emits
 		// `items: { type: 'number' }` which all major MCP clients accept.
 		renderedSize: z.array(z.number()).min(2).max(2).optional().describe("Rendered size [width, height] in px"),
-	}).optional().describe("Accessibility properties from code. Tip: use figma_scan_code_accessibility with mapToCodeSpec:true to auto-generate this from component HTML."),
+	}).optional().describe("Accessibility properties from code. Read them from the component's code."),
 	metadata: z.object({
 		name: z.string().optional(),
 		description: z.string().optional(),
