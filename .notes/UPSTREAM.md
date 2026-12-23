@@ -604,6 +604,12 @@ into `.notes/specs/` silently emptied its change.
   with upstream's direction tests and imports `compareSemver` from
   `websocket-server`; if a cherry-pick conflicts there, that blend is the
   desired end state.
+- **Each command in `code.js` is a function** since 0.6.12 (#133), where
+  upstream has one long `if (msg.type === …)` chain. An upstream change inside a
+  command's body still applies as a patch: the bodies and their indentation are
+  upstream's. One that touches an `if (msg.type === …)` line, or adds a command,
+  is ported by hand: the function, its row in `COMMAND_HANDLERS`, and the
+  command count in the tests.
 - **code.js now carries fork-only orphan-cleanup deltas** in four handlers:
   CREATE_CONNECTOR (validate-before-create), CREATE_CHILD_NODE,
   CREATE_TABLE (tracked-node removal in catch, with the

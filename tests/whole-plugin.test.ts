@@ -2,8 +2,14 @@
  * All of code.js, run in strict mode as Figma runs it (#133). These tests hold
  * for any way of getting a message to its command.
  */
-import { branchNames, nodeCases } from "./helpers/plugin-handlers";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as ts from "typescript";
+import { branchNames, commandTable, fnName, nodeCases } from "./helpers/plugin-handlers";
+import { sliceSection } from "./helpers/plugin-sections";
 import { loadWholePlugin } from "./helpers/whole-plugin";
+
+const CODE_JS = join(__dirname, "..", "figma-desktop-bridge", "code.js");
 
 const liveNode = (id = "1:2") => nodeCases("RECTANGLE", id).live.node;
 
@@ -153,5 +159,50 @@ describe("listeners in the whole plugin", () => {
 			type: "SELECTION_CHANGE",
 			data: { count: 1, page: "Page 1", nodes: [{ id: "1:2", name: "Node" }] },
 		});
+	});
+});
+
+describe("each command is its own function", () => {
+	it("the table pairs every command with its function, in the file's order", () => {
+		const table = commandTable();
+		expect(table).toHaveLength(57);
+		expect(table).toEqual(table.map(([type]) => [type, fnName(type)]));
+		const section = sliceSection(readFileSync(CODE_JS, "utf8"), "message-handlers", "code.js");
+		const functions = [...section.matchAll(/^\s*async function (handle\w+)\(msg\) \{$/gm)].map((m) => m[1]);
+		expect(functions).toEqual(table.map(([, name]) => name));
+	});
+
+	it("a script can't see another command's variables", async () => {
+		const plugin = await loadWholePlugin();
+		await plugin.send({ type: "EXECUTE_CODE", requestId: "r1", code: "return createdClones;" });
+		expect(plugin.posted).toHaveLength(1);
+		expect(plugin.posted[0]).toMatchObject({
+			success: false,
+			error: "ReferenceError: createdClones is not defined",
+		});
+	});
+
+	it("every name code.js uses is defined", () => {
+		const program = ts.createProgram([CODE_JS], {
+			allowJs: true,
+			checkJs: true,
+			noEmit: true,
+			alwaysStrict: true,
+			types: [],
+			lib: ["lib.es2022.d.ts"],
+			target: ts.ScriptTarget.ES2022,
+		});
+		const undefinedNames = program
+			.getSemanticDiagnostics(program.getSourceFile(CODE_JS))
+			.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"))
+			.map((text) => /^(?:Cannot find name|No value exists in scope for the shorthand property) '([^']+)'/.exec(text)?.[1])
+			.filter((name) => name !== undefined);
+		// Figma gives code.js the first three. The last is #129's bug, and leaves this list with its fix.
+		expect([...new Set(undefinedNames)].sort()).toEqual([
+			"__html__",
+			"console",
+			"rollbackComponentSetWork",
+			"setTimeout",
+		]);
 	});
 });

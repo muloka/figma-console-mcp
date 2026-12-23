@@ -1,10 +1,11 @@
 /**
  * Run the plugin's message handlers from code.js against a fake `figma`.
  *
- * A handler is the `if (msg.type === 'NAME') {` branch of `figma.ui.onmessage`.
- * `sliceHandler` cuts one out, `handlerSource` makes it runnable, and
- * `runHandler` runs it through `new Function`, in strict mode as Figma does.
- * To run all of code.js instead, see ./whole-plugin.
+ * Each command is a function between the message-handlers markers, such as
+ * `handleRenameNode(msg)`, with a row in COMMAND_HANDLERS. `sliceHandler` cuts
+ * one out, `handlerSource` adds the call, and `runHandler` runs it through
+ * `new Function`, in strict mode as Figma does. To run all of code.js instead,
+ * see ./whole-plugin.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,34 +13,54 @@ import { sliceSection } from "./plugin-sections";
 
 const codeJs = readFileSync(join(__dirname, "..", "..", "figma-desktop-bridge", "code.js"), "utf8");
 
-const HEAD = (type: string) => new RegExp(`^\\s*(?:else )?if \\(msg\\.type === '${type}'\\)`, "gm");
+/** The first line of any command's function. */
+const NEXT_HEAD = /^\s*async function handle\w+\(msg\) \{$/m;
 const END_MARKER = /^\s*\/\/ message-handlers:end\s*$/m;
 
+/** The function that runs a command: "RENAME_NODE" → "handleRenameNode". */
+export function fnName(type: string): string {
+	const words = type.split("_").map((word) => word[0] + word.slice(1).toLowerCase());
+	return `handle${words.join("")}`;
+}
+
+/** The rows of COMMAND_HANDLERS, `[type, function name]`, in order. Throws on a row it can't read. */
+export function commandTable(source = codeJs): Array<[string, string]> {
+	const table = /^var COMMAND_HANDLERS = new Map\(\[\n([\s\S]*?)^\]\);$/m.exec(source);
+	if (!table) throw new Error("code.js has no COMMAND_HANDLERS table");
+	return table[1]
+		.trimEnd()
+		.split("\n")
+		.map((line) => {
+			const row = /^\s*\['([A-Z0-9_]+)', (\w+)\],$/.exec(line);
+			if (!row) throw new Error(`COMMAND_HANDLERS has a row this can't read: ${line}`);
+			return [row[1], row[2]];
+		});
+}
+
 /**
- * The source from the branch head of `type` up to the next `else if (msg.type ===`
- * or the `// message-handlers:end` line, whichever comes first. Throws when the
- * head is missing, appears twice, or has neither end after it.
+ * The function for `type`, from its head up to the next command's, or up to the
+ * `// message-handlers:end` line. Throws when the head is missing, appears
+ * twice, or has neither end after it.
  */
 export function sliceHandler(type: string, source = codeJs): string {
-	const heads = [...source.matchAll(HEAD(type))];
+	const heads = [...source.matchAll(new RegExp(`^\\s*async function ${fnName(type)}\\(msg\\) \\{$`, "gm"))];
 	if (heads.length === 0) throw new Error(`no handler for ${type}`);
 	if (heads.length > 1) throw new Error(`${type} has more than one handler`);
 	const start = heads[0].index as number;
 	const rest = source.slice(start + heads[0][0].length);
-	const ends = [rest.search(/^\s*else if \(msg\.type === '/m), rest.search(END_MARKER)].filter((i) => i >= 0);
-	if (ends.length === 0) throw new Error(`${type} has no next branch and no message-handlers:end marker`);
+	const ends = [rest.search(NEXT_HEAD), rest.search(END_MARKER)].filter((i) => i >= 0);
+	if (ends.length === 0) throw new Error(`${type} has no next handler and no message-handlers:end marker`);
 	return source.slice(start, start + heads[0][0].length + Math.min(...ends));
 }
 
-/** Every branch name between the message-handlers markers, in order. */
+/** Every command's name, in order. */
 export function branchNames(source = codeJs): string[] {
-	const body = sliceSection(source, "message-handlers", "code.js");
-	return [...body.matchAll(/^\s*(?:else )?if \(msg\.type === '([A-Z0-9_]+)'\)/gm)].map((m) => m[1]);
+	return commandTable(source).map(([type]) => type);
 }
 
 /** Statements that run the command on a variable `msg`, inside an async function. */
 export function handlerSource(type: string): string {
-	return "if (false) {} " + sliceHandler(type);
+	return `${sliceHandler(type)}\nawait ${fnName(type)}(msg);`;
 }
 
 export interface RunOptions {

@@ -579,14 +579,14 @@ function tokenRoleOf(name, roles) {
 }
 // token-roles:end
 
-// Listen for requests from UI (e.g., component data requests, write operations)
-figma.ui.onmessage = async (msg) => {
+// One function per command. Each takes the message and posts its own reply.
+// The indentation is upstream's, so upstream's edits inside a command still apply.
   // message-handlers:begin
 
   // ============================================================================
   // EXECUTE_CODE - Arbitrary code execution (Power Tool)
   // ============================================================================
-  if (msg.type === 'EXECUTE_CODE') {
+  async function handleExecuteCode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Executing code, length:', msg.code.length);
 
@@ -712,7 +712,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // UPDATE_VARIABLE - Update a variable's value in a specific mode
   // ============================================================================
-  else if (msg.type === 'UPDATE_VARIABLE') {
+  async function handleUpdateVariable(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Updating variable:', msg.variableId);
 
@@ -792,7 +792,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // CREATE_VARIABLE - Create a new variable in a collection
   // ============================================================================
-  else if (msg.type === 'CREATE_VARIABLE') {
+  async function handleCreateVariable(msg) {
     // Declared before the try so the catch can remove a variable that was
     // created before a later step (values, hex parsing, scopes) threw.
     var variable = null;
@@ -863,7 +863,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // CREATE_VARIABLE_COLLECTION - Create a new variable collection
   // ============================================================================
-  else if (msg.type === 'CREATE_VARIABLE_COLLECTION') {
+  async function handleCreateVariableCollection(msg) {
     var newCollection = null;
     try {
       console.log('🌉 [Desktop Bridge] Creating collection:', msg.name);
@@ -912,7 +912,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // DELETE_VARIABLE - Delete a variable
   // ============================================================================
-  else if (msg.type === 'DELETE_VARIABLE') {
+  async function handleDeleteVariable(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Deleting variable:', msg.variableId);
 
@@ -951,7 +951,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // DELETE_VARIABLE_COLLECTION - Delete a variable collection
   // ============================================================================
-  else if (msg.type === 'DELETE_VARIABLE_COLLECTION') {
+  async function handleDeleteVariableCollection(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Deleting collection:', msg.collectionId);
 
@@ -991,7 +991,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // RENAME_VARIABLE - Rename a variable
   // ============================================================================
-  else if (msg.type === 'RENAME_VARIABLE') {
+  async function handleRenameVariable(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Renaming variable:', msg.variableId, 'to', msg.newName);
 
@@ -1029,7 +1029,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // SET_VARIABLE_DESCRIPTION - Set description on a variable
   // ============================================================================
-  else if (msg.type === 'SET_VARIABLE_DESCRIPTION') {
+  async function handleSetVariableDescription(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting description on variable:', msg.variableId);
 
@@ -1064,7 +1064,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // ADD_MODE - Add a mode to a variable collection
   // ============================================================================
-  else if (msg.type === 'ADD_MODE') {
+  async function handleAddMode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Adding mode to collection:', msg.collectionId);
 
@@ -1103,7 +1103,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // RENAME_MODE - Rename a mode in a variable collection
   // ============================================================================
-  else if (msg.type === 'RENAME_MODE') {
+  async function handleRenameMode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Renaming mode:', msg.modeId, 'in collection:', msg.collectionId);
 
@@ -1147,7 +1147,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // REFRESH_VARIABLES - Re-fetch and send all variables data
   // ============================================================================
-  else if (msg.type === 'REFRESH_VARIABLES') {
+  async function handleRefreshVariables(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Refreshing variables data...');
 
@@ -1192,7 +1192,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // GET_COMPONENT - Existing read operation
   // ============================================================================
-  else if (msg.type === 'GET_COMPONENT') {
+  async function handleGetComponent(msg) {
     try {
       console.log(`🌉 [Desktop Bridge] Fetching component: ${msg.nodeId}`);
 
@@ -1279,7 +1279,7 @@ figma.ui.onmessage = async (msg) => {
   // computes visual diffs between default and other variants, and extracts
   // the component API surface (props, slots, conditional elements).
   // ============================================================================
-  else if (msg.type === 'ANALYZE_COMPONENT_SET') {
+  async function handleAnalyzeComponentSet(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Analyzing component set: ' + msg.nodeId);
 
@@ -1578,7 +1578,7 @@ figma.ui.onmessage = async (msg) => {
   // Extracts visual properties, boundVariables, reactions, instance references,
   // and annotations at every level of the component tree.
   // ============================================================================
-  else if (msg.type === 'DEEP_GET_COMPONENT') {
+  async function handleDeepGetComponent(msg) {
     try {
       var maxDepth = msg.depth || 10;
       console.log('🌉 [Desktop Bridge] Deep component fetch: ' + msg.nodeId + ' (depth: ' + maxDepth + ')');
@@ -1899,7 +1899,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // GET_LOCAL_COMPONENTS - Get all local components for design system manifest
   // ============================================================================
-  else if (msg.type === 'GET_LOCAL_COMPONENTS') {
+  async function handleGetLocalComponents(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Fetching all local components for manifest...');
 
@@ -2077,7 +2077,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // INSTANTIATE_COMPONENT - Create a component instance with overrides
   // ============================================================================
-  else if (msg.type === 'INSTANTIATE_COMPONENT') {
+  async function handleInstantiateComponent(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Instantiating component:', msg.componentKey || msg.nodeId);
 
@@ -2321,7 +2321,7 @@ figma.ui.onmessage = async (msg) => {
   // No text is written here, so no font loading is needed (clone() copies text
   // without touching characters).
   // ============================================================================
-  else if (msg.type === 'CREATE_COMPONENT_SET') {
+  async function handleCreateComponentSet(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Creating component set:', msg.name || msg.baseComponentId || (msg.componentIds && msg.componentIds.length + ' components'));
 
@@ -2603,7 +2603,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // SET_NODE_DESCRIPTION - Set description on component/style
   // ============================================================================
-  else if (msg.type === 'SET_NODE_DESCRIPTION') {
+  async function handleSetNodeDescription(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting description on node:', msg.nodeId);
 
@@ -2649,7 +2649,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // GET_ANNOTATIONS - Read annotations from a node (and optionally children)
   // ============================================================================
-  else if (msg.type === 'GET_ANNOTATIONS') {
+  async function handleGetAnnotations(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Getting annotations for node:', msg.nodeId);
 
@@ -2764,7 +2764,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // SET_ANNOTATIONS - Write annotations to a node
   // ============================================================================
-  else if (msg.type === 'SET_ANNOTATIONS') {
+  async function handleSetAnnotations(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting annotations on node:', msg.nodeId);
 
@@ -2863,7 +2863,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // GET_ANNOTATION_CATEGORIES - List available annotation categories
   // ============================================================================
-  else if (msg.type === 'GET_ANNOTATION_CATEGORIES') {
+  async function handleGetAnnotationCategories(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Fetching annotation categories');
 
@@ -2894,7 +2894,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // ADD_COMPONENT_PROPERTY - Add property to component
   // ============================================================================
-  else if (msg.type === 'ADD_COMPONENT_PROPERTY') {
+  async function handleAddComponentProperty(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Adding component property:', msg.propertyName, 'type:', msg.propertyType);
 
@@ -2958,7 +2958,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // EDIT_COMPONENT_PROPERTY - Edit existing component property
   // ============================================================================
-  else if (msg.type === 'EDIT_COMPONENT_PROPERTY') {
+  async function handleEditComponentProperty(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Editing component property:', msg.propertyName);
 
@@ -2999,7 +2999,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // DELETE_COMPONENT_PROPERTY - Delete a component property
   // ============================================================================
-  else if (msg.type === 'DELETE_COMPONENT_PROPERTY') {
+  async function handleDeleteComponentProperty(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Deleting component property:', msg.propertyName);
 
@@ -3041,7 +3041,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
 
   // CREATE_SLOT — create a SlotNode inside a component via createSlot()
-  else if (msg.type === 'CREATE_SLOT') {
+  async function handleCreateSlot(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Creating slot on component:', msg.nodeId);
 
@@ -3109,7 +3109,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // GET_SLOTS — list SlotNode children on a component or instance
-  else if (msg.type === 'GET_SLOTS') {
+  async function handleGetSlots(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Getting slots for node:', msg.nodeId);
 
@@ -3162,7 +3162,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // APPEND_TO_SLOT — clone or move a node into a slot (instances only for content population)
-  else if (msg.type === 'APPEND_TO_SLOT') {
+  async function handleAppendToSlot(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Appending to slot');
 
@@ -3288,7 +3288,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // RESET_SLOT — revert instance slot content to component default
-  else if (msg.type === 'RESET_SLOT') {
+  async function handleResetSlot(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Resetting slot');
 
@@ -3324,7 +3324,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // RESIZE_NODE - Resize any node
   // ============================================================================
-  else if (msg.type === 'RESIZE_NODE') {
+  async function handleResizeNode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Resizing node:', msg.nodeId);
 
@@ -3369,7 +3369,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // MOVE_NODE - Move/position a node
   // ============================================================================
-  else if (msg.type === 'MOVE_NODE') {
+  async function handleMoveNode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Moving node:', msg.nodeId);
 
@@ -3412,7 +3412,7 @@ figma.ui.onmessage = async (msg) => {
   // SET_IMAGE_FILL - Set an image fill on one or more nodes
   // Receives raw image bytes (as Array) from ui.html which decodes base64
   // ============================================================================
-  else if (msg.type === 'SET_IMAGE_FILL') {
+  async function handleSetImageFill(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting image fill, bytes:', msg.imageBytes.length);
 
@@ -3482,7 +3482,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // SET_NODE_OPACITY - Set opacity on a node
   // ============================================================================
-  else if (msg.type === 'SET_NODE_OPACITY') {
+  async function handleSetNodeOpacity(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting opacity on node:', msg.nodeId);
 
@@ -3523,7 +3523,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // SET_NODE_CORNER_RADIUS - Set corner radius on a node
   // ============================================================================
-  else if (msg.type === 'SET_NODE_CORNER_RADIUS') {
+  async function handleSetNodeCornerRadius(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting corner radius on node:', msg.nodeId);
 
@@ -3564,7 +3564,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // CLONE_NODE - Clone/duplicate a node
   // ============================================================================
-  else if (msg.type === 'CLONE_NODE') {
+  async function handleCloneNode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Cloning node:', msg.nodeId);
 
@@ -3605,7 +3605,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // DELETE_NODE - Delete a node
   // ============================================================================
-  else if (msg.type === 'DELETE_NODE') {
+  async function handleDeleteNode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Deleting node:', msg.nodeId);
 
@@ -3644,7 +3644,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // RENAME_NODE - Rename a node
   // ============================================================================
-  else if (msg.type === 'RENAME_NODE') {
+  async function handleRenameNode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Renaming node:', msg.nodeId);
 
@@ -3682,7 +3682,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // SET_TEXT_CONTENT - Set text on a text node
   // ============================================================================
-  else if (msg.type === 'SET_TEXT_CONTENT') {
+  async function handleSetTextContent(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting text content on node:', msg.nodeId);
 
@@ -3746,7 +3746,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // CREATE_CHILD_NODE - Create a new child node
   // ============================================================================
-  else if (msg.type === 'CREATE_CHILD_NODE') {
+  async function handleCreateChildNode(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Creating child node of type:', msg.nodeType);
 
@@ -3867,7 +3867,7 @@ figma.ui.onmessage = async (msg) => {
   // CAPTURE_SCREENSHOT - Capture node screenshot using plugin exportAsync
   // This captures the CURRENT plugin runtime state (not remote state like the REST API)
   // ============================================================================
-  else if (msg.type === 'CAPTURE_SCREENSHOT') {
+  async function handleCaptureScreenshot(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Capturing screenshot for node:', msg.nodeId);
 
@@ -4037,7 +4037,7 @@ figma.ui.onmessage = async (msg) => {
   // GET_FILE_INFO - Report which file this plugin instance is running in
   // Used by WebSocket bridge to identify the connected file
   // ============================================================================
-  else if (msg.type === 'GET_FILE_INFO') {
+  async function handleGetFileInfo(msg) {
     try {
       // The selection is a bonus: this reply is the connection handshake, so
       // a selection that can't be read must not stop the file from connecting.
@@ -4082,7 +4082,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // RESIZE_UI - Dynamically resize the plugin window (e.g., toggling the plugin's expanded panel)
   // ============================================================================
-  else if (msg.type === 'RESIZE_UI') {
+  async function handleResizeUi(msg) {
     figma.ui.resize(msg.width || 240, msg.height || 68);
   }
 
@@ -4092,7 +4092,7 @@ figma.ui.onmessage = async (msg) => {
   // is the plugin's only stored key. A read error answers "not minimized";
   // a write error is only logged. Neither message is a bridge command.
   // ============================================================================
-  else if (msg.type === 'GET_UI_PREFS') {
+  async function handleGetUiPrefs(msg) {
     var storedMinimized = false;
     try {
       storedMinimized = (await figma.clientStorage.getAsync('uiMinimized')) === true;
@@ -4103,7 +4103,7 @@ figma.ui.onmessage = async (msg) => {
     figma.ui.postMessage({ type: 'UI_PREFS', minimized: storedMinimized });
   }
 
-  else if (msg.type === 'SET_UI_PREFS') {
+  async function handleSetUiPrefs(msg) {
     try {
       await figma.clientStorage.setAsync('uiMinimized', msg.minimized === true);
     } catch (error) {
@@ -4115,7 +4115,7 @@ figma.ui.onmessage = async (msg) => {
   // RELOAD_UI - Reload the plugin UI iframe (re-establishes WebSocket connection)
   // Uses figma.showUI(__html__) to reload without restarting code.js
   // ============================================================================
-  else if (msg.type === 'RELOAD_UI') {
+  async function handleReloadUi(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Reloading plugin UI');
       figma.ui.postMessage({
@@ -4142,7 +4142,7 @@ figma.ui.onmessage = async (msg) => {
   // SET_INSTANCE_PROPERTIES - Update component properties on an instance
   // Uses instance.setProperties() to update TEXT, BOOLEAN, INSTANCE_SWAP, VARIANT
   // ============================================================================
-  else if (msg.type === 'SET_INSTANCE_PROPERTIES') {
+  async function handleSetInstanceProperties(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Setting instance properties on:', msg.nodeId);
 
@@ -4242,7 +4242,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // LINT_DESIGN - Accessibility and design quality checks on node tree
   // ============================================================================
-  else if (msg.type === 'LINT_DESIGN') {
+  async function handleLintDesign(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Running design lint...');
 
@@ -5676,7 +5676,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
   // AUDIT_COMPONENT_ACCESSIBILITY — Deep accessibility audit for a component set
   // ============================================================================
-  else if (msg.type === 'AUDIT_COMPONENT_ACCESSIBILITY') {
+  async function handleAuditComponentAccessibility(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Running component accessibility audit...');
 
@@ -6322,7 +6322,7 @@ figma.ui.onmessage = async (msg) => {
   // ============================================================================
 
   // CREATE_STICKY - Create a sticky note
-  else if (msg.type === 'CREATE_STICKY') {
+  async function handleCreateSticky(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('CREATE_STICKY is only available in FigJam files');
@@ -6363,7 +6363,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // CREATE_STICKIES - Batch create sticky notes
-  else if (msg.type === 'CREATE_STICKIES') {
+  async function handleCreateStickies(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('CREATE_STICKIES is only available in FigJam files');
@@ -6424,7 +6424,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // CREATE_CONNECTOR - Connect two nodes with a connector
-  else if (msg.type === 'CREATE_CONNECTOR') {
+  async function handleCreateConnector(msg) {
     var connector = null;
     try {
       if (__editorType !== 'figjam') {
@@ -6487,7 +6487,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // CREATE_SECTION - Create a section on FigJam board
-  else if (msg.type === 'CREATE_SECTION') {
+  async function handleCreateSection(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('CREATE_SECTION is only available in FigJam files');
@@ -6536,7 +6536,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // CREATE_SHAPE_WITH_TEXT - Create a labeled shape
-  else if (msg.type === 'CREATE_SHAPE_WITH_TEXT') {
+  async function handleCreateShapeWithText(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('CREATE_SHAPE_WITH_TEXT is only available in FigJam files');
@@ -6621,7 +6621,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // CREATE_TABLE - Create a table with data
-  else if (msg.type === 'CREATE_TABLE') {
+  async function handleCreateTable(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('CREATE_TABLE is only available in FigJam files');
@@ -6670,7 +6670,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // CREATE_CODE_BLOCK - Create a code block
-  else if (msg.type === 'CREATE_CODE_BLOCK') {
+  async function handleCreateCodeBlock(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('CREATE_CODE_BLOCK is only available in FigJam files');
@@ -6715,7 +6715,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // GET_BOARD_CONTENTS - Read all FigJam nodes from the current page
-  else if (msg.type === 'GET_BOARD_CONTENTS') {
+  async function handleGetBoardContents(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('GET_BOARD_CONTENTS is only available in FigJam files');
@@ -6821,7 +6821,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // GET_CONNECTIONS - Read the connection graph from the board
-  else if (msg.type === 'GET_CONNECTIONS') {
+  async function handleGetConnections(msg) {
     try {
       if (__editorType !== 'figjam') {
         throw new Error('GET_CONNECTIONS is only available in FigJam files');
@@ -6894,7 +6894,7 @@ figma.ui.onmessage = async (msg) => {
   }
 
   // GET_TEXT_STYLES - Get all local text styles
-  else if (msg.type === 'GET_TEXT_STYLES') {
+  async function handleGetTextStyles(msg) {
     try {
       var textStyles = await figma.getLocalTextStylesAsync();
       var styles = [];
@@ -6933,6 +6933,72 @@ figma.ui.onmessage = async (msg) => {
     }
   }
   // message-handlers:end
+
+// Every command the window can send, and the function that runs it.
+var COMMAND_HANDLERS = new Map([
+  ['EXECUTE_CODE', handleExecuteCode],
+  ['UPDATE_VARIABLE', handleUpdateVariable],
+  ['CREATE_VARIABLE', handleCreateVariable],
+  ['CREATE_VARIABLE_COLLECTION', handleCreateVariableCollection],
+  ['DELETE_VARIABLE', handleDeleteVariable],
+  ['DELETE_VARIABLE_COLLECTION', handleDeleteVariableCollection],
+  ['RENAME_VARIABLE', handleRenameVariable],
+  ['SET_VARIABLE_DESCRIPTION', handleSetVariableDescription],
+  ['ADD_MODE', handleAddMode],
+  ['RENAME_MODE', handleRenameMode],
+  ['REFRESH_VARIABLES', handleRefreshVariables],
+  ['GET_COMPONENT', handleGetComponent],
+  ['ANALYZE_COMPONENT_SET', handleAnalyzeComponentSet],
+  ['DEEP_GET_COMPONENT', handleDeepGetComponent],
+  ['GET_LOCAL_COMPONENTS', handleGetLocalComponents],
+  ['INSTANTIATE_COMPONENT', handleInstantiateComponent],
+  ['CREATE_COMPONENT_SET', handleCreateComponentSet],
+  ['SET_NODE_DESCRIPTION', handleSetNodeDescription],
+  ['GET_ANNOTATIONS', handleGetAnnotations],
+  ['SET_ANNOTATIONS', handleSetAnnotations],
+  ['GET_ANNOTATION_CATEGORIES', handleGetAnnotationCategories],
+  ['ADD_COMPONENT_PROPERTY', handleAddComponentProperty],
+  ['EDIT_COMPONENT_PROPERTY', handleEditComponentProperty],
+  ['DELETE_COMPONENT_PROPERTY', handleDeleteComponentProperty],
+  ['CREATE_SLOT', handleCreateSlot],
+  ['GET_SLOTS', handleGetSlots],
+  ['APPEND_TO_SLOT', handleAppendToSlot],
+  ['RESET_SLOT', handleResetSlot],
+  ['RESIZE_NODE', handleResizeNode],
+  ['MOVE_NODE', handleMoveNode],
+  ['SET_IMAGE_FILL', handleSetImageFill],
+  ['SET_NODE_OPACITY', handleSetNodeOpacity],
+  ['SET_NODE_CORNER_RADIUS', handleSetNodeCornerRadius],
+  ['CLONE_NODE', handleCloneNode],
+  ['DELETE_NODE', handleDeleteNode],
+  ['RENAME_NODE', handleRenameNode],
+  ['SET_TEXT_CONTENT', handleSetTextContent],
+  ['CREATE_CHILD_NODE', handleCreateChildNode],
+  ['CAPTURE_SCREENSHOT', handleCaptureScreenshot],
+  ['GET_FILE_INFO', handleGetFileInfo],
+  ['RESIZE_UI', handleResizeUi],
+  ['GET_UI_PREFS', handleGetUiPrefs],
+  ['SET_UI_PREFS', handleSetUiPrefs],
+  ['RELOAD_UI', handleReloadUi],
+  ['SET_INSTANCE_PROPERTIES', handleSetInstanceProperties],
+  ['LINT_DESIGN', handleLintDesign],
+  ['AUDIT_COMPONENT_ACCESSIBILITY', handleAuditComponentAccessibility],
+  ['CREATE_STICKY', handleCreateSticky],
+  ['CREATE_STICKIES', handleCreateStickies],
+  ['CREATE_CONNECTOR', handleCreateConnector],
+  ['CREATE_SECTION', handleCreateSection],
+  ['CREATE_SHAPE_WITH_TEXT', handleCreateShapeWithText],
+  ['CREATE_TABLE', handleCreateTable],
+  ['CREATE_CODE_BLOCK', handleCreateCodeBlock],
+  ['GET_BOARD_CONTENTS', handleGetBoardContents],
+  ['GET_CONNECTIONS', handleGetConnections],
+  ['GET_TEXT_STYLES', handleGetTextStyles],
+]);
+
+// Listen for requests from UI (e.g., component data requests, write operations)
+figma.ui.onmessage = async (msg) => {
+  var handler = COMMAND_HANDLERS.get(msg.type);
+  if (handler) await handler(msg);
 };
 
 // selection-snapshot:begin

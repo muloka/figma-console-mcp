@@ -9,22 +9,22 @@ import { sliceSection } from "./helpers/plugin-sections";
 const codeJs = readFileSync(join(__dirname, "..", "figma-desktop-bridge", "code.js"), "utf8");
 
 const SRC = [
-	"figma.ui.onmessage = async (msg) => {",
 	"  // message-handlers:begin",
-	"  if (msg.type === 'A') {",
+	"  async function handleA(msg) {",
 	"    a();",
 	"  }",
-	"  else if (msg.type === 'B') {",
+	"  async function handleB(msg) {",
 	"    b1();",
 	"  }",
-	"  else if (msg.type === 'B') {",
+	"  async function handleB(msg) {",
 	"    b2();",
 	"  }",
-	"  else if (msg.type === 'C') {",
+	"  async function handleC(msg) {",
 	"    c();",
 	"  }",
 	"  // message-handlers:end",
-	"};",
+	"var COMMAND_HANDLERS = new Map([",
+	"]);",
 ].join("\n");
 
 describe("sliceHandler", () => {
@@ -33,7 +33,7 @@ describe("sliceHandler", () => {
 		expect(() => sliceHandler("B", SRC)).toThrow();
 	});
 
-	it("returns the branch alone, ending at the next branch or the end marker", () => {
+	it("returns the function alone, ending at the next one or the end marker", () => {
 		const a = sliceHandler("A", SRC);
 		expect(a).toContain("a();");
 		expect(a).not.toContain("b1();");
@@ -42,11 +42,11 @@ describe("sliceHandler", () => {
 		expect(c).not.toContain("message-handlers:end");
 	});
 
-	it("throws when the last branch has no end marker", () => {
+	it("throws when the last function has no end marker", () => {
 		expect(() => sliceHandler("C", SRC.replace("  // message-handlers:end\n", ""))).toThrow();
 	});
 
-	it("slices the first and the last branch of the real code.js", () => {
+	it("slices the first and the last command of the real code.js", () => {
 		expect(sliceHandler("EXECUTE_CODE")).toContain("EXECUTE_CODE");
 		expect(sliceHandler("GET_TEXT_STYLES")).toContain("GET_TEXT_STYLES");
 		const names = branchNames();
