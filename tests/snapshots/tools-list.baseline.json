@@ -5139,7 +5139,7 @@
   },
   {
     "name": "figma_create_slot",
-    "description": "Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires the Toko Relay plugin.",
+    "description": "Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET. On a variant, the slot shares the set's slot property of the same name, so an instance keeps its content when it switches variant; shareWith picks a property by its key. GRID layout is not allowed on slots. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5172,6 +5172,10 @@
             "HORIZONTAL",
             "VERTICAL"
           ]
+        },
+        "shareWith": {
+          "description": "The key of a SLOT property this slot should share, such as 'Content#12:34' (from figma_get_slots). Without it, a variant shares the set's slot property of the same name.",
+          "type": "string"
         }
       },
       "required": [

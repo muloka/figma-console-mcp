@@ -29,6 +29,14 @@ const preferredValueSchema = z.object({
 	key: z.string().describe("Component or component set key"),
 });
 
+/** What a new slot's property means for variant switches. Undefined when the plugin says nothing about sharing, as for a standalone component. */
+function sharingNote(slot: { propertyKey?: string; shared?: boolean } | undefined): string | undefined {
+	if (slot?.shared === undefined) return undefined;
+	return slot.shared
+		? `This slot uses the property "${slot.propertyKey}", which was there already. An instance keeps what's in it when it switches between variants whose slots use that property.`
+		: `This slot has a property of its own, "${slot.propertyKey}". An instance that switches to a variant without a slot on it loses what was in the slot. To share it, call figma_create_slot on the other variants with shareWith set to that key.`;
+}
+
 /**
  * Register MCP tools for Figma Slots (open beta).
  * Requires Desktop Bridge and a Figma Desktop version with SlotNode API support.
@@ -40,7 +48,7 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_create_slot",
 		{
-			description: `Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires the ${PLUGIN_NAME} plugin.`,
+			description: `Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET. On a variant, the slot shares the set's slot property of the same name, so an instance keeps its content when it switches variant; shareWith picks a property by its key. GRID layout is not allowed on slots. Requires the ${PLUGIN_NAME} plugin.`,
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				nodeId: z
@@ -62,9 +70,13 @@ export function registerSlotTools(
 					.enum(SLOT_LAYOUT_MODES)
 					.optional()
 					.describe("Auto-layout mode for the slot (GRID is not supported)"),
+				shareWith: z
+					.string()
+					.optional()
+					.describe("The key of a SLOT property this slot should share, such as 'Content#12:34' (from figma_get_slots). Without it, a variant shares the set's slot property of the same name."),
 			}),
 		},
-		async ({ fileKey, nodeId, name, width, height, layoutMode }) => {
+		async ({ fileKey, nodeId, name, width, height, layoutMode, shareWith }) => {
 			try {
 				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.createSlot(nodeId, {
@@ -72,6 +84,7 @@ export function registerSlotTools(
 					width,
 					height,
 					layoutMode,
+					shareWith,
 				});
 
 				if (!result.success) {
@@ -85,6 +98,7 @@ export function registerSlotTools(
 							text: JSON.stringify({
 								success: true,
 								slot: result.slot,
+								note: sharingNote(result.slot),
 								hint: "Use figma_get_slots to inspect slots. Populate instance slots with figma_append_to_slot (not figma_set_instance_properties).",
 							}),
 						},

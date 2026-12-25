@@ -8,6 +8,7 @@ import { registerWriteTools } from "../src/core/write-tools";
 import { registerSlotTools } from "../src/core/slot-tools";
 import { registerFigmaAPITools } from "../src/core/figma-tools";
 import { isDeletedNodeError } from "../src/core/deleted-node-hint";
+import { pluginTooOldMessage } from "../src/core/plugin-minimums";
 import { PLUGIN_NAME_WITH_OLD } from "../src/core/plugin-name";
 
 const DELETED_NODE = "Node 1:2 isn't on a page: it was deleted, or it's inside a component that was deleted.";
@@ -73,7 +74,7 @@ async function call(tool: string, method: string, args: Record<string, unknown>,
 	return { result, parsed: JSON.parse(result.content[0].text) };
 }
 
-describe("a deleted node's refusal has no hint", () => {
+describe("a refusal that isn't about the node as it is has no hint", () => {
 	for (const [tool, method, args, key, today] of ROWS) {
 		it(`${tool}: no hint for a deleted node`, async () => {
 			const { result, parsed } = await call(tool, method, args, DELETED_NODE);
@@ -85,6 +86,13 @@ describe("a deleted node's refusal has no hint", () => {
 			const { result, parsed } = await call(tool, method, args, DELETED_COMPONENT);
 			expect(result.isError).toBe(true);
 			expect(parsed.error).toContain("was deleted");
+			expect(key in parsed).toBe(false);
+		});
+		it(`${tool}: no hint for a command that was never sent`, async () => {
+			const tooOld = pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName: "Design", forkPluginRevision: 3 }, null)!;
+			const { result, parsed } = await call(tool, method, args, tooOld);
+			expect(result.isError).toBe(true);
+			expect(parsed.error).toContain("so nothing was sent");
 			expect(key in parsed).toBe(false);
 		});
 		it(`${tool}: another error keeps its hint`, async () => {

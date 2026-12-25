@@ -346,7 +346,7 @@ export class WebSocketConnector implements IFigmaConnector {
   // Slot operations
   // ============================================================================
 
-  async createSlot(nodeId: string, options?: { name?: string; width?: number; height?: number; layoutMode?: string }): Promise<any> {
+  async createSlot(nodeId: string, options?: { name?: string; width?: number; height?: number; layoutMode?: string; shareWith?: string }): Promise<any> {
     return this.wsServer.sendCommand('CREATE_SLOT', { nodeId, ...options });
   }
 

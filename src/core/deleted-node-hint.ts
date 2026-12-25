@@ -1,3 +1,5 @@
+import { isPluginTooOldMessage } from "./plugin-minimums.js";
+
 /**
  * The plugin refuses a node that is gone with one of two messages:
  * "Node <id> isn't on a page: it was deleted, or it's inside a component that
@@ -12,7 +14,11 @@ export function isDeletedNodeError(message: string): boolean {
 	return message.includes(DELETED_NODE_PHRASE);
 }
 
-/** The hint, or undefined (which JSON.stringify drops) for a deleted node. */
+/**
+ * The hint, or undefined (which JSON.stringify drops) for a deleted node, and
+ * for a command that wasn't sent because the running plugin is too old: that
+ * refusal says what to do, and nobody looked at the node.
+ */
 export function hintUnlessDeleted<T>(message: string, hint: T): T | undefined {
-	return isDeletedNodeError(message) ? undefined : hint;
+	return isDeletedNodeError(message) || isPluginTooOldMessage(message) ? undefined : hint;
 }

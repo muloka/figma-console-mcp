@@ -3101,6 +3101,11 @@ function tokenRoleOf(name, roles) {
   // ============================================================================
 
   // CREATE_SLOT — create a SlotNode inside a component via createSlot()
+  //
+  // createSlot() makes a property with every slot. On a variant that isn't
+  // enough: an instance keeps a slot's content across a variant switch only
+  // when both variants' slots use one property (#62). So a variant's slot joins
+  // the set's property of the same name, and the one it came with goes.
   async function handleCreateSlot(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Creating slot on component:', msg.nodeId);
@@ -3112,49 +3117,123 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
       if (componentNode.type !== 'COMPONENT') {
-        throw new Error('Node must be a COMPONENT (standalone or a variant inside a COMPONENT_SET). Got: ' + componentNode.type + '. For a COMPONENT_SET, call this once per variant component.');
+        throw new Error('Node must be a COMPONENT (standalone or a variant inside a COMPONENT_SET). Got: ' + componentNode.type + ". Give a variant's ID. Variants whose slots have the same name share one property.");
       }
       if (typeof componentNode.createSlot !== 'function') {
         throw new Error('createSlot() is not available. Update Figma Desktop to a version with Slots support.');
       }
 
-      // createSlot() takes no arguments (a name arg is ignored — live-validated
-      // 2026-07-09). Renaming the returned node renames the linked SLOT property
-      // key live (Slot#id → Name#id), so rename-after-create IS the naming API.
-      var newSlot = componentNode.createSlot();
-      if (msg.name) newSlot.name = msg.name;
-      if (msg.layoutMode && msg.layoutMode !== 'GRID') {
-        newSlot.layoutMode = msg.layoutMode;
-      } else if (msg.layoutMode === 'GRID') {
+      // Every input is checked before anything is made: createSlot() closes an
+      // undo step, so a slot made and removed again would leave steps behind.
+      if (msg.layoutMode === 'GRID') {
         throw new Error('GRID layoutMode is not allowed on slot nodes');
       }
-      if (msg.width !== undefined || msg.height !== undefined) {
-        newSlot.resize(
-          msg.width !== undefined ? msg.width : newSlot.width,
-          msg.height !== undefined ? msg.height : newSlot.height
-        );
+      if (msg.layoutMode && ['NONE', 'HORIZONTAL', 'VERTICAL'].indexOf(msg.layoutMode) === -1) {
+        throw new Error('layoutMode must be NONE, HORIZONTAL or VERTICAL. Got: ' + msg.layoutMode);
+      }
+      ['width', 'height'].forEach(function(side) {
+        var size = msg[side];
+        if (size !== undefined && !(typeof size === 'number' && isFinite(size) && size >= 0.01)) {
+          throw new Error(side + ' must be a number of at least 0.01. Got: ' + size);
+        }
+      });
+      var isVariant = !!componentNode.parent && componentNode.parent.type === 'COMPONENT_SET';
+      // The set holds its variants' properties.
+      var owner = isVariant ? componentNode.parent : componentNode;
+      var definitions = owner.componentPropertyDefinitions;
+      var keysBefore = Object.keys(definitions);
+      var slotKeys = keysBefore.filter(function(key) { return definitions[key].type === 'SLOT'; });
+      var slotOn = function(key) {
+        return ownSlotsIn(componentNode).filter(function(slot) { return slotKeyOf(slot) === key; })[0];
+      };
+      var sharedKey = null;
+      if (msg.shareWith !== undefined) {
+        sharedKey = msg.shareWith;
+        var slotKeysHere = ' Slot properties here: ' + (slotKeys.join(', ') || '(none)') + '.';
+        if (keysBefore.indexOf(sharedKey) === -1) {
+          throw new Error('There\'s no property "' + sharedKey + '" here.' + slotKeysHere);
+        }
+        if (slotKeys.indexOf(sharedKey) === -1) {
+          throw new Error('"' + sharedKey + '" is a ' + definitions[sharedKey].type + ' property, not a SLOT.' + slotKeysHere);
+        }
+        if (msg.name && msg.name !== propertyNameOf(sharedKey)) {
+          throw new Error('A slot takes the name of the property it shares, "' + propertyNameOf(sharedKey) + '". Leave name out, or give that one.');
+        }
+        if (slotOn(sharedKey)) {
+          throw new Error('This component already has a slot on "' + sharedKey + '": ' + slotOn(sharedKey).id + '.');
+        }
+      } else if (isVariant) {
+        // Figma calls a set's first slot "Slot", so that's what no name means.
+        var wantedName = msg.name || 'Slot';
+        var sameName = slotKeys.filter(function(key) { return propertyNameOf(key) === wantedName; });
+        if (sameName.length > 1) {
+          throw new Error('The set has ' + sameName.length + ' slot properties named "' + wantedName + '": ' + sameName.join(', ') + '. Nothing was made. Give the one to share as shareWith, or use another name.');
+        }
+        if (sameName.length === 1 && !slotOn(sameName[0])) sharedKey = sameName[0];
       }
 
-      var slotPropertyKey = null;
+      // Nothing waits from here on, so a slot property that wasn't there before
+      // is the new slot's own. A clean-up goes by that, whatever its key is by
+      // then, and can't reach a shared one: deleting that would end the slot in
+      // every variant.
+      var newSlot = null;
+      var slotReply;
       try {
-        if (newSlot.componentPropertyReferences && newSlot.componentPropertyReferences.slotContentId) {
-          slotPropertyKey = newSlot.componentPropertyReferences.slotContentId;
+        newSlot = componentNode.createSlot();
+        // createSlot() takes no name. Renaming the slot renames its property,
+        // which changes the key, so the key is read after.
+        if (msg.name) newSlot.name = msg.name;
+        var ownKey = slotKeyOf(newSlot);
+        if (!ownKey || keysBefore.indexOf(ownKey) !== -1) {
+          throw new Error("Figma didn't give the new slot a property of its own.");
         }
-      } catch (e) { /* ignore */ }
+        if (msg.layoutMode) newSlot.layoutMode = msg.layoutMode;
+        if (msg.width !== undefined || msg.height !== undefined) {
+          newSlot.resize(
+            msg.width !== undefined ? msg.width : newSlot.width,
+            msg.height !== undefined ? msg.height : newSlot.height
+          );
+        }
+        if (sharedKey !== null) {
+          newSlot.componentPropertyReferences = Object.assign({}, newSlot.componentPropertyReferences, { slotContentId: sharedKey });
+          if (slotKeyOf(newSlot) !== sharedKey) {
+            throw new Error('Figma didn\'t link the new slot to "' + sharedKey + '".');
+          }
+          owner.deleteComponentProperty(ownKey);
+        }
+        slotReply = {
+          id: newSlot.id,
+          name: newSlot.name,
+          type: newSlot.type,
+          propertyKey: slotKeyOf(newSlot),
+          width: newSlot.width,
+          height: newSlot.height,
+          layoutMode: newSlot.layoutMode
+        };
+        if (isVariant || sharedKey !== null) slotReply.shared = sharedKey !== null;
+      } catch (error) {
+        var left = [];
+        if (newSlot) {
+          try { newSlot.remove(); } catch (e) { left.push('layer ' + newSlot.id); }
+        }
+        try {
+          var definitionsNow = owner.componentPropertyDefinitions;
+          Object.keys(definitionsNow).forEach(function(key) {
+            if (definitionsNow[key].type !== 'SLOT' || keysBefore.indexOf(key) !== -1) return;
+            try { owner.deleteComponentProperty(key); } catch (e) { left.push('property "' + key + '"'); }
+          });
+        } catch (e) { left.push('maybe a slot property'); }
+        var reason = error && error.message ? error.message : String(error);
+        throw new Error(left.length
+          ? reason.replace(/\.$/, '') + ". What was made couldn't all be removed again. Still there: " + left.join(', ') + '.'
+          : reason);
+      }
 
       figma.ui.postMessage({
         type: 'CREATE_SLOT_RESULT',
         requestId: msg.requestId,
         success: true,
-        slot: {
-          id: newSlot.id,
-          name: newSlot.name,
-          type: newSlot.type,
-          propertyKey: slotPropertyKey,
-          width: newSlot.width,
-          height: newSlot.height,
-          layoutMode: newSlot.layoutMode
-        }
+        slot: slotReply
       });
     } catch (error) {
       var createSlotError = error && error.message ? error.message : String(error);

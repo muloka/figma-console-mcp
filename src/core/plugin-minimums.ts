@@ -42,6 +42,12 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		what: "Setting a variable's scopes needs",
 		when: (params) => params.scopes !== undefined,
 	},
+	{
+		method: "CREATE_SLOT",
+		needs: 5,
+		// An older one gives every variant's slot its own property, and ignores shareWith.
+		what: "Making a slot needs",
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */

@@ -12,6 +12,7 @@ import { OLD_PLUGIN_NAME, PLUGIN_NAME, pluginUpdateHint } from "../src/core/plug
 import { attachReplyExplanations } from "../src/core/reply-explanations";
 import { WebSocketConnector } from "../src/core/websocket-connector";
 import { FigmaWebSocketServer } from "../src/core/websocket-server";
+import { registerSlotTools } from "../src/core/slot-tools";
 import { registerWriteTools } from "../src/core/write-tools";
 
 const MANIFEST = "/x/manifest.json";
@@ -92,19 +93,24 @@ describe("pluginTooOldMessage", () => {
 	});
 });
 
-const OLD: Revision[] = [3, null];
-const NEW: Revision[] = [4, 5];
+const REVISIONS: Revision[] = [null, 3, 4, 5];
 
-const NEEDS_4: Array<[string, string, Record<string, unknown>]> = [
-	["LINT_DESIGN with the caller's own lists", "LINT_DESIGN", OWN_LISTS],
-	["UPDATE_VARIABLE with scopes", "UPDATE_VARIABLE", { variableId: "V:1", scopes: ["OPACITY"] }],
-	["UPDATE_VARIABLE with scopes: []", "UPDATE_VARIABLE", { variableId: "V:1", scopes: [] }],
+/** A name, the command, and the first revision that carries it out. */
+const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
+	["LINT_DESIGN with the caller's own lists", "LINT_DESIGN", OWN_LISTS, 4],
+	["UPDATE_VARIABLE with scopes", "UPDATE_VARIABLE", { variableId: "V:1", scopes: ["OPACITY"] }, 4],
+	["UPDATE_VARIABLE with scopes: []", "UPDATE_VARIABLE", { variableId: "V:1", scopes: [] }, 4],
+	["CREATE_SLOT", "CREATE_SLOT", { nodeId: "1:2" }, 5],
+	["CREATE_SLOT with shareWith", "CREATE_SLOT", { nodeId: "1:2", shareWith: "Content#1:3" }, 5],
 ];
 const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
 	["UPDATE_VARIABLE without scopes", "UPDATE_VARIABLE", { variableId: "V:1", modeId: "1:0", value: 1 }],
 	["RENAME_NODE", "RENAME_NODE", { nodeId: "1:2", newName: "x" }],
 	["EXECUTE_CODE", "EXECUTE_CODE", { code: "return 1" }],
+	["GET_SLOTS", "GET_SLOTS", { nodeId: "1:2" }],
+	["RESET_SLOT", "RESET_SLOT", { slotId: "1:2" }],
+	["DELETE_COMPONENT_PROPERTY", "DELETE_COMPONENT_PROPERTY", { nodeId: "1:2", propertyName: "Content#1:3" }],
 ];
 
 /** Sends one command inside a tool call; tells whether it was refused, and what the call recorded. */
@@ -119,11 +125,11 @@ async function sendOne(s: ReturnType<typeof serverWith>, method: string, params:
 }
 
 describe("sendCommand refuses what the running plugin can't carry out", () => {
-	const refused = NEEDS_4.flatMap(([name, method, params]) => OLD.map((revision) => ({ name, method, params, revision })));
-	const sent = [
-		...NEEDS_4.flatMap(([name, method, params]) => NEW.map((revision) => ({ name, method, params, revision }))),
-		...ALWAYS_SENT.flatMap(([name, method, params]) => [...OLD, ...NEW].map((revision) => ({ name, method, params, revision }))),
-	];
+	const cases = [...HAS_MINIMUM, ...ALWAYS_SENT.map((row) => [...row, 0] as const)].flatMap(([name, method, params, needs]) =>
+		REVISIONS.map((revision) => ({ name, method, params, revision, tooOld: (revision ?? 0) < needs })),
+	);
+	const refused = cases.filter((c) => c.tooOld);
+	const sent = cases.filter((c) => !c.tooOld);
 
 	it.each(refused)("$name on revision $revision is refused, and nothing is sent", async ({ method, params, revision }) => {
 		for (const fileKey of [undefined, "A"]) {
@@ -183,6 +189,20 @@ describe("the real path", () => {
 		const calls = source.match(/new FigmaWebSocketServer\([^;]*\);/g) ?? [];
 		expect(calls).toHaveLength(2);
 		for (const call of calls) expect(call).toContain("getManifestPath: () => this.getPluginPath()");
+	});
+});
+
+describe("figma_create_slot on revision 4", () => {
+	it("says so, and gives no advice about the node", async () => {
+		const s = serverWith({ A: { revision: 4 } });
+		const server = new McpServer({ name: "t", version: "0" });
+		registerSlotTools(server, async (fileKey?: string) => new WebSocketConnector(s.server, fileKey));
+		const reply = await (server as any)._registeredTools.figma_create_slot.handler({ nodeId: "1:2", name: "Content" });
+		expect(reply.isError).toBe(true);
+		const text = pluginTooOldMessage("CREATE_SLOT", {}, { fileName: "Design", forkPluginRevision: 4 }, MANIFEST);
+		expect(text).toMatch(/^Making a slot needs revision 5 of the /);
+		expect(JSON.parse(reply.content[0].text)).toEqual({ error: text });
+		expect(s.sent).toEqual([]);
 	});
 });
 

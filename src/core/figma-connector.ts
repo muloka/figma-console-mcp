@@ -77,7 +77,7 @@ export interface IFigmaConnector {
   }): Promise<any>;
 
   // Slot operations (Figma Slots open beta)
-  createSlot(nodeId: string, options?: { name?: string; width?: number; height?: number; layoutMode?: string }): Promise<any>;
+  createSlot(nodeId: string, options?: { name?: string; width?: number; height?: number; layoutMode?: string; shareWith?: string }): Promise<any>;
   getSlots(nodeId: string): Promise<any>;
   appendToSlot(params: {
     slotId?: string;

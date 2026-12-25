@@ -387,3 +387,299 @@ describe("slot reads", () => {
 		expect(picture()).toBe(before);
 	});
 });
+
+describe("figma_create_slot", () => {
+	/** A set `Card` with two variants, and what creating a slot needs. */
+	async function card(variants = ["State=rest", "State=pressed"]) {
+		const t = await start();
+		const set = t.set("Card", variants);
+		return {
+			...t,
+			set,
+			variants: set.children as any[],
+			create: (node: any, args: Record<string, unknown> = {}) => t.call("figma_create_slot", { nodeId: node.id, ...args }),
+			/** The set's slot properties, by key. */
+			slotKeys: (owner: any = set) => Object.keys(owner.definitions).filter((key) => owner.definitions[key].type === "SLOT"),
+			/** Straight to code.js, past the tool's schema and JSON. */
+			send: async (msg: Record<string, unknown>) => {
+				t.plugin.posted.length = 0;
+				await t.plugin.send({ type: "CREATE_SLOT", requestId: "r1", ...msg });
+				return t.plugin.posted[0];
+			},
+		};
+	}
+
+	it("the second variant shares the first one's property, by name", async () => {
+		const { create, slotKeys, variants } = await card();
+		const first = await create(variants[0], { name: "Content" });
+		const second = await create(variants[1], { name: "Content", width: 240, height: 80, layoutMode: "VERTICAL" });
+		expect(first).toMatchObject({ isError: false, slot: { name: "Content", shared: false } });
+		expect(second).toMatchObject({
+			isError: false,
+			slot: { name: "Content", type: "SLOT", shared: true, propertyKey: first.slot.propertyKey, width: 240, height: 80, layoutMode: "VERTICAL" },
+		});
+		expect(slotKeys()).toEqual([first.slot.propertyKey]);
+		expect(variants.map((v) => slotsOf(v).map((s) => s.componentPropertyReferences.slotContentId))).toEqual([slotKeys(), slotKeys()]);
+	});
+
+	it("unnamed slots share too, as Slot", async () => {
+		const { create, slotKeys, variants } = await card();
+		const first = await create(variants[0]);
+		const second = await create(variants[1]);
+		expect(first.slot).toMatchObject({ name: "Slot", shared: false });
+		expect(second.slot).toMatchObject({ name: "Slot", shared: true, propertyKey: first.slot.propertyKey });
+		expect(slotKeys()).toEqual([first.slot.propertyKey]);
+	});
+
+	it("a variant with a Header can still share Footer", async () => {
+		const { create, slotKeys, variants } = await card();
+		const header = await create(variants[0], { name: "Header" });
+		const footer = await create(variants[0], { name: "Footer" });
+		expect((await create(variants[1], { name: "Header" })).slot).toMatchObject({ shared: true, propertyKey: header.slot.propertyKey });
+		expect((await create(variants[1], { name: "Footer" })).slot).toMatchObject({ shared: true, propertyKey: footer.slot.propertyKey });
+		expect(slotKeys()).toEqual([header.slot.propertyKey, footer.slot.propertyKey]);
+	});
+
+	it("a second slot of one name on one variant gets a property of its own", async () => {
+		const { create, slotKeys, variants } = await card();
+		const first = await create(variants[0], { name: "Content" });
+		const second = await create(variants[0], { name: "Content" });
+		expect(second.slot).toMatchObject({ name: "Content", shared: false });
+		expect(slotKeys()).toEqual([first.slot.propertyKey, second.slot.propertyKey]);
+	});
+
+	it("a nested instance's slot doesn't use the property up", async () => {
+		const { create, variants } = await card();
+		const first = await create(variants[0], { name: "Content" });
+		variants[0].createInstance().put(variants[1]);
+		expect(slotsOf(variants[1])[0].componentPropertyReferences.slotContentId).toBe(first.slot.propertyKey);
+		expect((await create(variants[1], { name: "Content" })).slot).toMatchObject({ shared: true, propertyKey: first.slot.propertyKey });
+	});
+
+	it("a TEXT property of that name doesn't count", async () => {
+		const { create, set, slotKeys, variants } = await card();
+		set.addComponentProperty("Content", "TEXT", "Hello");
+		const first = await create(variants[0], { name: "Content" });
+		expect(first.slot).toMatchObject({ shared: false });
+		expect((await create(variants[1], { name: "Content" })).slot).toMatchObject({ shared: true, propertyKey: first.slot.propertyKey });
+		expect(slotKeys()).toHaveLength(1);
+	});
+
+	it("shareWith picks the property, also when two have that name", async () => {
+		const { create, slotKeys, variants } = await card();
+		await create(variants[0], { name: "Content" });
+		const second = await create(variants[0], { name: "Content" });
+		const shareWith = second.slot.propertyKey;
+		expect((await create(variants[1], { shareWith })).slot).toMatchObject({ name: "Content", shared: true, propertyKey: shareWith });
+		expect(slotKeys()).toHaveLength(2);
+	});
+
+	it("shareWith works on a standalone component, for a property nothing uses", async () => {
+		const { create, component, slotKeys } = await card();
+		const lone = component("Lone");
+		const shareWith = lone.addComponentProperty("Body", "SLOT", "");
+		expect((await create(lone, { shareWith, name: "Body" })).slot).toMatchObject({ name: "Body", shared: true, propertyKey: shareWith });
+		expect(slotKeys(lone)).toEqual([shareWith]);
+	});
+
+	describe("nothing changes when it's refused", () => {
+		/** `rest` has two slots called Content and one called Footer; `pressed` has none. */
+		async function crowded() {
+			const t = await card();
+			const [rest, pressed] = t.variants;
+			const keys: string[] = [];
+			for (const name of ["Content", "Content", "Footer"]) keys.push((await t.create(rest, { name })).slot.propertyKey);
+			return { ...t, rest, pressed, keys, all: keys.join(", ") };
+		}
+		type Crowded = Awaited<ReturnType<typeof crowded>>;
+
+		const REFUSED: Array<[string, (t: Crowded) => [any, Record<string, unknown>], (t: Crowded) => string]> = [
+			[
+				"two properties of that name",
+				(t) => [t.pressed, { name: "Content" }],
+				(t) => `The set has 2 slot properties named "Content": ${t.keys[0]}, ${t.keys[1]}. Nothing was made. Give the one to share as shareWith, or use another name.`,
+			],
+			[
+				"two properties of that name, on the variant that uses them",
+				(t) => [t.rest, { name: "Content" }],
+				(t) => `The set has 2 slot properties named "Content": ${t.keys[0]}, ${t.keys[1]}. Nothing was made. Give the one to share as shareWith, or use another name.`,
+			],
+			["a key the set doesn't have", (t) => [t.pressed, { shareWith: "Content#9:9" }], (t) => `There's no property "Content#9:9" here. Slot properties here: ${t.all}.`],
+			["an empty key", (t) => [t.pressed, { shareWith: "" }], (t) => `There's no property "" here. Slot properties here: ${t.all}.`],
+			["a bare name", (t) => [t.pressed, { shareWith: "Footer" }], (t) => `There's no property "Footer" here. Slot properties here: ${t.all}.`],
+			["a name every object has", (t) => [t.pressed, { shareWith: "toString" }], (t) => `There's no property "toString" here. Slot properties here: ${t.all}.`],
+			["a property that isn't a SLOT", (t) => [t.pressed, { shareWith: "State" }], (t) => `"State" is a VARIANT property, not a SLOT. Slot properties here: ${t.all}.`],
+			[
+				"a key this component already has a slot on",
+				(t) => [t.rest, { shareWith: t.keys[2] }],
+				(t) => `This component already has a slot on "${t.keys[2]}": ${slotsOf(t.rest)[2].id}.`,
+			],
+			[
+				"shareWith with another name",
+				(t) => [t.pressed, { shareWith: t.keys[2], name: "Content" }],
+				() => 'A slot takes the name of the property it shares, "Footer". Leave name out, or give that one.',
+			],
+			["the set itself", (t) => [t.set, {}], () => "Node must be a COMPONENT (standalone or a variant inside a COMPONENT_SET). Got: COMPONENT_SET. Give a variant's ID. Variants whose slots have the same name share one property."],
+		];
+
+		it.each(REFUSED)("%s", async (_, target, message) => {
+			const t = await crowded();
+			const before = t.picture();
+			const [node, args] = target(t);
+			expect(await t.create(node, args)).toMatchObject({ isError: true, error: message(t) });
+			expect(t.picture()).toBe(before);
+		});
+
+		it("with no slot property at all, the refusal says so", async () => {
+			const { create, component } = await card();
+			expect(await create(component("Lone"), { shareWith: "Content#9:9" })).toMatchObject({
+				isError: true,
+				error: `There's no property "Content#9:9" here. Slot properties here: (none).`,
+			});
+		});
+	});
+
+	it.each([
+		["a width of 0", { width: 0 }, "width must be a number of at least 0.01. Got: 0"],
+		["a width that isn't a number", { width: Number.NaN }, "width must be a number of at least 0.01. Got: NaN"],
+		["a width of null", { width: null }, "width must be a number of at least 0.01. Got: null"],
+		["an infinite height", { height: Number.POSITIVE_INFINITY }, "height must be a number of at least 0.01. Got: Infinity"],
+		["a height of 0.001", { height: 0.001 }, "height must be a number of at least 0.01. Got: 0.001"],
+		["GRID", { layoutMode: "GRID" }, "GRID layoutMode is not allowed on slot nodes"],
+		["a layout nobody knows", { layoutMode: "DIAGONAL" }, "layoutMode must be NONE, HORIZONTAL or VERTICAL. Got: DIAGONAL"],
+	])("a bad input makes nothing: %s", async (_, input, error) => {
+		const { send, variants } = await card();
+		const createSlot = jest.spyOn(variants[0], "createSlot");
+		expect(await send({ nodeId: variants[0].id, name: "Content", ...input })).toMatchObject({ success: false, error });
+		// A slot made and removed again would leave undo steps behind.
+		expect(createSlot).not.toHaveBeenCalled();
+	});
+
+	/** Replaces an accessor of one fake node. `get` and `set` get the original to call. */
+	function intercept(node: any, name: string, hooks: { get?: (read: () => any) => any; set?: (value: any, write: (v: any) => void) => void }) {
+		const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), name)!;
+		const read = () => own.get!.call(node);
+		const write = (value: any) => own.set!.call(node, value);
+		Object.defineProperty(node, name, {
+			configurable: true,
+			get: () => (hooks.get ? hooks.get(read) : read()),
+			set: (value) => (hooks.set ? hooks.set(value, write) : write(value)),
+		});
+	}
+	const boom = (): never => {
+		throw new Error("Figma said no");
+	};
+	const REFERENCES = "componentPropertyReferences";
+	/** What goes wrong with the new slot, or with its owner. */
+	const FAILURES: Array<[string, (slot: any, owner: any) => void]> = [
+		["the name", (slot) => intercept(slot, "name", { set: boom })],
+		["a name that takes and then throws", (slot) => intercept(slot, "name", { set: (value, write) => (write(value), boom()) })],
+		["the key's first read", (slot) => intercept(slot, REFERENCES, { get: boom })],
+		["a key that isn't there", (slot) => intercept(slot, REFERENCES, { get: () => ({}) })],
+		["the layout", (slot) => intercept(slot, "layoutMode", { set: boom })],
+		["the size", (slot) => Object.assign(slot, { resize: boom })],
+		["a binding that throws", (slot) => intercept(slot, REFERENCES, { set: boom })],
+		["a binding that takes and then throws", (slot) => intercept(slot, REFERENCES, { set: (value, write) => (write(value), boom()) })],
+		["a binding that silently doesn't take", (slot) => intercept(slot, REFERENCES, { set: () => {} })],
+		[
+			"the leftover's deletion, once",
+			(_slot, owner) => {
+				const remove = owner.deleteComponentProperty.bind(owner);
+				let calls = 0;
+				owner.deleteComponentProperty = (key: string) => (++calls === 1 ? boom() : remove(key));
+			},
+		],
+		[
+			"the key's last read",
+			(slot, owner) => {
+				const remove = owner.deleteComponentProperty.bind(owner);
+				let deleted = false;
+				owner.deleteComponentProperty = (key: string) => {
+					remove(key);
+					deleted = true;
+				};
+				intercept(slot, REFERENCES, { get: (read) => (deleted ? boom() : read()) });
+			},
+		],
+	];
+
+	it.each(FAILURES)("a failure leaves the set as it was: %s", async (_, fail) => {
+		const { create, picture, set, variants } = await card();
+		const shared = (await create(variants[0], { name: "Content" })).slot.propertyKey;
+		const deleted: string[] = [];
+		const createSlot = variants[1].createSlot.bind(variants[1]);
+		variants[1].createSlot = () => {
+			const slot = createSlot();
+			fail(slot, set);
+			const remove = set.deleteComponentProperty.bind(set);
+			set.deleteComponentProperty = (key: string) => (deleted.push(key), remove(key));
+			return slot;
+		};
+		const before = picture();
+		const reply = await create(variants[1], { name: "Content", width: 200, layoutMode: "VERTICAL" });
+		expect(reply.isError).toBe(true);
+		expect(reply.error).toMatch(/Figma said no|Figma didn't/);
+		expect(picture()).toBe(before);
+		expect(deleted).not.toContain(shared);
+	});
+
+	it("what a failed clean-up leaves is named", async () => {
+		const { create, set, variants } = await card();
+		await create(variants[0], { name: "Content" });
+		const createSlot = variants[1].createSlot.bind(variants[1]);
+		let slot: any;
+		variants[1].createSlot = () => {
+			slot = Object.assign(createSlot(), { resize: boom, remove: boom });
+			set.deleteComponentProperty = boom;
+			return slot;
+		};
+		const { error } = await create(variants[1], { name: "Content", width: 200 });
+		const key = slot.componentPropertyReferences.slotContentId;
+		expect(error).toBe(`Figma said no. What was made couldn't all be removed again. Still there: layer ${slot.id}, property "${key}".`);
+	});
+
+	it("a clean-up that can't read the properties keeps the first reason", async () => {
+		const { create, set, variants } = await card();
+		const createSlot = variants[1].createSlot.bind(variants[1]);
+		variants[1].createSlot = () => {
+			intercept(set, "componentPropertyDefinitions", { get: () => { throw new Error("no definitions"); } });
+			return Object.assign(createSlot(), { resize: boom });
+		};
+		const { error } = await create(variants[1], { name: "Content", width: 200 });
+		expect(error).toBe("Figma said no. What was made couldn't all be removed again. Still there: maybe a slot property.");
+	});
+
+	it("a standalone component works as before", async () => {
+		const { create, component, slotKeys, picture } = await card();
+		const lone = component("Lone");
+		const first = await create(lone, { name: "Content", width: 200 });
+		const second = await create(lone, { name: "Content" });
+		for (const reply of [first, second]) {
+			expect(reply.slot).not.toHaveProperty("shared");
+			expect(reply).not.toHaveProperty("note");
+		}
+		expect(slotKeys(lone)).toEqual([first.slot.propertyKey, second.slot.propertyKey]);
+
+		const before = picture();
+		const createSlot = lone.createSlot.bind(lone);
+		lone.createSlot = () => Object.assign(createSlot(), { resize: boom });
+		expect(await create(lone, { name: "Footer", width: 200 })).toMatchObject({ isError: true, error: "Figma said no" });
+		expect(picture()).toBe(before);
+	});
+
+	it("the note says what's known, and no more", async () => {
+		const { create, set, variants } = await card(["State=rest", "State=pressed", "State=hover"]);
+		const first = await create(variants[0], { name: "Content" });
+		const key = first.slot.propertyKey;
+		expect(first.note).toBe(
+			`This slot has a property of its own, "${key}". An instance that switches to a variant without a slot on it loses what was in the slot. To share it, call figma_create_slot on the other variants with shareWith set to that key.`,
+		);
+		const shared = (k: string) =>
+			`This slot uses the property "${k}", which was there already. An instance keeps what's in it when it switches between variants whose slots use that property.`;
+		// `hover` has no slot, so a switch to it still loses the content.
+		expect((await create(variants[1], { name: "Content" })).note).toBe(shared(key));
+		// Nothing used this one.
+		const unused = set.addComponentProperty("Footer", "SLOT", "");
+		expect((await create(variants[0], { name: "Footer" })).note).toBe(shared(unused));
+	});
+});
