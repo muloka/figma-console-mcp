@@ -31,7 +31,7 @@ export function registerTextStyleTools(
 	server.registerTool(
 		"figma_get_text_styles",
 		{
-			description: `Get all local text styles in the current file. Returns style IDs, names, font info, and sizes. Use these IDs when setting textStyleId on text nodes via figma_execute.`,
+			description: `Get all local text styles in the current file. Returns style IDs, names, font info, and sizes. Pass an ID to node.setTextStyleIdAsync(id) in figma_execute.`,
 			inputSchema: z.object({ fileKey: fileKeyArg }),
 		},
 		async ({ fileKey }) => {

@@ -1045,7 +1045,7 @@ async function handleImport(
       acc.stopped ||= deleteResult.stopped;
       acc.notRun.deletes.push(...deleteResult.notAttempted);
       if (deleteResult.deleted > 0) {
-        deleteWarning = `⚠️ REPLACE STRATEGY: permanently deleted ${deleteResult.deleted} Figma variable(s) that were not present in the token file. Recover via Figma's version history / Edit > Undo if this was unintended.`;
+        deleteWarning = `⚠️ REPLACE STRATEGY: permanently deleted ${deleteResult.deleted} Figma variable(s) that were not present in the token file. If this was unintended, recover through Figma's version history. With plugin revision 5, Edit > Undo takes back one deleted variable at a time. With an older one, it can also take back everything else the plugin did.`;
         parseWarnings.push(deleteWarning);
       }
     }

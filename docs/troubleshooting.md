@@ -94,6 +94,7 @@ Figma caches plugin files and keeps using its cached copy until you import the m
 
 - Re-import when a release says the plugin changed, or when the plugin window shows **Plugin update available**.
 - `figma_get_status` reports `pluginUpdateAvailable` when the server ships a newer plugin than yours.
+- An error that says something needs a newer revision of the plugin means the same. The server refused that command before sending it, so it changed nothing in your file. Re-import, then ask again. Everything else keeps working with the plugin you have.
 - To re-import: **Plugins → Development → Import plugin from manifest…**, then choose `~/.figma-console-mcp/toko-relay/manifest.json` again.
 
 ---

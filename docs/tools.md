@@ -814,6 +814,8 @@ figma_rename_node({
 
 **Cancelled commands:** a command already sent to a file is cancelled when that file's connection changes before the reply arrives: Toko Relay connects again from the same file and replaces the connection, the connection moves to another file, or Toko Relay closes and doesn't reconnect within 5 s. Each cancellation keeps its old reason as its first words (`Connection replaced by same file reconnection:`, `Plugin switched files:` or `WebSocket client disconnected:`), then says the command may have run, since only its reply was lost. Check the file before running a command that writes again. `figma_execute` also marks such a reply with `outcomeUnknown: true`. A refusal that says "so nothing was sent" is different: that command never left the server.
 
+**A plugin that's too old:** a new server can meet an older Toko Relay that would ignore part of a command without saying so. The server refuses such a command before it's sent, in the file the command was for. The error names the revision the command needs and the one that's running, says "so nothing was sent", and gives the steps and the path to [re-import the plugin](troubleshooting.md#re-importing-the-plugin). The command never left the server, so it's safe to run again after the re-import. Today this covers `figma_lint_design` with your own `tokenRoles`, which needs revision 4. Every other command runs as before.
+
 Two copies of Toko Relay in two windows of one file cause the first of these: they take the connection from each other every few seconds, and each swap cancels the file's waiting commands. Close Toko Relay in all but one window.
 
 ### Dev Mode
@@ -836,6 +838,26 @@ A reply that carries Figma's read-only error (`Can't set "name" in read-only mod
 
 Switching a file between Design mode and Dev Mode closes Toko Relay, so run it again after switching. Until it reconnects, the file isn't connected, and a call aimed at it is refused as not connected.
 
+### Undo
+
+*Fork addition, from plugin revision 5.* Each command that changes a file is its own undo step, so one Ctrl+Z (Cmd+Z on a Mac) takes back one command. That includes a command that failed part-way: its undo takes back what it had already done. Commands that only read add no step.
+
+Some calls take more than one undo:
+- `figma_create_component_set` with `autoArrange`: one for the set, one for the arranging.
+- `figma_update_variable` with both a value and a description: one for each.
+- `figma_import_tokens`: one for everything it creates and one for everything it updates. With `strategy: "replace"`, also one for each variable it deletes.
+- `figma_create_slot` and `figma_add_slot_property`: two, because Figma itself ends a step inside the call.
+
+Steps aren't always this tidy:
+- Two writes at the same moment, from two apps or from one, can share a step or be split between two.
+- A `figma_execute` script that runs past its time limit keeps running. What it did up to then is one step, and the rest is another when it ends.
+- A script has to `await` its own work. What lands after the script returns falls into a later step.
+- In a script, `createSlot()`, `addComponentProperty()`, `deleteComponentProperty()` and `resetSlot()` each end a step by themselves.
+
+Plugins make no undo steps in Dev Mode. In Slides decks, we haven't confirmed that these steps work.
+
+On a plugin older than revision 5, one undo can take back everything Toko Relay did since it was opened. To get the newer plugin, see [Re-importing the plugin](troubleshooting.md#re-importing-the-plugin).
+
 ### `figma_execute`
 
 **The Power Tool** - Execute any Figma Plugin API code to create designs, modify elements, or perform complex operations.
@@ -857,6 +879,7 @@ Switching a file between Design mode and Dev Mode closes Toko Relay, so run it a
 - Load fonts before editing text. `fontName` can be `figma.mixed`, and style names are exact (`"Semi Bold"`).
 - A reply with `scriptRan: true` means the script's changes are in the file, so don't run it again. `resultAnalysis.warning` flags values that came back as `{ id }` only.
 - A reply with `outcomeUnknown: true` means the connection to Toko Relay was replaced or lost while the script ran, so the script may have run. Check the file before running it again. See "Cancelled commands" in [Targeting a file](#targeting-a-file-filekey).
+- `await` everything the script starts, so the whole call is one undo step. See [Undo](#undo).
 
 **Usage:**
 ```javascript

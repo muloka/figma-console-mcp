@@ -55,6 +55,16 @@ The **Activity** button opens a log of what the AI did:
 - **Entries:** the time and a readable label, newest at the bottom. Repeats collapse into one line with `×N`, failed actions are red, and the window keeps the latest 50.
 - **Copy** copies every entry from the session as plain text, including repeats and entries no longer shown. Failures are marked `[!]` and warnings `[WARN]`. It's handy for bug reports.
 
+When more than one AI app has sent a command this session, each new entry also names the app, on a line under what it did:
+
+- `Claude Code`: the app's name. Hover over a long one to read it in full.
+- `Claude Code · 9224`: two apps have the same name, such as two Claude Code windows, so the port of the server each one uses tells them apart.
+- `port 9224`: the app didn't give a name.
+
+Entries from before the second app showed up don't change. Copies carry the name too. Two apps that give no name and use the same server look the same.
+
+Reading a single component isn't logged. The count after **Connected** is of servers, not apps: over HTTP, one server can serve several apps.
+
 The log covers this session only.
 
 ### Minimize

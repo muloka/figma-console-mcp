@@ -32,16 +32,18 @@ Figma splits every plugin into two isolated runtimes, which shapes the bridge de
 
 ### Wire protocol & timeout propagation
 
-1. **Server → `ui.html` (WebSocket):** `{ id, method, params, timeoutMs }`. Every command carries its real server-side budget (`timeoutMs`) so long operations — such as 300 s variable/component scans (302 s on the server), 120 s lint/audit runs, or variant-scaled component-set builds — aren't cut off at a fixed 30 s default. Each command's server budget is the plugin's own budget for it plus 2 s (default 17 s against the plugin's 15 s), so the plugin's reply, Figma's own error or the plugin's time-out arrives first; `tests/command-timeouts.test.ts` enforces it.
+1. **Server → `ui.html` (WebSocket):** `{ id, method, params, timeoutMs, app }`. `app` is the name of the AI app that made the tool call (`src/core/client-app.ts`), left out when it gave none; the plugin's Activity log labels commands with it. Every command carries its real server-side budget (`timeoutMs`) so long operations — such as 300 s variable/component scans (302 s on the server), 120 s lint/audit runs, or variant-scaled component-set builds — aren't cut off at a fixed 30 s default. Each command's server budget is the plugin's own budget for it plus 2 s (default 17 s against the plugin's 15 s), so the plugin's reply, Figma's own error or the plugin's time-out arrives first; `tests/command-timeouts.test.ts` enforces it.
 2. **`ui.html` → `code.js` (`postMessage`):** correlates requests by `requestId` and races the worker against `timeoutMs + 5 s` so method-specific worker timeouts fire first.
 3. **`code.js` → `ui.html` → Server:** returns `{ id, result }` or `{ id, error }` (forwarding `resultAnalysis` and `fileContext` on `EXECUTE_CODE`).
-4. **Unsolicited plugin events:** `FILE_INFO`, `VARIABLES_DATA`, `DOCUMENT_CHANGE`, `METADATA_CHANGE`, `CONSOLE_CAPTURE`, `SELECTION_CHANGE`, and `PAGE_CHANGE` broadcast to every connected MCP server.
+4. **Unsolicited plugin events:** `FILE_INFO`, `VARIABLES_DATA`, `DOCUMENT_CHANGE`, `METADATA_CHANGE`, `CONSOLE_CAPTURE`, `SELECTION_CHANGE`, `PAGE_CHANGE`, and `WRITE_ENDED` broadcast to every connected MCP server. `WRITE_ENDED` says that a command that can change the file has settled, also when it settles after its time limit.
 
 ### Distribution & version handshake
 
 - On startup (and on `--print-path`), `src/core/plugin-import-dir.ts` copies `manifest.json`, `code.js`, and `ui.html` into `~/.figma-console-mcp/toko-relay/` alongside a `.version` file so users have a stable path across npm updates. (It never touches `~/.figma-console-mcp/plugin/`, the pre-0.6.6 folder.)
 - Because Figma caches plugin files at the application level, updating the plugin requires re-importing `manifest.json`.
 - `code.js` reports both `PLUGIN_VERSION` (upstream lineage, `1.35.0`) and `FORK_PLUGIN_REVISION` in `FILE_INFO`. When a connected plugin's revision is older than the bundled `code.js`, the server pushes `PLUGIN_UPDATE_AVAILABLE` to the plugin window and flags `pluginUpdateAvailable` in `figma_get_status` and `figma_diagnose`.
+- A command the running plugin is too old for is refused before it's sent. `sendCommand` checks it against `PLUGIN_MINIMUMS` (`src/core/plugin-minimums.ts`), using the revision of the file it goes to; a plugin that reports none counts as revision 0. A command earns a row when an older plugin would destroy something, leave something behind or ignore an input, and still answer with success.
+- `code.js` calls `figma.commitUndo()` when a command that can change the file settles, so each is its own undo step. `COMMAND_KINDS` says which commands those are, and a script the server marks `readOnly` isn't one.
 
 ---
 
@@ -105,7 +107,8 @@ All caches live in memory and clear when the server exits:
 - **Invalidation triggers (`src/core/cache-invalidation.ts`):**
   1. Every non-read tool call settling (`attachWriteInvalidation`), scoped to the file(s) it touched.
   2. `DOCUMENT_CHANGE` events from `code.js` on node or style edits. Figma has no event for variable changes as such; they reach the server only as node changes, so a hand edit to a variable may not clear the cache. `refreshCache: true` bypasses it.
-  3. `fileDisconnected` when a plugin closes or drops.
+  3. `writeEnded`, from the plugin's `WRITE_ENDED`: a command that can change the file has settled, whichever server sent it. This also catches a script that goes on writing after its time limit, and another app's writes to variables, which make no `DOCUMENT_CHANGE`.
+  4. `fileDisconnected` when a plugin closes or drops, and `fileConnected` when one connects: the file may have changed while nothing was listening.
 - **Console buffer:** `FigmaWebSocketServer` keeps the latest 1000 `CONSOLE_CAPTURE` entries per connected file (truncated to 1000 characters per message).
 
 ---

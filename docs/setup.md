@@ -137,7 +137,7 @@ If `~/.figma-console-mcp/toko-relay/` doesn't exist yet, run `npx @muloka/figma-
 
 **About plugin updates:** Figma caches plugin files (`code.js` and `ui.html`) and keeps using its cached copy until you import the manifest again, even though the server updates the files on disk when they change.
 
-- Re-import when a release says the plugin changed. Otherwise the new server keeps working with the plugin you have.
+- Re-import when a release says the plugin changed. Until you do, the new server keeps working with the plugin you have, except that a few tools need the newer one: they're refused, with the steps to re-import, before anything is sent.
 - When the server ships a newer plugin than yours, `figma_get_status` reports `pluginUpdateAvailable` and the plugin window shows **Plugin update available**.
 - To re-import: **Plugins → Development → Import plugin from manifest…**, then choose `~/.figma-console-mcp/toko-relay/manifest.json` again.
 

@@ -6909,6 +6909,10 @@ function tokenRoleOf(name, roles) {
     }
   }
 
+  // ============================================================================
+  // TEXT STYLES
+  // ============================================================================
+
   // GET_TEXT_STYLES - Get all local text styles
   async function handleGetTextStyles(msg) {
     try {

@@ -280,6 +280,8 @@ export function registerWriteTools(
 - Append to an auto-layout parent before setting layoutSizingHorizontal/Vertical to 'FILL', and set it after any resize(), which resets FILL and HUG to FIXED.
 - Load fonts before editing text. fontName can be figma.mixed, and style names are exact ("Semi Bold").
 
+**UNDO:** From plugin revision 5, each call is normally one undo step for the person. Another write at the same moment can share or split it, and a script that runs past its time limit gets a second step when it ends. Await everything the script starts: work that lands after it returns falls into a later step. createSlot(), addComponentProperty(), deleteComponentProperty() and resetSlot() each end a step by themselves. On an older plugin, one undo can take back everything since the plugin was opened.
+
 **VALIDATION:** After creating/modifying visuals: screenshot with figma_capture_screenshot, check alignment/spacing/proportions, iterate up to 3x.
 
 **PLACEMENT:** Always create components inside a Section or Frame, never on blank canvas. Use parent.insertChild(0, bg) for z-ordering backgrounds behind content.

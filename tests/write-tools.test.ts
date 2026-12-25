@@ -131,6 +131,16 @@ describe("Write Tools", () => {
 	// ========================================================================
 
 	describe("figma_execute", () => {
+		it("says what one undo takes back, and that a script awaits its own work (#90)", () => {
+			const { description } = server._getTool("figma_execute");
+			const undo = description.split("\n").find((line) => line.startsWith("**UNDO:**"));
+			expect(undo).toContain("plugin revision 5");
+			expect(undo).toMatch(/\bawait\b/i);
+			for (const call of ["createSlot()", "addComponentProperty()", "deleteComponentProperty()", "resetSlot()"]) {
+				expect(undo).toContain(call);
+			}
+		});
+
 		it("caps timeout at 30000ms even when higher value requested", async () => {
 			const tool = server._getTool("figma_execute");
 			await tool.handler({ code: "return 1", timeout: 99999 });

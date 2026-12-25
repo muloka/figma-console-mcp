@@ -871,6 +871,10 @@ describe("figma_import_tokens apply phase (mocked connector)", () => {
     ).toEqual(["VariableID:1:11"]);
     expect(replaceRes.applyResult.deleted).toBe(1);
     expect(replaceRes.deleteNote).toContain("REPLACE STRATEGY");
+    // Each delete is its own undo step, so one undo isn't the way back (#90).
+    expect(replaceRes.deleteNote).toContain("version history");
+    expect(replaceRes.deleteNote).toContain("plugin revision 5");
+    expect(replaceRes.deleteNote).toContain("one deleted variable at a time");
     expect(
       replaceRes.warnings.some((w: string) => w.includes("permanently deleted 1")),
     ).toBe(true);

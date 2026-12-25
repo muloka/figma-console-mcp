@@ -2,9 +2,9 @@
  * The plugin's own name, its import folder, and the hint that tells a person
  * how to switch to it.
  *
- * Pure strings and functions, with no Node imports: the browser app bundle
- * imports this file too. The values below must equal `name` and `id` in
- * figma-desktop-bridge/manifest.json (tests/plugin-identity.test.ts pins it).
+ * Pure strings and functions, with no Node imports. The values below must equal
+ * `name` and `id` in figma-desktop-bridge/manifest.json
+ * (tests/plugin-identity.test.ts pins it).
  */
 
 /** The plugin's name in Figma's menus. */

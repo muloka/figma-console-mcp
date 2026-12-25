@@ -6,10 +6,10 @@ import { registerTextStyleTools } from "../src/core/text-style-tools";
 import { asRegisterTool } from "./helpers/as-register-tool";
 
 function setup(getTextStyles: () => Promise<unknown>) {
-	const tools: Record<string, { schema: any; handler: (args: any) => Promise<any> }> = {};
+	const tools: Record<string, { description: string; schema: any; handler: (args: any) => Promise<any> }> = {};
 	const server = {
-		registerTool: asRegisterTool((name, _description, schema, handler) => {
-			tools[name] = { schema, handler };
+		registerTool: asRegisterTool((name, description, schema, handler) => {
+			tools[name] = { description, schema, handler };
 		}),
 	};
 	const askedFor: Array<string | undefined> = [];
@@ -28,6 +28,12 @@ describe("figma_get_text_styles", () => {
 		const { tools } = setup(async () => ({ success: true }));
 		expect(Object.keys(tools)).toEqual(["figma_get_text_styles"]);
 		expect(Object.keys(tools.figma_get_text_styles.schema)).toEqual(["fileKey"]);
+	});
+
+	it("sends people to the setter that works under dynamic-page (#90)", () => {
+		const { description } = setup(async () => ({ success: true })).tools.figma_get_text_styles;
+		expect(description).toContain("node.setTextStyleIdAsync(id)");
+		expect(description).not.toContain("setting textStyleId");
 	});
 
 	it("reads the file its fileKey names, and returns the plugin's reply", async () => {
