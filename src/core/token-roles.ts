@@ -25,6 +25,11 @@ function normalize(words: string[]): string[] {
 	return [...new Set(words.map((word) => word.toLowerCase()))];
 }
 
+/** True when the caller gave at least one list, an empty one included. `{}` asks for the defaults. */
+export function hasOwnTokenRoles(custom?: Partial<TokenRoles>): boolean {
+	return ROLE_KEYS.some((key) => custom?.[key] !== undefined);
+}
+
 /**
  * Merge the given lists over the defaults. A given list replaces its default;
  * a list not given is its default minus every word in the given lists. A word

@@ -1,6 +1,6 @@
 /**
- * Rewrites two kinds of failure reply whose own words would send an agent the
- * wrong way (#79, #87).
+ * Rewrites three kinds of failure reply whose own words would send an agent the
+ * wrong way (#79, #87, #126).
  *
  * - Figma's read-only error (`Can't set "name" in read-only mode`, `Can't call
  *   "createRectangle" in read-only mode`) is Figma's own report that the plugin
@@ -13,6 +13,9 @@
  * - A command cancelled by a replaced, switched or closed connection
  *   (cancelled-command.ts) was sent, and its message says what to do. A hint to
  *   make sure the plugin is running is dropped: it was running. Other hints stay.
+ * - A command refused because the running plugin is too old for it
+ *   (plugin-minimums.ts) says how to re-import, and loses the same hint for the
+ *   same reason.
  *
  * Only failures are read: an `isError` reply, or a text item that is a JSON
  * object with top-level `success: false`, which is how figma_execute's failed
@@ -27,6 +30,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { isCancelledCommandMessage } from "./cancelled-command.js";
 import { DEV_MODE_EXPLANATION } from "./editor-guards.js";
 import { ERROR_PREFIX } from "./identity.js";
+import { isPluginTooOldMessage } from "./plugin-minimums.js";
 
 /** Figma's error for a plugin that creates a node or sets a property where it's read-only. */
 export const READ_ONLY_ERROR = /Can[’']t (?:call|set) "[^"]*" in read-only mode/;
@@ -67,8 +71,11 @@ function explainBody(body: Record<string, unknown>): Record<string, unknown> | u
 		}
 		return out;
 	}
-	const cancelled = causes.some((field) => isCancelledCommandMessage(body[field] as string));
-	if (cancelled && typeof body.hint === "string" && RUNNING_HINT.test(body.hint)) {
+	const wasRunning = causes.some((field) => {
+		const text = body[field] as string;
+		return isCancelledCommandMessage(text) || isPluginTooOldMessage(text);
+	});
+	if (wasRunning && typeof body.hint === "string" && RUNNING_HINT.test(body.hint)) {
 		const out = { ...body };
 		delete out.hint;
 		return out;

@@ -3393,7 +3393,7 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 
 			for (const port of portsToTry) {
 				try {
-					this.wsServer = new FigmaWebSocketServer({ port, host: wsHost });
+					this.wsServer = new FigmaWebSocketServer({ port, host: wsHost, getManifestPath: () => this.getPluginPath() });
 					await this.wsServer.start();
 
 					// Get the actual bound port (should match, but verify)
@@ -3454,7 +3454,7 @@ Without libraryFileKey or libraryFileUrl, searches the file fileKey names, or th
 			if (!boundPort && !lastNonPortError && evictOldestInstance(this.wsPreferredPort)) {
 				for (const port of portsToTry) {
 					try {
-						this.wsServer = new FigmaWebSocketServer({ port, host: wsHost });
+						this.wsServer = new FigmaWebSocketServer({ port, host: wsHost, getManifestPath: () => this.getPluginPath() });
 						await this.wsServer.start();
 						const addr = this.wsServer.address();
 						boundPort = addr?.port ?? port;

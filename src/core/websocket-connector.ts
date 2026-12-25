@@ -445,13 +445,15 @@ export class WebSocketConnector implements IFigmaConnector {
   // Design lint
   // ============================================================================
 
-  async lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number, tokenRoles?: TokenRoles): Promise<any> {
+  async lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number, tokenRoles?: TokenRoles, tokenRolesGiven?: boolean): Promise<any> {
     const params: any = {};
     if (nodeId) params.nodeId = nodeId;
     if (rules) params.rules = rules;
     if (maxDepth !== undefined) params.maxDepth = maxDepth;
     if (maxFindings !== undefined) params.maxFindings = maxFindings;
     if (tokenRoles) params.tokenRoles = tokenRoles;
+    // For the server's own check (plugin-minimums.ts); the plugin's window doesn't pass it on.
+    if (tokenRolesGiven) params.tokenRolesGiven = true;
     return this.wsServer.sendCommand('LINT_DESIGN', params, 122000);
   }
 

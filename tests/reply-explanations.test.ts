@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { CancelledCommandError, cancelledCommandMessage } from "../src/core/cancelled-command";
 import { DEV_MODE_EXPLANATION } from "../src/core/editor-guards";
+import { pluginTooOldMessage } from "../src/core/plugin-minimums";
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "../src/core/plugin-name";
 import { READ_ONLY_ERROR, attachReplyExplanations } from "../src/core/reply-explanations";
 
@@ -238,6 +239,35 @@ describe("attachReplyExplanations: a cancelled command", () => {
 			true,
 		);
 		const r = await setup("figma_import_tokens", reply).call();
+		expect(JSON.stringify(r)).toBe(JSON.stringify(reply));
+	});
+});
+
+describe("attachReplyExplanations: a plugin too old for the command", () => {
+	/** sendCommand's refusal of a lint with the caller's own word lists, in a file with this name. */
+	const refusal = (fileName: string) =>
+		pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName, forkPluginRevision: 3 }, "/x/manifest.json")!;
+
+	it.each(["Design", "two\nlines", 'a "quoted" name'])("an 'is running' hint goes, in a file called %j", async (fileName) => {
+		const error = refusal(fileName);
+		const r = await setup("figma_lint_design", json({ ...MCP, error, hint: RUNNING_HINT }, true)).call();
+		expect(r.isError).toBe(true);
+		expect(body(r)).toEqual({ ...MCP, error });
+
+		const message = "Cannot lint. " + error;
+		const inMessage = await setup("figma_lint_design", json({ ...MCP, error: "lint_failed", message, hint: RUNNING_HINT }, true)).call();
+		expect(body(inMessage)).toEqual({ ...MCP, error: "lint_failed", message });
+	});
+
+	it("any other hint stays", async () => {
+		const reply = json({ ...MCP, error: refusal("Design"), hint: "Leave tokenRoles out to use the default lists." }, true);
+		const r = await setup("figma_lint_design", reply).call();
+		expect(JSON.stringify(r)).toBe(JSON.stringify(reply));
+	});
+
+	it("a success reply that holds the same words comes back byte-for-byte", async () => {
+		const reply = json({ ...MCP, success: true, message: refusal("Design"), hint: RUNNING_HINT });
+		const r = await setup("figma_lint_design", reply).call();
 		expect(JSON.stringify(r)).toBe(JSON.stringify(reply));
 	});
 });

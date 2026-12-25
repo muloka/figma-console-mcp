@@ -1,0 +1,235 @@
+/**
+ * A command the running plugin is too old for is refused before it's sent
+ * (#126): the table and its message, sendCommand's check, and figma_lint_design,
+ * which has to say whether the caller gave any word lists.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { McpServer } from "@modelcontextprotocol/server";
+import { newToolCallRecord, runInToolCall } from "../src/core/call-context";
+import { isPluginTooOldMessage, pluginTooOldMessage } from "../src/core/plugin-minimums";
+import { OLD_PLUGIN_NAME, PLUGIN_NAME, pluginUpdateHint } from "../src/core/plugin-name";
+import { attachReplyExplanations } from "../src/core/reply-explanations";
+import { WebSocketConnector } from "../src/core/websocket-connector";
+import { FigmaWebSocketServer } from "../src/core/websocket-server";
+import { registerWriteTools } from "../src/core/write-tools";
+
+const MANIFEST = "/x/manifest.json";
+const OWN_LISTS = { tokenRoles: {}, tokenRolesGiven: true };
+
+type Revision = number | null;
+interface FakeFile {
+	revision?: Revision;
+	fileName?: string;
+}
+
+const servers: FigmaWebSocketServer[] = [];
+
+/** A server with a fake plugin per file; the first file is the active one. `sent` lists what each file got. */
+function serverWith(files: Record<string, FakeFile>, options: object = { getManifestPath: () => MANIFEST }) {
+	const server = new FigmaWebSocketServer({ port: 0, ...options });
+	servers.push(server);
+	const sent: Array<{ fileKey: string; method: string; params: Record<string, unknown> }> = [];
+	const clients = Object.entries(files).map(([fileKey, { revision, fileName = "Design" }]) => {
+		const send = (text: string) => void sent.push({ fileKey, ...JSON.parse(text) });
+		const fileInfo = { fileName, fileKey, forkPluginRevision: revision };
+		return [fileKey, { ws: { readyState: 1, send }, fileInfo, lastActivity: 0 }] as const;
+	});
+	(server as any).clients = new Map(clients);
+	(server as any)._activeFileKey = Object.keys(files)[0];
+	const pending = (server as any).pendingRequests as Map<string, { resolve(v: unknown): void; timeoutId: NodeJS.Timeout }>;
+	/** Answers every command that was sent. */
+	const answer = (value: unknown) => {
+		for (const { resolve, timeoutId } of pending.values()) {
+			clearTimeout(timeoutId);
+			resolve(value);
+		}
+		pending.clear();
+	};
+	return { server, sent, pending, answer };
+}
+
+afterEach(() => {
+	for (const server of servers.splice(0)) {
+		const pending = (server as any).pendingRequests as Map<string, { timeoutId: NodeJS.Timeout }>;
+		for (const { timeoutId } of pending.values()) clearTimeout(timeoutId);
+		pending.clear();
+	}
+});
+
+describe("pluginTooOldMessage", () => {
+	it("names both revisions, the file and how to re-import", () => {
+		expect(pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName: "Design", forkPluginRevision: 3 }, MANIFEST)).toBe(
+			`Your own word lists (tokenRoles) need revision 4 of the ${PLUGIN_NAME} plugin, and the one running in "Design" is revision 3, so nothing was sent. ${pluginUpdateHint(3, MANIFEST)}`,
+		);
+	});
+
+	it("says what the command was for: a variable's scopes", () => {
+		const text = pluginTooOldMessage("UPDATE_VARIABLE", { scopes: ["OPACITY"] }, { fileName: "Design", forkPluginRevision: 3 }, MANIFEST);
+		expect(text).toMatch(/^Setting a variable's scopes needs revision 4 of the /);
+	});
+
+	it.each([null, undefined])("a plugin that reports no revision (%s) counts as 0, and is told to remove the old entry", (revision) => {
+		const text = pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName: "Design", forkPluginRevision: revision }, MANIFEST);
+		expect(text).toContain('the one running in "Design" is revision 0 (it reports none), so nothing was sent.');
+		expect(text).toContain(`remove the old "${OLD_PLUGIN_NAME}" entry`);
+		expect(text!.endsWith(pluginUpdateHint(null, MANIFEST))).toBe(true);
+	});
+
+	it("no known path: the hint says how to print it", () => {
+		const text = pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName: "Design", forkPluginRevision: 3 }, null);
+		expect(text!.endsWith(pluginUpdateHint(3, null))).toBe(true);
+	});
+
+	it("is recognised whatever the file is called and whatever a tool puts around it", () => {
+		for (const fileName of ["Design", 'A "quoted" name', "two\nlines", ""]) {
+			const text = pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName, forkPluginRevision: 3 }, MANIFEST)!;
+			expect(isPluginTooOldMessage(text)).toBe(true);
+			expect(isPluginTooOldMessage(`[figma-console-mcp] Lint failed: ${text}`)).toBe(true);
+		}
+		expect(isPluginTooOldMessage(`Make sure the ${PLUGIN_NAME} plugin is running`)).toBe(false);
+		expect(isPluginTooOldMessage(pluginUpdateHint(3, MANIFEST))).toBe(false);
+	});
+});
+
+const OLD: Revision[] = [3, null];
+const NEW: Revision[] = [4, 5];
+
+const NEEDS_4: Array<[string, string, Record<string, unknown>]> = [
+	["LINT_DESIGN with the caller's own lists", "LINT_DESIGN", OWN_LISTS],
+	["UPDATE_VARIABLE with scopes", "UPDATE_VARIABLE", { variableId: "V:1", scopes: ["OPACITY"] }],
+	["UPDATE_VARIABLE with scopes: []", "UPDATE_VARIABLE", { variableId: "V:1", scopes: [] }],
+];
+const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
+	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
+	["UPDATE_VARIABLE without scopes", "UPDATE_VARIABLE", { variableId: "V:1", modeId: "1:0", value: 1 }],
+	["RENAME_NODE", "RENAME_NODE", { nodeId: "1:2", newName: "x" }],
+	["EXECUTE_CODE", "EXECUTE_CODE", { code: "return 1" }],
+];
+
+/** Sends one command inside a tool call; tells whether it was refused, and what the call recorded. */
+async function sendOne(s: ReturnType<typeof serverWith>, method: string, params: Record<string, unknown>, fileKey?: string) {
+	const record = newToolCallRecord();
+	const outcome = runInToolCall(record, () => s.server.sendCommand(method, params, 5000, fileKey)).then(
+		() => "answered",
+		(error: Error) => error,
+	);
+	s.answer({ success: true });
+	return { outcome: await outcome, files: [...record.files] };
+}
+
+describe("sendCommand refuses what the running plugin can't carry out", () => {
+	const refused = NEEDS_4.flatMap(([name, method, params]) => OLD.map((revision) => ({ name, method, params, revision })));
+	const sent = [
+		...NEEDS_4.flatMap(([name, method, params]) => NEW.map((revision) => ({ name, method, params, revision }))),
+		...ALWAYS_SENT.flatMap(([name, method, params]) => [...OLD, ...NEW].map((revision) => ({ name, method, params, revision }))),
+	];
+
+	it.each(refused)("$name on revision $revision is refused, and nothing is sent", async ({ method, params, revision }) => {
+		for (const fileKey of [undefined, "A"]) {
+			const s = serverWith({ A: { revision } });
+			const timers = jest.spyOn(global, "setTimeout");
+			const record = newToolCallRecord();
+			const call = runInToolCall(record, () => s.server.sendCommand(method, params, 5000, fileKey));
+			expect(timers).not.toHaveBeenCalled();
+			timers.mockRestore();
+			expect(s.pending.size).toBe(0);
+			const error = await call.catch((e) => e);
+			expect(error).toBeInstanceOf(Error);
+			expect(error.message).toBe(pluginTooOldMessage(method, params, { fileName: "Design", forkPluginRevision: revision }, MANIFEST));
+			expect(s.sent).toEqual([]);
+			expect([...record.files]).toEqual([]);
+		}
+	});
+
+	it.each(sent)("$name on revision $revision is sent", async ({ method, params, revision }) => {
+		for (const fileKey of [undefined, "A"]) {
+			const s = serverWith({ A: { revision } });
+			expect(await sendOne(s, method, params, fileKey)).toEqual({ outcome: "answered", files: ["A"] });
+			expect(s.sent).toMatchObject([{ fileKey: "A", method, params }]);
+		}
+	});
+
+	it("only the file the command goes to counts, not the active one", async () => {
+		const oldActive = serverWith({ OLD: { revision: 3 }, NEW: { revision: 5 } });
+		expect(await sendOne(oldActive, "LINT_DESIGN", OWN_LISTS, "NEW")).toEqual({ outcome: "answered", files: ["NEW"] });
+		expect((await sendOne(oldActive, "LINT_DESIGN", OWN_LISTS)).outcome).toBeInstanceOf(Error);
+
+		const newActive = serverWith({ NEW: { revision: 5 }, OLD: { revision: 3, fileName: "Older" } });
+		const { outcome, files } = await sendOne(newActive, "LINT_DESIGN", OWN_LISTS, "OLD");
+		expect((outcome as Error).message).toContain('the one running in "Older" is revision 3');
+		expect(files).toEqual([]);
+		expect((await sendOne(newActive, "LINT_DESIGN", OWN_LISTS)).outcome).toBe("answered");
+	});
+});
+
+describe("the real path", () => {
+	it("the refusal names what getManifestPath returns when the command is sent", async () => {
+		let path: string | null = "/first/manifest.json";
+		const s = serverWith({ A: { revision: 3 } }, { getManifestPath: () => path });
+		const refusal = async () => ((await sendOne(s, "LINT_DESIGN", OWN_LISTS)).outcome as Error).message;
+		expect(await refusal()).toContain("then choose /first/manifest.json.");
+		path = null;
+		expect(await refusal()).toContain(pluginUpdateHint(3, null));
+	});
+
+	it("a server given no getManifestPath says how to print it", async () => {
+		const s = serverWith({ A: { revision: 3 } }, {});
+		expect(((await sendOne(s, "LINT_DESIGN", OWN_LISTS)).outcome as Error).message).toContain(pluginUpdateHint(3, null));
+	});
+
+	it("local.ts passes it wherever it makes a server", () => {
+		const source = readFileSync(join(__dirname, "../src/local.ts"), "utf8");
+		const calls = source.match(/new FigmaWebSocketServer\([^;]*\);/g) ?? [];
+		expect(calls).toHaveLength(2);
+		for (const call of calls) expect(call).toContain("getManifestPath: () => this.getPluginPath()");
+	});
+});
+
+describe("figma_lint_design on revision 3", () => {
+	/** The tool through the real connector, with its replies explained as every server's are. */
+	function lintOn(revision: Revision) {
+		const s = serverWith({ A: { revision } });
+		const server = new McpServer({ name: "t", version: "0" });
+		registerWriteTools(server, async (fileKey?: string) => new WebSocketConnector(s.server, fileKey));
+		attachReplyExplanations(server);
+		const lint = async (args: object) => {
+			const call = (server as any)._registeredTools.figma_lint_design.handler(args, {}) as Promise<any>;
+			await new Promise((r) => setImmediate(r));
+			s.answer({ success: true, data: { findings: [] } });
+			const reply = await call;
+			return { isError: reply.isError, body: JSON.parse(reply.content[0].text) };
+		};
+		return { ...s, lint };
+	}
+
+	it.each([
+		["no tokenRoles", {}],
+		["an empty tokenRoles", { tokenRoles: {} }],
+	])("%s: the lint is sent", async (_name, args) => {
+		const { lint, sent } = lintOn(3);
+		const { isError, body } = await lint(args);
+		expect(isError).toBeUndefined();
+		expect(body).toEqual({ findings: [] });
+		expect(sent).toHaveLength(1);
+		expect(sent[0].params).not.toHaveProperty("tokenRolesGiven");
+	});
+
+	it.each([
+		["a list", { tokenRoles: { background: ["canvas"] } }],
+		["an empty list", { tokenRoles: { background: [] } }],
+	])("%s: refused, with no advice to start the plugin", async (_name, args) => {
+		const { lint, sent } = lintOn(3);
+		const { isError, body } = await lint(args);
+		expect(isError).toBe(true);
+		expect(body.error).toBe(pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName: "Design", forkPluginRevision: 3 }, MANIFEST));
+		expect(body).not.toHaveProperty("hint");
+		expect(sent).toEqual([]);
+	});
+
+	it("revision 4 carries out the same call", async () => {
+		const { lint, sent } = lintOn(4);
+		expect((await lint({ tokenRoles: { background: ["canvas"] } })).isError).toBeUndefined();
+		expect(sent[0].params).toMatchObject({ tokenRoles: { background: ["canvas"] }, tokenRolesGiven: true });
+	});
+});

@@ -110,7 +110,8 @@ export interface IFigmaConnector {
   setImageFill(nodeIds: string[], imageData: string, scaleMode?: string): Promise<any>;
 
   // Design lint
-  lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number, tokenRoles?: TokenRoles): Promise<any>;
+  /** `tokenRolesGiven`: the caller gave word lists of its own, which a plugin before revision 4 ignores. */
+  lintDesign(nodeId?: string, rules?: string[], maxDepth?: number, maxFindings?: number, tokenRoles?: TokenRoles, tokenRolesGiven?: boolean): Promise<any>;
 
   // Component accessibility audit
   auditComponentAccessibility(nodeId?: string, targetSize?: number): Promise<any>;

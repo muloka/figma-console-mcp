@@ -26,6 +26,7 @@ import { createChildLogger } from './logger.js';
 import { currentCallApp, recordCommandTarget } from './call-context.js';
 import { CancelledCommandError, type CancelReason } from './cancelled-command.js';
 import { explainFigmaTimeoutError, explainShortTimeout, nodeLookupOf, type NodeLookup } from './figma-timeout-error.js';
+import { pluginTooOldMessage } from './plugin-minimums.js';
 import { PACKAGE_ROOT } from './resolve-package-root.js';
 import type { ConsoleLogEntry } from './types/index.js';
 
@@ -180,6 +181,12 @@ export interface WebSocketServerOptions {
    * Defaults to the value parsed from the packaged code.js. Overridable for tests.
    */
   bundledForkPluginRevision?: number;
+  /**
+   * The manifest.json a person imports the plugin from, or null when it isn't
+   * known, for the refusal of a command the running plugin is too old for.
+   * Called for every command, so keep it cheap.
+   */
+  getManifestPath?: () => string | null;
 }
 
 interface PendingRequest {
@@ -1017,6 +1024,12 @@ export class FigmaWebSocketServer extends EventEmitter {
         reject(new Error(targetFileKey
           ? this.targetNotConnectedMessage(targetFileKey)
           : 'No WebSocket client connected. Make sure the ' + PLUGIN_NAME_WITH_OLD + ' plugin is open in Figma.'));
+        return;
+      }
+
+      const tooOld = pluginTooOldMessage(method, params, client.fileInfo, this.options.getManifestPath?.() ?? null);
+      if (tooOld) {
+        reject(new Error(tooOld));
         return;
       }
 

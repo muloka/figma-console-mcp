@@ -9,7 +9,7 @@ import { CancelledCommandError } from "./cancelled-command.js";
 import { isComposedColor } from "./variable-resolution.js";
 import { HEX_TO_RGBA_HELPER, sandboxSafeJson } from "./plugin-script-helpers.js";
 import { buildSetPaintsScript } from "./paint-scripts.js";
-import { DEFAULT_TOKEN_ROLES, TOKEN_ROLE_WORD, resolveTokenRoles } from "./token-roles.js";
+import { DEFAULT_TOKEN_ROLES, TOKEN_ROLE_WORD, hasOwnTokenRoles, resolveTokenRoles } from "./token-roles.js";
 
 export { sandboxSafeJson };
 
@@ -3867,6 +3867,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 					maxDepth || 10,
 					maxFindings || 100,
 					roles,
+					hasOwnTokenRoles(tokenRoles),
 				);
 
 				if (!result.success) {

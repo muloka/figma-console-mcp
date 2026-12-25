@@ -5,7 +5,7 @@
  */
 import { asRegisterTool } from "./helpers/as-register-tool";
 import { registerWriteTools } from "../src/core/write-tools";
-import { DEFAULT_TOKEN_ROLES, resolveTokenRoles, type TokenRoles } from "../src/core/token-roles";
+import { DEFAULT_TOKEN_ROLES, hasOwnTokenRoles, resolveTokenRoles, type TokenRoles } from "../src/core/token-roles";
 import { WebSocketConnector } from "../src/core/websocket-connector";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,6 +55,21 @@ describe("resolveTokenRoles", () => {
 	});
 });
 
+describe("hasOwnTokenRoles", () => {
+	it("is true when any of the three lists was given, an empty one included", () => {
+		for (const key of ["background", "foreground", "neither"]) {
+			expect(hasOwnTokenRoles({ [key]: ["canvas"] })).toBe(true);
+			expect(hasOwnTokenRoles({ [key]: [] })).toBe(true);
+		}
+	});
+
+	it("is false without one: {} asks for the defaults", () => {
+		expect(hasOwnTokenRoles()).toBe(false);
+		expect(hasOwnTokenRoles({})).toBe(false);
+		expect(hasOwnTokenRoles({ background: undefined })).toBe(false);
+	});
+});
+
 describe("figma_lint_design and tokenRoles", () => {
 	const tools: Record<string, { schema: any; handler: (args: any) => Promise<any> }> = {};
 	const connector = { lintDesign: jest.fn() };
@@ -73,7 +88,7 @@ describe("figma_lint_design and tokenRoles", () => {
 	it("a lint call with no tokenRoles sends the defaults", async () => {
 		await tools.figma_lint_design.handler({});
 		expect(connector.lintDesign).toHaveBeenCalledTimes(1);
-		expect(connector.lintDesign.mock.calls[0]).toEqual([undefined, ["wcag", "design-system", "layout"], 10, 100, DEFAULT_TOKEN_ROLES]);
+		expect(connector.lintDesign.mock.calls[0]).toEqual([undefined, ["wcag", "design-system", "layout"], 10, 100, DEFAULT_TOKEN_ROLES, false]);
 	});
 
 	it("a custom list reaches the connector merged", async () => {

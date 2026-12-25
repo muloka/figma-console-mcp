@@ -1,0 +1,71 @@
+/**
+ * The commands an older plugin can't carry out, and the refusal sendCommand
+ * gives instead of sending one (#126).
+ *
+ * People update the server first, and re-import the plugin when they get to
+ * it, so a new server talks to an old plugin for a while. An old plugin runs
+ * what it knows of a command and says nothing about the rest.
+ *
+ * Imports only plugin-name.ts, so the tool wrappers can use it without the
+ * WebSocket server.
+ */
+
+import { PLUGIN_NAME, pluginUpdateHint } from "./plugin-name.js";
+
+export interface PluginMinimum {
+	method: string;
+	/** The first FORK_PLUGIN_REVISION that carries it out. */
+	needs: number;
+	/** Starts the refusal, verb included, as in "Setting a variable's scopes needs". */
+	what: string;
+	/** True for the calls that need it, from the command's params. Left out: every call does. */
+	when?: (params: Record<string, unknown>) => boolean;
+}
+
+/**
+ * A row is for a command that an older plugin would answer with success while
+ * it destroys something, leaves something behind or ignores an input. A
+ * warning or a reply field the older plugin lacks doesn't earn one: every row
+ * stops people from working until they re-import.
+ */
+export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
+	{
+		method: "LINT_DESIGN",
+		needs: 4,
+		what: "Your own word lists (tokenRoles) need",
+		// The default lists go with every lint, so the tool says when the caller gave some.
+		when: (params) => params.tokenRolesGiven === true,
+	},
+	{
+		method: "UPDATE_VARIABLE",
+		needs: 4,
+		what: "Setting a variable's scopes needs",
+		when: (params) => params.scopes !== undefined,
+	},
+];
+
+/** Every refusal has this just before the file's name, so no file name can hide or forge it. */
+const RUNNING_ONE = `of the ${PLUGIN_NAME} plugin, and the one running in "`;
+
+/**
+ * Why `file`'s plugin can't carry out this command, and how to re-import it;
+ * undefined when it can. A plugin that reports no revision counts as 0.
+ * `manifestPath` is the file to import, or null when the server can't name one.
+ */
+export function pluginTooOldMessage(
+	method: string,
+	params: Record<string, unknown>,
+	file: { fileName: string; forkPluginRevision?: number | null },
+	manifestPath: string | null,
+): string | undefined {
+	const revision = file.forkPluginRevision ?? 0;
+	const row = PLUGIN_MINIMUMS.find((r) => r.method === method && revision < r.needs && (r.when?.(params) ?? true));
+	if (!row) return undefined;
+	const running = file.forkPluginRevision == null ? "revision 0 (it reports none)" : `revision ${revision}`;
+	return `${row.what} revision ${row.needs} ${RUNNING_ONE}${file.fileName}" is ${running}, so nothing was sent. ${pluginUpdateHint(file.forkPluginRevision, manifestPath)}`;
+}
+
+/** True when `text` contains such a refusal, as a tool's error text does when it wraps one. */
+export function isPluginTooOldMessage(text: string): boolean {
+	return text.includes(RUNNING_ONE);
+}
