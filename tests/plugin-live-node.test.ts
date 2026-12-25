@@ -90,7 +90,7 @@ describe("getLiveNodeAsync", () => {
 /** `ids`: the message fields that carry the node's ID (default `nodeId`). */
 type RowOptions = { ids?: string[]; sections?: string[]; globals?: Record<string, unknown> };
 
-const SLOT_SECTIONS = ["live-node", "resolve-slot-node"];
+const SLOT_SECTIONS = ["live-node", "slot-nodes", "resolve-slot-node"];
 
 const HANDLERS: Array<[string, string, Record<string, unknown>, RowOptions?]> = [
 	["CLONE_NODE", "RECTANGLE", {}],
@@ -151,6 +151,8 @@ describe("node handlers refuse a node that isn't in the document", () => {
 		} else if (sent[0].error) {
 			expect(sent[0].error).not.toMatch(/was deleted/);
 			expect(sent[0].error).not.toMatch(/not found/);
+			// A helper this test didn't cut out of code.js, not a refusal.
+			expect(sent[0].error).not.toMatch(/is not defined/);
 		}
 	});
 
@@ -236,6 +238,7 @@ function componentSetFigma(nodes: Record<string, unknown>) {
 describe("every ID a handler resolves", () => {
 	it("APPEND_TO_SLOT refuses a deleted sourceNodeId", async () => {
 		const slot = nodeCases("SLOT", "1:1").live.node;
+		slot.parent = Object.assign(nodeCases("COMPONENT", "1:0").live.node, { findAllWithCriteria: () => [slot] });
 		const sent = await runHandler("APPEND_TO_SLOT", {
 			msg: { slotId: "1:1", sourceNodeId: "1:2" },
 			figma: { getNodeByIdAsync: lookupOf({ "1:1": slot, "1:2": deletedComponent() }) },

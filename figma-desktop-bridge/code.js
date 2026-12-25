@@ -471,6 +471,68 @@ function deletedNodeError(id) {
 }
 // live-node:end
 
+// slot-nodes:begin
+// What counts as a slot. A node object keeps the type it had when the plugin
+// started: a frame bound to a slot property since then still reads FRAME, and
+// a slot whose property was deleted still reads SLOT. Figma's own search is
+// right in both cases, so it decides, never the type.
+
+// A reset can leave a removed node in a slot's list of children, where searches
+// find it too, and reading its name throws (#63). A node that can't even say
+// whether it's removed counts as there.
+function isThere(node) {
+  try { return !node.removed; } catch (e) { return true; }
+}
+
+// The slots under root, at any depth. Throws when Figma's search does: an
+// empty list would read as "no slots here".
+function slotsIn(root) {
+  if (!root || typeof root.findAllWithCriteria !== 'function') return [];
+  return root.findAllWithCriteria({ types: ['SLOT'] }).filter(isThere);
+}
+
+// A slot is always inside a component or an instance, so a layer on a page or
+// at the top of the document isn't one, and those aren't searched.
+function isSlotNode(node) {
+  var parent = node.parent;
+  if (!parent || parent.type === 'PAGE' || parent.type === 'DOCUMENT') return false;
+  return slotsIn(parent).some(function(slot) { return slot.id === node.id; });
+}
+
+function notASlotError(node) {
+  return new Error(node.type === 'SLOT'
+    ? "Node is not a SLOT any more: it lost its link to a slot property, so it's a plain frame."
+    : 'Node is not a SLOT. Got: ' + node.type);
+}
+
+// The key of the slot property this layer is on, or null.
+function slotKeyOf(node) {
+  var references = node.componentPropertyReferences;
+  return (references && references.slotContentId) || null;
+}
+
+// The nearest instance this layer is in, or null.
+function instanceAround(node) {
+  for (var n = node.parent; n; n = n.parent) {
+    if (n.type === 'INSTANCE') return n;
+  }
+  return null;
+}
+
+// The slots that belong to root itself: a slot inside a nested instance
+// belongs to that instance.
+function ownSlotsIn(root) {
+  return slotsIn(root).filter(function(slot) {
+    var around = instanceAround(slot);
+    return root.type === 'INSTANCE' ? around !== null && around.id === root.id : around === null;
+  });
+}
+
+function liveChildren(node) {
+  return (node.children || []).filter(isThere);
+}
+// slot-nodes:end
+
 // resolve-slot-node:begin
 async function resolveSlotNode(params) {
   if (params.slotId) {
@@ -480,9 +542,7 @@ async function resolveSlotNode(params) {
     if (!slotById) {
       throw new Error('Slot node not found: ' + params.slotId);
     }
-    if (slotById.type !== 'SLOT') {
-      throw new Error('Node is not a SLOT. Got: ' + slotById.type);
-    }
+    if (!isSlotNode(slotById)) throw notASlotError(slotById);
     return slotById;
   }
 
@@ -499,18 +559,22 @@ async function resolveSlotNode(params) {
     if (typeof instance.findAllWithCriteria !== 'function') {
       throw new Error('Instance does not support slot lookup');
     }
-    var allSlots = instance.findAllWithCriteria({ types: ['SLOT'] });
-    var matches = allSlots.filter(function(n) {
-      return n.name === params.slotName;
-    });
+    var hasName = function(slot) { return slot.name === params.slotName; };
+    var idsOf = function(slots) { return slots.map(function(slot) { return slot.id; }).join(', '); };
+    // A name means one of the instance's own slots. A nested instance's slot can
+    // have the same name, and clearing that one instead would empty the wrong layer.
+    var ownSlots = ownSlotsIn(instance);
+    var matches = ownSlots.filter(hasName);
     if (matches.length === 0) {
-      var available = allSlots.map(function(n) { return n.name; });
-      throw new Error('Slot "' + params.slotName + '" not found on instance. Available slots: ' + (available.length ? available.join(', ') : '(none)'));
+      var available = ownSlots.map(function(slot) { return slot.name; });
+      var nested = slotsIn(instance).filter(hasName);
+      throw new Error('Slot "' + params.slotName + '" not found on instance. Available slots: ' + (available.length ? available.join(', ') : '(none)') +
+        (nested.length ? '. An instance inside it has a slot with that name: ' + idsOf(nested) + '. Give its ID as slotId to use it.' : ''));
     }
-    // findAllWithCriteria is deep — a nested instance can carry an identically
-    // named slot. Prefer the instance's OWN slot (direct child) over nested ones.
-    var direct = matches.filter(function(n) { return n.parent === instance; });
-    return (direct.length ? direct : matches)[0];
+    if (matches.length > 1) {
+      throw new Error(matches.length + ' slots on this instance are named "' + params.slotName + '": ' + idsOf(matches) + '. Give the one you mean as slotId.');
+    }
+    return matches[0];
   }
 
   throw new Error('Provide slotId OR (instanceId + slotName)');
@@ -1227,6 +1291,8 @@ function tokenRoleOf(name, roles) {
       // Note: Can't use optional chaining (?.) - Figma plugin sandbox doesn't support it
       const isVariant = node.type === 'COMPONENT' && node.parent && node.parent.type === 'COMPONENT_SET';
 
+      const slotIds = slotsIn(node).map((slot) => slot.id);
+
       // Extract component data including description fields and annotations
       const componentData = {
         success: true,
@@ -1252,16 +1318,16 @@ function tokenRoleOf(name, roles) {
           // Get children info (lightweight) — include SLOT nodes; skip unresolvable slot sublayers
           children: node.children ? node.children.reduce((acc, child) => {
             try {
-              var childInfo = { id: child.id, name: child.name, type: child.type };
-              if (child.type === 'SLOT') {
+              var isSlot = slotIds.indexOf(child.id) !== -1;
+              var childInfo = { id: child.id, name: child.name, type: isSlot ? 'SLOT' : (child.type === 'SLOT' ? 'FRAME' : child.type) };
+              if (isSlot) {
                 childInfo.isSlot = true;
                 try {
-                  if (child.componentPropertyReferences && child.componentPropertyReferences.slotContentId) {
-                    childInfo.propertyKey = child.componentPropertyReferences.slotContentId;
-                  }
+                  var childKey = slotKeyOf(child);
+                  if (childKey) childInfo.propertyKey = childKey;
                 } catch (e) { /* ignore */ }
                 try {
-                  childInfo.childCount = child.children ? child.children.length : 0;
+                  childInfo.childCount = liveChildren(child).length;
                 } catch (e) { /* ignore */ }
               }
               acc.push(childInfo);
@@ -3310,6 +3376,8 @@ function tokenRoleOf(name, roles) {
       console.log('🌉 [Desktop Bridge] Resetting slot');
 
       var resetSlotNode = await resolveSlotNode(msg);
+      // Another command can run between the look-up's answer and this line.
+      if (!isSlotNode(resetSlotNode)) throw notASlotError(resetSlotNode);
       if (typeof resetSlotNode.resetSlot !== 'function') {
         throw new Error('resetSlot() is not available on this node. Ensure Figma Desktop supports Slots (open beta).');
       }

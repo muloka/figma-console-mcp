@@ -1,0 +1,337 @@
+/**
+ * A small model of Figma's slots, for running code.js and the slot tools'
+ * scripts against. Every rule is one the field notes measured live
+ * (notes/components-and-slots.md, v5.20.4) or live check 1 did, except the ones
+ * marked "assumed". It isn't Figma:
+ * - switching a variant only changes `getMainComponentAsync()`;
+ * - later changes to a main component don't reach its instances, except a frame
+ *   that becomes a slot (`resetSlot()` does fetch the slot's children);
+ * - `findAllWithCriteria()` on an instance sees every layer, hidden ones too.
+ */
+type Kind = "PAGE" | "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "RECTANGLE" | "TEXT";
+type Definition = { type: string; description?: string | null; preferredValues?: unknown[]; slotSettings?: Record<string, unknown>; defaultValue?: unknown };
+
+const HOLDS_CHILDREN = new Set<Kind>(["PAGE", "FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE"]);
+
+export function fakeSlots() {
+	const nodes = new Map<string, FakeNode>();
+	let lastId = 0;
+	const document = { id: "0:0", type: "DOCUMENT", removed: false, parent: null };
+
+	class FakeNode {
+		readonly id: string;
+		/** What the plugin's object says it is. Only `nextRun()` corrects it. */
+		seen: string;
+		slot = false;
+		removed = false;
+		remote = false;
+		parent: any = null;
+		kids: FakeNode[] = [];
+		refs: Record<string, string> = {};
+		definitions: Record<string, Definition> = {};
+		main: FakeNode | null = null;
+		origin: FakeNode | null = null;
+		layout = "NONE";
+		width = 100;
+		height = 100;
+		x = 0;
+		y = 0;
+		characters = "";
+		visible = true;
+		fontName: unknown = { family: "Inter", style: "Regular" };
+		private label: string;
+
+		constructor(readonly kind: Kind, name: string, id?: string) {
+			this.id = id ?? `1:${++lastId}`;
+			this.seen = kind;
+			this.label = name;
+			nodes.set(this.id, this);
+		}
+
+		get type() { return this.seen; }
+		get key() { return `key-${this.id}`; }
+		get children(): FakeNode[] | undefined { return HOLDS_CHILDREN.has(this.kind) ? [...this.kids] : undefined; }
+
+		get name() {
+			if (this.removed) throw new Error(`in get_name: The node (instance sublayer or table cell) with id "${this.id}" does not exist`);
+			return this.label;
+		}
+		set name(value: string) {
+			this.label = value;
+			if (this.slot && !this.instance()) renameProperty(this.owner()!, this.refs.slotContentId, value);
+		}
+		/** Renames only this layer, as binding does. */
+		relabel(value: string) { this.label = value; }
+
+		ancestors(): FakeNode[] {
+			const list: FakeNode[] = [];
+			for (let n = this.parent; n && n !== document; n = n.parent) list.push(n);
+			return list;
+		}
+		instance() { return this.ancestors().find((n) => n.kind === "INSTANCE") ?? null; }
+		component() { return this.kind === "COMPONENT" ? this : (this.ancestors().find((n) => n.kind === "COMPONENT") ?? null); }
+		/** The node that holds this layer's component's properties: the set, for a variant. */
+		owner(): FakeNode | null {
+			const component = this.component();
+			return component?.parent?.kind === "COMPONENT_SET" ? component.parent : component;
+		}
+		all(): FakeNode[] { return this.kids.flatMap((k) => [k, ...k.all()]); }
+
+		get componentPropertyDefinitions() {
+			if (this.kind === "COMPONENT" && this.parent?.kind === "COMPONENT_SET") {
+				throw new Error("in get_componentPropertyDefinitions: Can only get component property definitions of a component set or non-variant component");
+			}
+			return structuredClone(this.definitions);
+		}
+		addComponentProperty(name: string, type: string, defaultValue: unknown, options: Partial<Definition> = {}) {
+			const key = `${name}#${++lastId}:0`;
+			this.definitions[key] = type === "SLOT" ? { type, description: null, preferredValues: [], ...options } : { type, defaultValue, ...options };
+			return key;
+		}
+		deleteComponentProperty(key: string) {
+			if (!this.definitions[key]) throw new Error(`in deleteComponentProperty: Could not find a component property with name: '${key}'`);
+			delete this.definitions[key];
+			for (const node of linkedTo(this, key)) node.unbind();
+		}
+
+		/** `null` on a layer that's in no component and no instance, as the typings say. */
+		get componentPropertyReferences(): Record<string, string> | null {
+			return this.ancestors().some((n) => n.kind === "COMPONENT" || n.kind === "INSTANCE") ? { ...this.refs } : null;
+		}
+		set componentPropertyReferences(value: Record<string, string>) {
+			const key = value.slotContentId;
+			const refuse = (why: string) => { throw new Error(`in set_componentPropertyReferences: ${why}`); };
+			if (key !== undefined && key !== this.refs.slotContentId) {
+				if (this.kind !== "FRAME") refuse("Slot property cannot be applied to a non-frame node");
+				if (this.layout === "GRID") refuse('Slot property cannot be applied to frame nodes with "GRID" layoutMode');
+				if (!this.component() || this.instance() || this.ancestors().some((n) => n.slot) || this.all().some((n) => n.slot)) refuse("Slot property cannot be applied to this frame node");
+				if (this.owner()!.definitions[key]?.type !== "SLOT") refuse(`Could not find a component property with name: '${key}'`);
+			}
+			if (key === undefined) this.unbind();
+			this.refs = { ...value };
+			if (key !== undefined) {
+				this.slot = true;
+				this.label = nameOf(key);
+				// Instances made before this have the slot too (measured in the REST export). That a
+				// search on one finds it in the same run is assumed: live check 2 asks.
+				for (const copy of nodes.values()) {
+					if (copy.origin !== this) continue;
+					copy.slot = true;
+					copy.refs = { ...copy.refs, slotContentId: key };
+					copy.label = this.label;
+				}
+			}
+		}
+		unbind() {
+			this.slot = false;
+			delete this.refs.slotContentId;
+		}
+
+		/** Missing on an object that still reads FRAME, as in the run that bound it. */
+		get resetSlot() {
+			if (this.seen !== "SLOT") return undefined;
+			return () => {
+				if (!this.instance() || !this.origin) return;
+				const inherited = this.kids.filter((kid) => kid.origin);
+				const missed = this.origin.kids.filter((kid) => !inherited.some((mine) => mine.origin === kid));
+				const added = inherited.length < this.kids.length;
+				for (const kid of this.kids) kid.vanish();
+				this.kids = [];
+				if (added && inherited.length && missed.length) {
+					// #63: the old inherited child stays in the list, removed, and no live copy of it is there.
+					this.kids = inherited;
+					mirror(this.origin, this, this.instance()!.id, missed);
+				} else mirror(this.origin, this, this.instance()!.id);
+			};
+		}
+		get limitViolations(): string[] | undefined {
+			if (this.seen !== "SLOT") return undefined;
+			// The main component's own slot reads [] whatever is in it.
+			const definition = this.instance()?.main!.owner()!.definitions[this.refs.slotContentId];
+			const settings = definition?.slotSettings;
+			const live = this.kids.filter((kid) => !kid.removed);
+			const preferred = (kid: FakeNode) => (definition!.preferredValues as Array<{ key: string }>).some((v) => v.key === kid.main?.key);
+			return [
+				...(typeof settings?.minChildren === "number" && live.length < settings.minChildren ? ["BELOW_MIN"] : []),
+				...(typeof settings?.maxChildren === "number" && live.length > settings.maxChildren ? ["ABOVE_MAX"] : []),
+				...(settings?.allowPreferredValuesOnly && !live.every(preferred) ? ["HAS_NON_PREFERRED"] : []),
+			];
+		}
+
+		get layoutMode() { return this.layout; }
+		set layoutMode(value: string) {
+			if (value === "GRID" && this.slot) throw new Error("in set_layoutMode: GRID layoutMode cannot be applied to Slot frames");
+			this.layout = value;
+		}
+		resize(width: number, height: number) {
+			if (!(width >= 0.01) || !(height >= 0.01)) throw new Error("in resize: Expected number to be at least 0.01");
+			this.width = width;
+			this.height = height;
+		}
+
+		createSlot() {
+			if (this.kind !== "COMPONENT") throw new Error("createSlot is not a function");
+			const owner = this.owner()!;
+			const taken = Object.keys(owner.definitions).map(nameOf);
+			let name = "Slot";
+			for (let i = 2; taken.includes(name); i++) name = `Slot ${i}`;
+			const slot = new FakeNode("FRAME", name);
+			slot.seen = "SLOT";
+			slot.slot = true;
+			slot.refs = { slotContentId: owner.addComponentProperty(name, "SLOT", "") };
+			slot.put(this);
+			return slot;
+		}
+
+		put(parent: FakeNode) {
+			if (this.parent) this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
+			this.parent = parent;
+			parent.kids.push(this);
+		}
+		appendChild(child: FakeNode) {
+			if (child.removed) throw new Error("in appendChild: The node does not exist");
+			if (child === this || this.ancestors().includes(child)) throw new Error("in appendChild: Cannot move node. A node cannot be its own ancestor");
+			if (this.instance() && !this.slot && !this.ancestors().some((n) => n.slot)) throw new Error("in appendChild: Cannot move node. New parent is an instance or is inside of an instance");
+			const ownInstance = child.kind === "INSTANCE" && !this.instance() && child.main === this.component();
+			if (this.slot && (child.kind === "COMPONENT" || child.kind === "COMPONENT_SET" || ownInstance)) {
+				throw new Error("in appendChild: Cannot move node. Node is not allowed SLOT node");
+			}
+			child.put(this);
+			if (this.slot || this.ancestors().some((n) => n.slot)) child.unlink();
+		}
+		/** What moving into a slot does to a layer's links. An instance keeps what's inside it. */
+		unlink() {
+			this.slot = false;
+			this.refs = {};
+			if (this.kind !== "INSTANCE") for (const kid of this.kids) kid.unlink();
+		}
+		vanish() {
+			this.removed = true;
+			for (const kid of this.kids) kid.vanish();
+		}
+		remove() {
+			if (this.origin && !this.ancestors().find((n) => n.slot)) throw new Error("in remove: Removing this node is not allowed");
+			this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
+			this.vanish();
+		}
+		clone(): FakeNode {
+			const copy = new FakeNode(this.kind, this.name);
+			Object.assign(copy, { layout: this.layout, width: this.width, height: this.height, characters: this.characters, visible: this.visible, main: this.main, x: this.x, y: this.y });
+			// A plain copy loses its links, and a slot's copy is a frame. An instance's copy is
+			// an instance of the same component, with that component's slots.
+			if (this.kind === "INSTANCE") for (const kid of this.kids) kid.mirrored(copy.id, kid.origin).put(copy);
+			else for (const kid of this.kids) kid.clone().put(copy);
+			copy.put(page);
+			return copy;
+		}
+
+		/** This layer as an instance shows it, with all it holds. */
+		mirrored(instanceId: string, origin: FakeNode | null): FakeNode {
+			const copy = new FakeNode(this.kind, this.name, `I${instanceId};${(origin ?? this).id}`);
+			Object.assign(copy, { slot: this.slot, seen: this.slot ? "SLOT" : this.kind, refs: { ...this.refs }, layout: this.layout, width: this.width, height: this.height, characters: this.characters, visible: this.visible, x: this.x, y: this.y, main: this.main, origin });
+			for (const kid of this.kids) kid.mirrored(instanceId, origin === this ? kid : kid.origin).put(copy);
+			return copy;
+		}
+
+		findAllWithCriteria({ types }: { types: string[] }) { return this.all().filter((n) => types.includes(n.slot ? "SLOT" : n.kind)); }
+		findAll(test: (n: FakeNode) => boolean = () => true) { return this.all().filter(test); }
+
+		createInstance() {
+			const instance = new FakeNode("INSTANCE", this.name);
+			instance.main = this;
+			mirror(this, instance, instance.id);
+			instance.put(page);
+			return instance;
+		}
+		async getMainComponentAsync() { return this.main; }
+		get componentProperties() {
+			const values = Object.fromEntries(this.main!.name.split(", ").filter((p) => p.includes("=")).map((p) => p.split("=")));
+			return Object.fromEntries(Object.entries(this.main!.owner()!.definitions).map(([key, d]) => [key, d.type === "SLOT" ? { type: "SLOT", preferredValues: [] } : { type: d.type, value: values[key] ?? d.defaultValue }]));
+		}
+		setProperties(properties: Record<string, unknown>) {
+			const owner = this.main!.owner()!;
+			if (Object.keys(properties).some((key) => owner.definitions[key]?.type === "SLOT")) throw new Error("in setProperties: Slot component property values cannot be edited");
+			const wanted = Object.entries(properties).map(([key, value]) => `${key}=${value}`).join(", ");
+			this.main = owner.kids.find((variant) => variant.name === wanted) ?? this.main;
+		}
+	}
+
+	const nameOf = (key: string) => key.replace(/#[^#]*$/, "");
+
+	/** The slots on this property: the owner's own and their copies in its instances. A cloned set's have the same key. */
+	function linkedTo(owner: FakeNode, key: string): FakeNode[] {
+		return [...nodes.values()].filter((n) => n.refs.slotContentId === key && root(n).owner() === owner);
+	}
+	const root = (node: FakeNode): FakeNode => (node.origin ? root(node.origin) : node);
+
+	function renameProperty(owner: FakeNode, key: string, name: string) {
+		const next = name + key.slice(key.lastIndexOf("#"));
+		if (next === key) return;
+		owner.definitions[next] = owner.definitions[key];
+		delete owner.definitions[key];
+		for (const node of linkedTo(owner, key)) {
+			node.refs.slotContentId = next;
+			node.relabel(name);
+		}
+	}
+
+	/** Gives `into` copies of what `from` holds, as an instance shows its component. */
+	function mirror(from: FakeNode, into: FakeNode, instanceId: string, kids = from.kids) {
+		for (const kid of kids) kid.mirrored(instanceId, kid).put(into);
+	}
+
+	const page = new FakeNode("PAGE", "Page 1", "0:1") as any;
+	page.parent = document;
+	page.selection = [];
+	page.loadAsync = async () => {};
+
+	const make = (kind: Kind) => (name = kind as string, parent: any = page): any => {
+		const node = new FakeNode(kind, name);
+		node.put(parent);
+		return node;
+	};
+	const figma = {
+		root: Object.assign(document, {
+			name: "Test file",
+			children: [page],
+			findAllWithCriteria: (criteria: { types: string[] }) => page.findAllWithCriteria(criteria),
+		}),
+		currentPage: page,
+		getNodeByIdAsync: async (id: string) => nodes.get(id) ?? null,
+		loadFontAsync: async (_font: unknown) => {},
+		createRectangle: () => make("RECTANGLE")("Rectangle 1"),
+		createFrame: () => make("FRAME")("Frame 1"),
+		createText: () => make("TEXT")("Text"),
+	};
+	return {
+		figma,
+		page,
+		component: make("COMPONENT"),
+		frame: make("FRAME"),
+		rect: make("RECTANGLE"),
+		text: make("TEXT"),
+		/** A component set with those variants, such as `State=rest`. */
+		set(name: string, variants: string[]): any {
+			const set = make("COMPONENT_SET")(name);
+			set.definitions.State = { type: "VARIANT", defaultValue: "rest" };
+			for (const variant of variants) make("COMPONENT")(variant, set);
+			return set;
+		},
+		/** Every node object reads its real type again, as after closing and reopening the plugin. */
+		nextRun() {
+			for (const node of nodes.values()) node.seen = node.slot ? "SLOT" : node.kind;
+		},
+		/** The document as text: each layer's id, type, name, links, size, layout and text, and each component's properties. */
+		picture(): string {
+			const lines: string[] = [];
+			const walk = (node: any, depth: number) => {
+				if (node.removed) return void lines.push(`${"  ".repeat(depth)}${node.id} removed`);
+				const { id, kind, name, refs, x, y, width, height, layout, characters, visible, definitions } = node;
+				lines.push("  ".repeat(depth) + JSON.stringify([id, kind, name, node.slot, refs, x, y, width, height, layout, characters, visible, definitions]));
+				for (const kid of node.kids) walk(kid, depth + 1);
+			};
+			walk(page, 0);
+			return lines.join("\n");
+		},
+	};
+}
