@@ -1152,3 +1152,172 @@ describe("figma_append_to_slot", () => {
 		expect(reply.slot).not.toHaveProperty("needsReopen");
 	});
 });
+
+describe("replies about what a change did", () => {
+	/** A set `Card` whose two variants share the slot property `Body`, the second one's inside a plain frame. */
+	async function card() {
+		const t = await start();
+		const set = t.set("Card", ["State=rest", "State=pressed"]);
+		const [rest, pressed] = set.children as any[];
+		const body = rest.createSlot();
+		body.name = "Body";
+		t.rect("Default", body);
+		const key = body.componentPropertyReferences.slotContentId as string;
+		const area = t.frame("Area", t.frame("Wrapper", pressed));
+		t.rect("Pressed default", area);
+		area.componentPropertyReferences = { slotContentId: key };
+		return {
+			...t,
+			set,
+			rest,
+			pressed,
+			body,
+			area,
+			key,
+			remove: (node: any, propertyName: string) => t.call("figma_delete_component_property", { nodeId: node.id, propertyName }),
+			rename: (node: any, newName: string) => t.call("figma_rename_node", { nodeId: node.id, newName }),
+		};
+	}
+	const DELETED = { isError: false, success: true, message: "Component property deleted" };
+	const FRAMES_NOW = "These layers are plain frames now, and kept their own content. Content that instances had added there may be gone.";
+
+	describe("figma_delete_component_property", () => {
+		it("names the layers that were on a slot property, with their variants", async () => {
+			const t = await card();
+			const panel = t.component("Panel");
+			const other = panel.createSlot();
+			other.name = "Body";
+			panel.createInstance().put(t.rest);
+			t.rest.createSlot();
+
+			expect(await t.remove(t.set, t.key)).toEqual({
+				...DELETED,
+				noLongerSlots: [
+					{ id: t.body.id, name: "Body", variantId: t.rest.id, variantName: "State=rest" },
+					{ id: t.area.id, name: "Body", variantId: t.pressed.id, variantName: "State=pressed" },
+				],
+				note: FRAMES_NOW,
+			});
+			expect([names(t.body), names(t.area)]).toEqual([["Default"], ["Pressed default"]]);
+			expect(slotsOf(t.set).map((slot) => slot.name)).toEqual(["Body", "Slot"]);
+		});
+
+		it("a standalone component's slot has no variant", async () => {
+			const t = await card();
+			const panel = t.component("Panel");
+			const slot = panel.createSlot();
+			expect((await t.remove(panel, slot.componentPropertyReferences.slotContentId)).noLongerSlots).toEqual([{ id: slot.id, name: "Slot" }]);
+		});
+
+		it("a slot property that no layer uses gives an empty list", async () => {
+			const t = await card();
+			expect(await t.remove(t.set, t.set.addComponentProperty("Spare", "SLOT", ""))).toEqual({ ...DELETED, noLongerSlots: [] });
+		});
+
+		it("another type's reply is as it was, and nothing is searched", async () => {
+			const t = await card();
+			t.set.findAllWithCriteria = boom;
+			expect(await t.remove(t.set, t.set.addComponentProperty("Label", "TEXT", "Hi"))).toEqual(DELETED);
+			const { result } = await t.window.command(9223, "DELETE_COMPONENT_PROPERTY", { nodeId: t.set.id, propertyName: t.set.addComponentProperty("Label", "TEXT", "Hi") });
+			expect(result).toEqual({ success: true });
+		});
+
+		it("a refused deletion is an error without a list", async () => {
+			const t = await card();
+			t.set.deleteComponentProperty = boom;
+			const reply = await t.remove(t.set, t.key);
+			expect(reply).toMatchObject({ isError: true, error: expect.stringContaining("Figma said no") });
+			expect(reply).not.toHaveProperty("noLongerSlots");
+			expect(slotsOf(t.set)).toEqual([t.body, t.area]);
+		});
+
+		it("on a variant, Figma's own refusal stands", async () => {
+			const t = await card();
+			t.rest.deleteComponentProperty = boom;
+			expect(await t.remove(t.rest, t.key)).toMatchObject({ isError: true, error: expect.stringContaining("Figma said no") });
+		});
+
+		it("an older plugin's reply, without a list, is still a success", async () => {
+			const t = await card();
+			t.window.command = async () => ({ result: { success: true } }) as any;
+			expect(await t.remove(t.set, t.key)).toEqual(DELETED);
+		});
+
+		it.each([
+			["the search", (t: Awaited<ReturnType<typeof card>>) => (t.set.findAllWithCriteria = boom)],
+			["the properties", (t: Awaited<ReturnType<typeof card>>) => intercept(t.set, "componentPropertyDefinitions", { get: boom })],
+		])("a look-up that throws doesn't stop the deletion: %s", async (_, fail) => {
+			const t = await card();
+			fail(t);
+			expect(await t.remove(t.set, t.key)).toEqual({ ...DELETED, warning: "Couldn't check which slots used this property." });
+			expect(t.set.definitions).not.toHaveProperty([t.key]);
+		});
+	});
+
+	describe("figma_set_instance_properties", () => {
+		const setProperties = async (t: Awaited<ReturnType<typeof card>>, instance: any, properties: Record<string, unknown>) =>
+			(await t.call("figma_set_instance_properties", { nodeId: instance.id, properties })).instance;
+
+		it("switching variants returns the new variant's ID", async () => {
+			const t = await card();
+			const instance = t.rest.createInstance();
+			expect((await setProperties(t, instance, { State: "pressed" })).componentId).toBe(t.pressed.id);
+			expect((await setProperties(t, instance, { State: "rest" })).componentId).toBe(t.rest.id);
+		});
+
+		it("another property leaves it the same", async () => {
+			const t = await card();
+			const shown = t.set.addComponentProperty("Show icon", "BOOLEAN", true);
+			expect((await setProperties(t, t.rest.createInstance(), { [shown]: false })).componentId).toBe(t.rest.id);
+		});
+
+		it("a second look-up that throws leaves the ID out, and the change is still a success", async () => {
+			const t = await card();
+			const instance = t.rest.createInstance();
+			const change = instance.setProperties.bind(instance);
+			instance.setProperties = (properties: Record<string, unknown>) => {
+				change(properties);
+				instance.getMainComponentAsync = async () => boom();
+			};
+			const reply = await setProperties(t, instance, { State: "pressed" });
+			expect(reply).toMatchObject({ id: instance.id, propertiesSet: ["State"] });
+			expect(reply).not.toHaveProperty("componentId");
+		});
+	});
+
+	describe("figma_rename_node", () => {
+		it("a slot's reply has its new key, which works at once", async () => {
+			const t = await card();
+			const { node } = await t.rename(t.body, "Content");
+			expect(node).toEqual({ id: t.body.id, name: "Content", oldName: "Body", propertyKey: t.body.componentPropertyReferences.slotContentId });
+			expect(node.propertyKey).not.toBe(t.key);
+			expect([t.area.name, t.area.componentPropertyReferences.slotContentId]).toEqual(["Content", node.propertyKey]);
+
+			expect(await t.remove(t.set, t.key)).toMatchObject({ isError: true });
+			expect(await t.remove(t.set, node.propertyKey)).toMatchObject({ isError: false, noLongerSlots: [{ id: t.body.id }, { id: t.area.id }] });
+		});
+
+		it("an instance's slot has the key it's on, and that doesn't change", async () => {
+			const t = await card();
+			const [slot] = slotsOf(t.rest.createInstance());
+			expect((await t.rename(slot, "Mine")).node).toEqual({ id: slot.id, name: "Mine", oldName: "Body", propertyKey: t.key });
+			expect(t.set.definitions).toHaveProperty([t.key]);
+		});
+
+		it.each([
+			["a layer in a component", (t: Awaited<ReturnType<typeof card>>) => t.rect("Icon", t.rest)],
+			["a layer on the page", (t: Awaited<ReturnType<typeof card>>) => t.rect("Icon")],
+			["a component", (t: Awaited<ReturnType<typeof card>>) => t.component("Icon")],
+		])("%s has no key", async (_, make) => {
+			const t = await card();
+			const node = make(t);
+			expect((await t.rename(node, "Glyph")).node).toEqual({ id: node.id, name: "Glyph", oldName: "Icon" });
+		});
+
+		it("a key that can't be read doesn't make the rename a failure", async () => {
+			const t = await card();
+			intercept(t.body, REFERENCES, { get: boom });
+			expect(await t.rename(t.body, "Content")).toMatchObject({ isError: false, node: { id: t.body.id, name: "Content", oldName: "Body" } });
+		});
+	});
+});

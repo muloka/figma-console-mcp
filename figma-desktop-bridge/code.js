@@ -509,6 +509,23 @@ function addSlotLimits(reply, slot) {
   } catch (e) { /* left out */ }
 }
 
+// The slots on one property, as a reply lists them: with its variant, when the
+// property is a set's. Null for a property that isn't a slot property.
+function slotsOnProperty(owner, key) {
+  var definition = owner.componentPropertyDefinitions[key];
+  if (!definition || definition.type !== 'SLOT') return null;
+  return ownSlotsIn(owner).filter(function(slot) { return slotKeyOf(slot) === key; }).map(function(slot) {
+    var entry = { id: slot.id, name: slot.name };
+    if (owner.type === 'COMPONENT_SET') {
+      var variant = slot;
+      while (variant.parent.id !== owner.id) variant = variant.parent;
+      entry.variantId = variant.id;
+      entry.variantName = variant.name;
+    }
+    return entry;
+  });
+}
+
 // The first layer that a component property drives, node included, or null. A
 // slot is one too. Moving such a layer into a slot cuts its link. What's inside
 // an instance is linked to that instance's own component, and keeps its links.
@@ -3089,6 +3106,19 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node must be a COMPONENT or COMPONENT_SET. Got: ' + node.type);
       }
 
+      // Deleting a slot property turns its slots into plain frames, and nothing
+      // links them to it afterwards, so they're found first. A variant has no
+      // properties to read: Figma's own error answers there.
+      var data;
+      if (!node.parent || node.parent.type !== 'COMPONENT_SET') {
+        try {
+          var slots = slotsOnProperty(node, msg.propertyName);
+          if (slots) data = { noLongerSlots: slots };
+        } catch (e) {
+          data = { warning: "Couldn't check which slots used this property." };
+        }
+      }
+
       node.deleteComponentProperty(msg.propertyName);
 
       console.log('🌉 [Desktop Bridge] Property deleted');
@@ -3096,7 +3126,8 @@ function tokenRoleOf(name, roles) {
       figma.ui.postMessage({
         type: 'DELETE_COMPONENT_PROPERTY_RESULT',
         requestId: msg.requestId,
-        success: true
+        success: true,
+        data: data
       });
 
     } catch (error) {
@@ -3847,11 +3878,18 @@ function tokenRoleOf(name, roles) {
 
       console.log('🌉 [Desktop Bridge] Node renamed from "' + oldName + '" to "' + msg.newName + '"');
 
+      var renamed = { id: node.id, name: node.name, oldName: oldName };
+      // Renaming a main component's slot renames its property, so its key changes.
+      try {
+        var slotKey = slotKeyOf(node);
+        if (slotKey) renamed.propertyKey = slotKey;
+      } catch (e) { /* left out: the rename is done */ }
+
       figma.ui.postMessage({
         type: 'RENAME_NODE_RESULT',
         requestId: msg.requestId,
         success: true,
-        node: { id: node.id, name: node.name, oldName: oldName }
+        node: renamed
       });
 
     } catch (error) {
@@ -4345,7 +4383,7 @@ function tokenRoleOf(name, roles) {
       }
 
       // Load main component first (required for documentAccess: dynamic-page)
-      var mainComponent = await node.getMainComponentAsync();
+      await node.getMainComponentAsync();
 
       // Get current properties for reference
       var currentProps = node.componentProperties;
@@ -4394,23 +4432,32 @@ function tokenRoleOf(name, roles) {
 
       console.log('🌉 [Desktop Bridge] Instance properties updated');
 
+      var updated = {
+        id: node.id,
+        name: node.name,
+        componentId: undefined,
+        propertiesSet: Object.keys(propsToSet),
+        currentProperties: Object.keys(updatedProps).reduce(function(acc, key) {
+          acc[key] = {
+            type: updatedProps[key].type,
+            value: updatedProps[key].value
+          };
+          return acc;
+        }, {})
+      };
+      // Setting a variant property moves the instance to another main component
+      // (#66), so it's asked for again. The change is done by now: if Figma
+      // can't say, the ID is left out.
+      try {
+        var mainComponent = await node.getMainComponentAsync();
+        updated.componentId = mainComponent ? mainComponent.id : null;
+      } catch (e) { /* left out */ }
+
       figma.ui.postMessage({
         type: 'SET_INSTANCE_PROPERTIES_RESULT',
         requestId: msg.requestId,
         success: true,
-        instance: {
-          id: node.id,
-          name: node.name,
-          componentId: mainComponent ? mainComponent.id : null,
-          propertiesSet: Object.keys(propsToSet),
-          currentProperties: Object.keys(updatedProps).reduce(function(acc, key) {
-            acc[key] = {
-              type: updatedProps[key].type,
-              value: updatedProps[key].value
-            };
-            return acc;
-          }, {})
-        },
+        instance: updated,
         warnings: propWarnings.length ? propWarnings : undefined
       });
 

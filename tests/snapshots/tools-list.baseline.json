@@ -1677,7 +1677,7 @@
   },
   {
     "name": "figma_delete_component_property",
-    "description": "Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). This is a destructive operation.",
+    "description": "Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). Deleting a SLOT property turns its slots into plain frames, and the reply lists them. This is a destructive operation.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
