@@ -23,7 +23,7 @@ import { connect as netConnect } from 'net';
 import { join } from 'path';
 import { isDeepStrictEqual } from 'node:util';
 import { createChildLogger } from './logger.js';
-import { recordCommandTarget } from './call-context.js';
+import { currentCallApp, recordCommandTarget } from './call-context.js';
 import { CancelledCommandError, type CancelReason } from './cancelled-command.js';
 import { explainFigmaTimeoutError, explainShortTimeout, nodeLookupOf, type NodeLookup } from './figma-timeout-error.js';
 import { PACKAGE_ROOT } from './resolve-package-root.js';
@@ -1041,7 +1041,8 @@ export class FigmaWebSocketServer extends EventEmitter {
         lookup,
       });
 
-      const message = JSON.stringify({ id, method, params, timeoutMs });
+      // `app` is left out when the caller gave no name.
+      const message = JSON.stringify({ id, method, params, timeoutMs, app: currentCallApp() });
       try {
         client.ws.send(message);
       } catch (sendError) {

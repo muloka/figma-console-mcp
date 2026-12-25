@@ -9,13 +9,18 @@ interface MutableRecord {
 	files: Set<string>;
 	/** The file the call's commands go to when it names none (see callFileKey). */
 	fileKey?: string;
+	/** The name of the app that made the call, when it gave one. */
+	app?: string;
 }
 
 const storage = new AsyncLocalStorage<MutableRecord>();
 
-/** A new, empty record. The caller holds it before anything runs, so a synchronous throw can't lose it. */
-export function newToolCallRecord(): ToolCallRecord {
-	const record: MutableRecord = { files: new Set<string>() };
+/**
+ * A new record, with no files yet. The caller holds it before anything runs, so a synchronous throw can't lose it.
+ * `app` is the calling app's name (clientAppName), which goes with every command the call sends.
+ */
+export function newToolCallRecord(app?: string): ToolCallRecord {
+	const record: MutableRecord = { files: new Set<string>(), app };
 	return record;
 }
 
@@ -27,6 +32,11 @@ export function runInToolCall<T>(record: ToolCallRecord, fn: () => T): T {
 /** Adds fileKey to the current call's record; does nothing outside a call. */
 export function recordCommandTarget(fileKey: string): void {
 	storage.getStore()?.files.add(fileKey);
+}
+
+/** The name of the app that made the current call; undefined when it gave none, and outside a call. */
+export function currentCallApp(): string | undefined {
+	return storage.getStore()?.app;
 }
 
 /** The current call's files, or undefined outside a call. */

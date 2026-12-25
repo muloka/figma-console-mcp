@@ -9,6 +9,7 @@ import type { VariablesCache } from "./variables-cache.js";
 import type { DesignSystemManifestCache } from "./design-system-manifest.js";
 import { createChildLogger } from "./logger.js";
 import { newToolCallRecord, runInToolCall } from "./call-context.js";
+import { clientAppName } from "./client-app.js";
 import { TOOL_KINDS, type ToolKind } from "./tool-annotations.js";
 
 const logger = createChildLogger({ component: "cache-invalidation" });
@@ -83,6 +84,9 @@ export function isWriteInvalidationWrapped(handler: unknown): boolean {
  * returns isError, or throws), the caches of each file the call sent bridge
  * commands to are cleared. Read, session and file tools never clear; a tool
  * with no kind does, since it might write.
+ *
+ * The call's record is made here, so this is also where the app's name goes
+ * into it (#56).
  */
 export function attachWriteInvalidation(
 	server: object,
@@ -103,8 +107,9 @@ export function attachWriteInvalidation(
 		const clears = kind !== "read" && kind !== "session" && kind !== "file";
 		const prev = tool.handler;
 		const wrapped = async (...args: unknown[]): Promise<unknown> => {
-			// Created before the try, so a synchronous throw can't lose it.
-			const record = newToolCallRecord();
+			// Created before the try, so a synchronous throw can't lose it. The SDK
+			// passes the request's context last, with an input and without.
+			const record = newToolCallRecord(clientAppName(args[args.length - 1], server));
 			try {
 				return await runInToolCall(record, () => prev(...args));
 			} finally {

@@ -1,3 +1,4 @@
+import { newToolCallRecord, runInToolCall } from "../src/core/call-context";
 import { FigmaWebSocketServer } from "../src/core/websocket-server";
 
 describe("sendCommand frames carry the caller's timeout budget", () => {
@@ -33,6 +34,18 @@ describe("sendCommand frames carry the caller's timeout budget", () => {
 		const frame = JSON.parse(send.mock.calls[0][0]);
 		expect(frame.method).toBe("LINT_DESIGN");
 		expect(frame.timeoutMs).toBe(120000);
+	});
+
+	it("carries the calling app's name beside the params, and no key without one", () => {
+		const { server, send } = serverWithFakeClient();
+		const rename = () => void server.sendCommand("RENAME_NODE", { nodeId: "1:2" }, 50);
+		runInToolCall(newToolCallRecord("Codex"), rename);
+		runInToolCall(newToolCallRecord(), rename);
+		rename();
+		const [named, unnamed, outside] = send.mock.calls.map(([text]) => JSON.parse(text));
+		expect(named).toMatchObject({ app: "Codex", params: { nodeId: "1:2" } });
+		expect(Object.keys(unnamed)).toEqual(["id", "method", "params", "timeoutMs"]);
+		expect(Object.keys(outside)).toEqual(["id", "method", "params", "timeoutMs"]);
 	});
 
 	it("includes the 17000 default when the caller omits it", () => {

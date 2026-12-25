@@ -1,5 +1,6 @@
 import {
 	callFileKey,
+	currentCallApp,
 	currentCallFiles,
 	newToolCallRecord,
 	recordCommandTarget,
@@ -34,6 +35,19 @@ describe("call context", () => {
 			expect(currentCallFiles()).toBe(r.files);
 		});
 		expect(currentCallFiles()).toBeUndefined();
+	});
+
+	it("currentCallApp is the call's own app inside it, across awaits, and undefined outside", async () => {
+		await Promise.all(
+			["Codex", "Claude Code", undefined].map((app) =>
+				runInToolCall(newToolCallRecord(app), async () => {
+					expect(currentCallApp()).toBe(app);
+					await tick();
+					expect(currentCallApp()).toBe(app);
+				}),
+			),
+		);
+		expect(currentCallApp()).toBeUndefined();
 	});
 
 	it("recordCommandTarget outside a call does nothing and doesn't throw", () => {
