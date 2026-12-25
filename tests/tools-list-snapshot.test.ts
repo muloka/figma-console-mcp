@@ -545,6 +545,11 @@ describe("tools/list baseline snapshot and schema invariants", () => {
 			expect(updates.filter((n) => annotationsOf(byName.get(n)!).destructiveHint !== true)).toEqual([]);
 		});
 
+		// A slot per variant with its own property loses its content on a switch
+		// (#62), and a reset brings the main component's content back (#70).
+		it("no description gives the old advice about slots", () => {
+			expect(tools.filter((t) => /once per variant|\(empty\) state/.test(JSON.stringify(t))).map((t) => t.name)).toEqual([]);
+		});
 	});
 
 	describe("Full tools/list baseline snapshot", () => {

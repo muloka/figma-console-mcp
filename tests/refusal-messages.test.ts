@@ -112,6 +112,29 @@ describe("figma_append_to_slot when Figma doesn't allow the node", () => {
 	});
 });
 
+describe("figma_set_instance_properties with a slot's property", () => {
+	const today = ROWS.find(([tool]) => tool === "figma_set_instance_properties")![4] as string[];
+	it.each([
+		"in setProperties: Slot component property values cannot be edited",
+		// The typings' name for it.
+		"in setProperties: cannotSetSlotProperty",
+	])("the first suggestion names the tool that does it: %s", async (error) => {
+		const { parsed } = await call("figma_set_instance_properties", "setInstanceProperties", { nodeId: "1:2", properties: { "Body#1:3": "x" } }, error);
+		expect(parsed.suggestions).toEqual(["Slot content isn't a property value: put it in with figma_append_to_slot", ...today]);
+	});
+});
+
+describe("figma_add_component_property's hint", () => {
+	it.each([
+		["SLOT", undefined, "No slot uses this property yet. Make one with figma_create_slot and shareWith, or bind a frame with figma_add_slot_property and propertyKey: give the full name above, suffix included."],
+		["BOOLEAN", true, "The property name includes a unique suffix (e.g., 'Show Icon#123:456'). Use the full name for editing/deleting."],
+	])("%s", async (type, defaultValue, hint) => {
+		connector.addComponentProperty = jest.fn().mockResolvedValue({ success: true, propertyName: "P#1:3" });
+		const result = await tools.figma_add_component_property.handler({ nodeId: "1:2", propertyName: "P", type, defaultValue });
+		expect(JSON.parse(result.content[0].text)).toEqual({ success: true, message: "Component property added", propertyName: "P#1:3", hint });
+	});
+});
+
 describe("figma_instantiate_component's success message", () => {
 	it("a parentId fallback alone doesn't say overrides", async () => {
 		connector.instantiateComponent = jest.fn().mockResolvedValue({

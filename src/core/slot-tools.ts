@@ -347,7 +347,7 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_reset_slot",
 		{
-			description: `Reset a slot on a component instance to its default (empty) state from the main component. Uses SlotNode.resetSlot().`,
+			description: `Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it.`,
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				slotId: z

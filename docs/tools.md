@@ -33,11 +33,11 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_create_component_set` | **Create a component set with variants in one call** — axes matrix or existing components |
 | | `figma_arrange_component_set` | Organize variants with labels |
 | | `figma_set_description` | Add component descriptions |
-| **🧩 Slots** | `figma_create_slot` | **Add a slot to a component** (auto-linked SLOT property; variants supported) |
+| **🧩 Slots** | `figma_create_slot` | **Add a slot to a component**; variants share one property |
 | | `figma_get_slots` | List slots on a component, set, or instance |
-| | `figma_append_to_slot` | **Populate an instance's slot** — clone a node or create content |
-| | `figma_reset_slot` | Clear a slot's content on an instance |
-| | `figma_add_slot_property` | Retrofit an existing frame as a slot (manual SLOT binding) |
+| | `figma_append_to_slot` | **Put content in a slot** — a copy of a node, or a new one |
+| | `figma_reset_slot` | Bring an instance's slot back to the main component's content |
+| | `figma_add_slot_property` | Turn a frame into a slot, on a new property or an existing one |
 | **🧩 Components** | `figma_search_components` | Find components by name (local + library) |
 | | `figma_get_library_components` | Discover components from published libraries |
 | | `figma_get_library_component_by_key` | **Resolve any component key to full props + variants + visual specs** — no library URL needed |
@@ -814,7 +814,11 @@ figma_rename_node({
 
 **Cancelled commands:** a command already sent to a file is cancelled when that file's connection changes before the reply arrives: Toko Relay connects again from the same file and replaces the connection, the connection moves to another file, or Toko Relay closes and doesn't reconnect within 5 s. Each cancellation keeps its old reason as its first words (`Connection replaced by same file reconnection:`, `Plugin switched files:` or `WebSocket client disconnected:`), then says the command may have run, since only its reply was lost. Check the file before running a command that writes again. `figma_execute` also marks such a reply with `outcomeUnknown: true`. A refusal that says "so nothing was sent" is different: that command never left the server.
 
-**A plugin that's too old:** a new server can meet an older Toko Relay that would ignore part of a command without saying so. The server refuses such a command before it's sent, in the file the command was for. The error names the revision the command needs and the one that's running, says "so nothing was sent", and gives the steps and the path to [re-import the plugin](troubleshooting.md#re-importing-the-plugin). The command never left the server, so it's safe to run again after the re-import. Today this covers `figma_lint_design` with your own `tokenRoles`, which needs revision 4. Every other command runs as before.
+**A plugin that's too old:** a new server can meet an older Toko Relay that would ignore part of a command without saying so. The server refuses such a command before it's sent, in the file the command was for. The error names the revision the command needs and the one that's running, says "so nothing was sent", and gives the steps and the path to [re-import the plugin](troubleshooting.md#re-importing-the-plugin). The command never left the server, so it's safe to run again after the re-import. Today this covers:
+- `figma_lint_design` with your own `tokenRoles`, which needs revision 4.
+- `figma_create_slot` and `figma_append_to_slot`, which need revision 5. An older plugin gives each variant's slot a property of its own, and can empty a slot before Figma refuses the new content.
+
+Every other command runs as before.
 
 Two copies of Toko Relay in two windows of one file cause the first of these: they take the connection from each other every few seconds, and each swap cancels the file's waiting commands. Close Toko Relay in all but one window.
 
@@ -846,7 +850,8 @@ Some calls take more than one undo:
 - `figma_create_component_set` with `autoArrange`: one for the set, one for the arranging.
 - `figma_update_variable` with both a value and a description: one for each.
 - `figma_import_tokens`: one for everything it creates and one for everything it updates. With `strategy: "replace"`, also one for each variable it deletes.
-- `figma_create_slot` and `figma_add_slot_property`: two, because Figma itself ends a step inside the call.
+- `figma_create_slot`: two, because Figma itself ends a step inside the call. A slot that joins a property the component already has may take three.
+- `figma_add_slot_property`: two, for the same reason, or one with `propertyKey`.
 
 Steps aren't always this tidy:
 - Two writes at the same moment, from two apps or from one, can share a step or be split between two.
@@ -1784,7 +1789,7 @@ figma_arrange_component_set({
 
 ### `figma_create_slot`
 
-Add a Figma Slot to a component via the GA `createSlot()` API. The linked SLOT component property is created automatically and named after the slot — renaming the slot later renames the property.
+Add a Figma Slot to a component with Figma's own `createSlot()`. Figma makes a `SLOT` component property with it, named after the slot. Renaming the slot later renames the property.
 
 **Mode:** Local (requires Toko Relay)
 
@@ -1793,22 +1798,36 @@ figma_create_slot({
   nodeId: "123:456",        // COMPONENT node (standalone OR a variant inside a set)
   name: "Content",          // optional slot layer name
   width: 320, height: 140,  // optional initial size (each independent)
-  layoutMode: "VERTICAL"    // optional: NONE | HORIZONTAL | VERTICAL (GRID rejected by Figma)
+  layoutMode: "VERTICAL",   // optional: NONE | HORIZONTAL | VERTICAL (GRID rejected by Figma)
+  shareWith: "Content#12:34" // optional: the key of the SLOT property to share
 })
-// → { success, slot: { id, name, propertyKey, width, height, layoutMode } }
+// → { success, slot: { id, name, propertyKey, width, height, layoutMode, shared }, note }
 ```
 
-For a COMPONENT_SET, call once per variant component — each variant gets its own SlotNode pointing at a shared property.
+*Fork behaviour, from plugin revision 5: slots on variants share a property.* When an instance switches to another variant, it keeps what's in its slot only if both variants' slots are on the same property. So call this on each variant that should have the slot, with the same `name`:
+
+- **By name.** When the set already has a slot property called `name`, the new slot joins it. Without a `name`, it joins the one called `Slot`. If this variant already has a slot on that property, the new slot gets a property of its own.
+- **By key.** `shareWith` names the property to join, as `figma_get_slots` or `figma_add_component_property` returns it. It works on a standalone component too. The slot takes the property's name, so leave `name` out.
+- **`shared` in the reply** says whether the slot joined a property that was there already, and `note` says what that means for switching. A slot on a standalone component has neither, unless you gave `shareWith`.
+
+These are refused, and nothing changes:
+- `nodeId` is a component set. Give a variant's ID.
+- The set has two or more slot properties with that name. The error lists their keys, for `shareWith`.
+- `shareWith` isn't one of the component's properties, isn't a `SLOT`, or already has a slot in this component.
+- `shareWith` comes with a `name` that isn't the property's.
+- `width` or `height` is under 0.01, or `layoutMode` is `GRID`.
 
 ### `figma_get_slots`
 
 List slots on a COMPONENT, COMPONENT_SET (aggregated across variants, each tagged with `variantId`/`variantName`), or INSTANCE. Returns ids, names, property keys, dimensions, layout mode, and current children. Use on an instance before `figma_append_to_slot` to discover slot names.
 
+A slot on an instance also has `limitViolations`: which of the slot's limits its content breaks (`BELOW_MIN`, `ABOVE_MAX`, `HAS_NON_PREFERRED`), or `[]` for none. Figma reports the limits and doesn't enforce them. A main component's slot has none to report. `needsReopen: true` stands in for them on a layer that became a slot after Toko Relay was opened: Figma can't say yet, so close Toko Relay and run it again.
+
 **Mode:** Local (requires Toko Relay)
 
 ### `figma_append_to_slot`
 
-Populate a slot on a component instance. Slot content **cannot** be set through `figma_set_instance_properties` — Figma rejects slot values there by design; this tool is the population path.
+Put content in a slot, on an instance or on a main component. Slot content **cannot** be set through `figma_set_instance_properties`: Figma refuses slot values there. Use this tool instead.
 
 **Mode:** Local (requires Toko Relay)
 
@@ -1828,17 +1847,42 @@ figma_append_to_slot({
 })
 ```
 
-Notes: main components can't be appended (clone an instance instead); in NONE-layout slots, clones snap to the slot origin so they stay visible; `clearExisting` only clears after the new content validates.
+**Which slot.** `slotName` means one of the instance's own slots. When a nested instance has a slot with that name, or two of the instance's own slots do, the error lists the IDs to use as `slotId`.
+
+**A refused append changes nothing** (*fork behaviour, from plugin revision 5*). The new content goes in first, and only then does `clearExisting` remove the old layers. If Figma refuses the content, the slot keeps what it had, and a copy or a new layer made for the call is removed again. If an old layer can't be removed afterwards, the new content stays in, and `slot.notRemoved` and `warning` name what's left.
+
+**What a slot doesn't take:**
+- a main component or a component set. Put in an instance of it.
+- in a main component's own slot, an instance of that same component. An instance's slot takes it.
+- with `clone: false`, a layer that's linked to a component property, or a frame with one inside, or a slot. Moving it would cut the link, and instances would lose the text or visibility they set. Leave `clone` out to put in a copy, which has no links. An instance of a component that has slots can be moved.
+
+**An instance's slot stops following its main component** once you change what's in it. Its content stays when the main component's slot changes. The reply says so in `note`, and has the slot's `limitViolations` or `needsReopen`, as `figma_get_slots` does. `figma_reset_slot` makes it follow again.
+
+A slot without auto layout puts the new content at its top left corner.
 
 ### `figma_reset_slot`
 
-Clear all content from a slot on an instance. Takes `slotId` or `instanceId` + `slotName`.
+Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it. If the main component's slot has something in it, that comes back: the slot isn't left empty. Takes `slotId`, or `instanceId` and `slotName`. The reply's `childCount` is what's in the slot afterwards.
+
+It works only on an instance's slot. A main component's has nothing to reset to, so that's refused. So is a layer that became a slot after Toko Relay was opened, until you close it and run it again.
 
 **Mode:** Local (requires Toko Relay)
 
 ### `figma_add_slot_property`
 
-Retrofit an existing frame as a slot: adds a SLOT component property and binds the frame to it via `componentPropertyReferences.slotContentId`. Prefer `figma_create_slot` for new slots. Supports `description` and `preferredValues` (the components the slot should accept). Works on standalone components and on component sets (bind a frame inside any variant). Existing property references on the frame are preserved.
+Turn an existing frame into a slot. Prefer `figma_create_slot` for a new one. Give one of these:
+
+- `propertyName` adds a new `SLOT` property and puts the frame on it. `description` and `preferredValues` go with it. `preferredValues` are the components Figma suggests for the slot, not the only ones it takes.
+- `propertyKey` puts the frame on a `SLOT` property that the component already has (*fork addition*). Do this for the frames in a set's other variants, so that an instance keeps its slot's content when it switches variant.
+
+```javascript
+figma_add_slot_property({ nodeId: "123:450", frameNodeId: "123:460", propertyName: "Content" })
+// → { success, result: { propertyKey: "Content#12:34", frameId, frameName, shared: false } }
+figma_add_slot_property({ nodeId: "123:450", frameNodeId: "123:470", propertyKey: "Content#12:34" })
+// → { success, result: { propertyKey: "Content#12:34", frameId, frameName, shared: true } }
+```
+
+`nodeId` is a component, or a component set with the frame directly inside one of its variants. The frame's layer takes the property's name, and keeps its other property links. If Figma refuses the frame, the new property is removed again.
 
 **Mode:** Local (requires Toko Relay)
 
@@ -1947,6 +1991,8 @@ figma_rename_node({
 })
 ```
 
+Renaming a main component's slot also renames its `SLOT` property, in every variant that shares it, and that changes the property's key. The reply's `node.propertyKey` is the key to use from then on. Renaming an instance's slot changes only that layer, and `propertyKey` is the key it's on.
+
 ---
 
 ### `figma_set_text`
@@ -2018,7 +2064,7 @@ Add a new property to a component.
 figma_add_component_property({
   nodeId: "123:456",
   propertyName: "Show Icon",
-  propertyType: "BOOLEAN",
+  type: "BOOLEAN",
   defaultValue: true
 })
 ```
@@ -2026,8 +2072,12 @@ figma_add_component_property({
 **Parameters:**
 - `nodeId` (required): Component node ID
 - `propertyName` (required): Name for the new property
-- `propertyType` (required): `"BOOLEAN"`, `"TEXT"`, `"INSTANCE_SWAP"`, or `"VARIANT"`
-- `defaultValue` (required): Default value for the property
+- `type` (required): `"BOOLEAN"`, `"TEXT"`, `"INSTANCE_SWAP"`, `"VARIANT"` or `"SLOT"`
+- `defaultValue`: Default value for the property. Required for `TEXT`, `INSTANCE_SWAP` (a component ID) and `VARIANT` (an option's name). A `BOOLEAN` is `false` without one, and a `SLOT` has none
+- `description` (optional): Only for a `SLOT`
+- `preferredValues` (optional): Preferred components, for an `INSTANCE_SWAP` or a `SLOT`
+
+A new `SLOT` property has no slot on it yet. Make one with `figma_create_slot` and `shareWith`, or put a frame on it with `figma_add_slot_property` and `propertyKey`.
 
 ---
 
@@ -2057,9 +2107,11 @@ Remove a property from a component.
 ```javascript
 figma_delete_component_property({
   nodeId: "123:456",
-  propertyName: "Deprecated Prop"
+  propertyName: "Deprecated Prop#12:34"  // the full name, suffix included
 })
 ```
+
+Deleting a `SLOT` property turns its slots into plain frames, which keep their own content. The reply lists them in `noLongerSlots`, each with its `id` and `name`, and its `variantId` and `variantName` in a set (*fork addition*). Content that instances had added there may be gone. When Toko Relay couldn't check which slots used the property, the reply has a `warning` in place of the list.
 
 ---
 

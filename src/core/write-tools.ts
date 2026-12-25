@@ -2042,7 +2042,9 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									success: true,
 									message: "Component property added",
 									propertyName: result.propertyName,
-									hint: "The property name includes a unique suffix (e.g., 'Show Icon#123:456'). Use the full name for editing/deleting.",
+									hint: type === "SLOT"
+										? "No slot uses this property yet. Make one with figma_create_slot and shareWith, or bind a frame with figma_add_slot_property and propertyKey: give the full name above, suffix included."
+										: "The property name includes a unique suffix (e.g., 'Show Icon#123:456'). Use the full name for editing/deleting.",
 								},
 							),
 						},

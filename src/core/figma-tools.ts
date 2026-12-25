@@ -3863,6 +3863,9 @@ export function registerFigmaAPITools(
 								error: errorMessage,
 								message: "Failed to set instance properties via the " + PLUGIN_NAME + " plugin",
 								suggestions: hintUnlessDeleted(errorMessage, [
+									...(/Slot component property|cannotSetSlotProperty/.test(errorMessage)
+										? ["Slot content isn't a property value: put it in with figma_append_to_slot"]
+										: []),
 									"Verify the node is a component INSTANCE (not a regular frame)",
 									"Check available properties with figma_get_component first",
 									"Ensure property names match exactly (case-sensitive)",
