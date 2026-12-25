@@ -1,207 +1,154 @@
 /**
- * Slot extraction tests.
- *
- * Mirrors the extractSlots() helper in figma-desktop-bridge/code.js (the plugin
- * sandbox is plain JS that can't be imported here, so the logic is ported faithfully
- * and exercised against mock nodes — same approach as tests/lint-design.test.ts).
- *
- * Ground truth for the shapes came from a live probe against the Plugin API
- * (Figma slots, GA June 2026): a SLOT property def is { type:'SLOT', description,
- * preferredValues[] }; the SLOT node carries limitViolations and links to its
- * property via componentPropertyReferences.slotContentId.
+ * The slots in a main component's analysis: extractSlots() in
+ * figma-desktop-bridge/code.js, run through the three commands that use it, on
+ * a model of Figma's slots (./helpers/fake-slots).
  */
+import { fakeSlots } from "./helpers/fake-slots";
+import { joinedTools } from "./helpers/joined-tools";
+import { loadWholePlugin } from "./helpers/whole-plugin";
 
-// --- Faithful port of code.js extractSlots() ---
-function extractSlots(node: any): any[] {
-	function canReadDefs(n: any) {
-		if (n.type === "COMPONENT_SET") return true;
-		if (n.type === "COMPONENT") return !(n.parent && n.parent.type === "COMPONENT_SET");
-		return false;
-	}
-	if (!canReadDefs(node)) return [];
-	let defs: any;
-	try {
-		defs = node.componentPropertyDefinitions;
-	} catch (e) {
-		return [];
-	}
-	if (!defs) return [];
-	const byProp: Record<string, any> = {};
-	for (const k in defs) {
-		if (defs[k] && defs[k].type === "SLOT") {
-			byProp[k] = {
-				propertyName: k,
-				description: defs[k].description || null,
-				preferredValues: (defs[k].preferredValues || []).slice(),
-				slotNodeIds: [],
-				slotNames: [],
-				limitViolations: [],
-			};
-		}
-	}
-	if (Object.keys(byProp).length === 0) return [];
-	let slotNodes: any[] = [];
-	try {
-		slotNodes = node.findAllWithCriteria({ types: ["SLOT"] });
-	} catch (e) {
-		try {
-			slotNodes = node.findAll((n: any) => n.type === "SLOT");
-		} catch (e2) {
-			slotNodes = [];
-		}
-	}
-	for (const sn of slotNodes) {
-		const refs = sn.componentPropertyReferences || {};
-		const pk = refs.slotContentId;
-		let entry = pk && byProp[pk] ? byProp[pk] : null;
-		if (!entry) {
-			entry = byProp[pk || sn.id] = {
-				propertyName: pk || null,
-				description: null,
-				preferredValues: [],
-				slotNodeIds: [],
-				slotNames: [],
-				limitViolations: [],
-			};
-		}
-		entry.slotNodeIds.push(sn.id);
-		if (entry.slotNames.indexOf(sn.name) === -1) entry.slotNames.push(sn.name);
-		const lv = sn.limitViolations || [];
-		for (const v of lv) {
-			if (entry.limitViolations.indexOf(v) === -1) entry.limitViolations.push(v);
-		}
-	}
-	return Object.keys(byProp).map((key) => {
-		const e = byProp[key];
-		return {
-			name: e.slotNames[0] || e.propertyName,
-			propertyName: e.propertyName,
-			description: e.description,
-			preferredValues: e.preferredValues,
-			instanceCount: e.slotNodeIds.length,
-			limitViolations: e.limitViolations,
-		};
-	});
-}
+type Slots = Array<Record<string, unknown>>;
 
-// --- Mock builders ---
-function slotNode(id: string, propKey: string, opts: { name?: string; limitViolations?: string[] } = {}) {
+/** The plugin over a fresh file, and the slots each command gives for a node. */
+async function start() {
+	const file = fakeSlots();
+	const plugin = await loadWholePlugin({ figma: file.figma });
+	const run = async (type: string, msg: Record<string, unknown> = {}) => {
+		plugin.posted.length = 0;
+		await plugin.send({ type, requestId: "r1", ...msg });
+		const reply = plugin.posted[0];
+		if (reply.success === false) throw new Error(reply.error);
+		return reply.data;
+	};
 	return {
-		type: "SLOT",
-		id,
-		name: opts.name || "Slot",
-		componentPropertyReferences: { slotContentId: propKey },
-		limitViolations: opts.limitViolations || [],
+		...file,
+		run,
+		analyzed: async (set: any): Promise<Slots> => (await run("ANALYZE_COMPONENT_SET", { nodeId: set.id })).slots,
+		deep: async (node: any): Promise<Slots | undefined> => (await run("DEEP_GET_COMPONENT", { nodeId: node.id, depth: 3 })).slots,
+		listed: async (node: any): Promise<Slots | undefined> => {
+			const { components, componentSets } = await run("GET_LOCAL_COMPONENTS");
+			return [...components, ...componentSets].find((c: any) => c.nodeId === node.id).slots;
+		},
 	};
 }
 
-describe("extractSlots", () => {
-	it("extracts a single slot's contract from a non-variant component", () => {
-		const sn = slotNode("10:1", "Slot#5943:0");
-		const node = {
-			type: "COMPONENT",
-			parent: { type: "PAGE" },
-			componentPropertyDefinitions: {
-				"Slot#5943:0": { type: "SLOT", description: null, preferredValues: [] },
-			},
-			findAllWithCriteria: () => [sn],
-		};
-		const slots = extractSlots(node);
-		expect(slots).toHaveLength(1);
-		expect(slots[0]).toMatchObject({
-			name: "Slot",
-			propertyName: "Slot#5943:0",
-			instanceCount: 1,
-			limitViolations: [],
-		});
+describe("a main component's slots in analysis", () => {
+	it("a component's slot, with its description and the components it prefers", async () => {
+		const { component, deep, listed } = await start();
+		const card = component("Card");
+		const slot = card.createSlot();
+		slot.name = "Body";
+		const key = slot.componentPropertyReferences.slotContentId;
+		const preferredValues = [{ type: "COMPONENT", key: "abc" }];
+		Object.assign(card.definitions[key], { description: "Card body content", preferredValues });
+		const expected = [{ name: "Body", propertyName: key, description: "Card body content", preferredValues, slotSettings: null, slotLayerCount: 1 }];
+		expect(await deep(card)).toEqual(expected);
+		expect(await listed(card)).toEqual(expected);
 	});
 
-	it("surfaces preferredValues and description", () => {
-		const node = {
-			type: "COMPONENT",
-			parent: { type: "PAGE" },
-			componentPropertyDefinitions: {
-				"Body#1:0": {
-					type: "SLOT",
-					description: "Card body content",
-					preferredValues: [{ type: "COMPONENT", key: "abc" }],
-				},
-			},
-			findAllWithCriteria: () => [slotNode("9:9", "Body#1:0", { name: "Body" })],
-		};
-		const [slot] = extractSlots(node);
-		expect(slot.description).toBe("Card body content");
-		expect(slot.preferredValues).toHaveLength(1);
-		expect(slot.name).toBe("Body");
+	it("a component without slot properties has none", async () => {
+		const { component, set, deep, listed, analyzed } = await start();
+		const card = component("Card");
+		card.addComponentProperty("Label", "TEXT", "Click");
+		card.addComponentProperty("Disabled", "BOOLEAN", false);
+		expect(await deep(card)).toBeUndefined();
+		expect(await listed(card)).toBeUndefined();
+		expect(await analyzed(set("Button", ["State=rest"]))).toEqual([]);
 	});
 
-	it("returns [] for a component with no slot properties", () => {
-		const node = {
-			type: "COMPONENT",
-			parent: { type: "PAGE" },
-			componentPropertyDefinitions: {
-				"Label#2:0": { type: "TEXT", defaultValue: "Click" },
-				"Disabled#2:1": { type: "BOOLEAN", defaultValue: false },
-			},
-			findAllWithCriteria: () => [],
-		};
-		expect(extractSlots(node)).toEqual([]);
+	it("a variant's own read has none: Figma keeps them on the set", async () => {
+		const { set, deep } = await start();
+		const [rest] = set("Button", ["State=rest"]).children;
+		rest.createSlot();
+		expect(await deep(rest)).toBeUndefined();
 	});
 
-	it("returns [] for a variant component (defs unreadable on variants — the old skip case)", () => {
-		const node = {
-			type: "COMPONENT",
-			parent: { type: "COMPONENT_SET" },
-			// In real Figma this getter throws; the canReadDefs guard means we never touch it.
-			get componentPropertyDefinitions(): any {
-				throw new Error("Can only get component property definitions of a component set or non-variant component");
-			},
-			findAllWithCriteria: () => [],
-		};
-		expect(extractSlots(node)).toEqual([]);
+	it("three variants that share a property are one slot with three layers", async () => {
+		const { set, analyzed, deep, listed } = await start();
+		const button = set("Button", ["State=rest", "State=hover", "State=pressed"]);
+		const [first, ...others] = button.children.map((v: any) => v.createSlot());
+		const key = first.componentPropertyReferences.slotContentId;
+		for (const slot of others) {
+			const own = slot.componentPropertyReferences.slotContentId;
+			slot.componentPropertyReferences = { slotContentId: key };
+			button.deleteComponentProperty(own);
+		}
+		const expected = [{ name: "Slot", propertyName: key, description: null, preferredValues: [], slotSettings: null, slotLayerCount: 3 }];
+		expect(await analyzed(button)).toEqual(expected);
+		expect(await deep(button)).toEqual(expected);
+		expect(await listed(button)).toEqual(expected);
 	});
 
-	it("groups a COMPONENT_SET's per-variant slot nodes by property and aggregates", () => {
-		// A set with the same SLOT property realized in 3 variants; one variant's content
-		// breaks the min limit. Should collapse to ONE slot entry, instanceCount 3.
-		const node = {
-			type: "COMPONENT_SET",
-			parent: { type: "PAGE" },
-			componentPropertyDefinitions: {
-				"Content#7:0": { type: "SLOT", description: null, preferredValues: [] },
-			},
-			findAllWithCriteria: () => [
-				slotNode("a:1", "Content#7:0"),
-				slotNode("a:2", "Content#7:0", { limitViolations: ["BELOW_MIN"] }),
-				slotNode("a:3", "Content#7:0", { limitViolations: ["BELOW_MIN"] }),
-			],
-		};
-		const slots = extractSlots(node);
-		expect(slots).toHaveLength(1);
-		expect(slots[0].instanceCount).toBe(3);
-		expect(slots[0].limitViolations).toEqual(["BELOW_MIN"]); // de-duplicated union
+	it("the slot's settings are there as set, false and null included", async () => {
+		const { set, analyzed } = await start();
+		const button = set("Button", ["State=rest"]);
+		const key = button.children[0].createSlot().componentPropertyReferences.slotContentId;
+		const slotSettings = { minChildren: 1, maxChildren: null, stretchChildOnInsert: false, displayEmptyByDefault: false, allowPreferredValuesOnly: true };
+		button.definitions[key].slotSettings = slotSettings;
+		expect((await analyzed(button))[0]).toMatchObject({ slotSettings, description: null });
 	});
 
-	it("falls back to findAll when findAllWithCriteria is unavailable", () => {
-		const sn = slotNode("z:1", "Slot#1:0");
-		const node = {
-			type: "COMPONENT",
-			parent: { type: "PAGE" },
-			componentPropertyDefinitions: {
-				"Slot#1:0": { type: "SLOT", description: null, preferredValues: [] },
-			},
-			findAllWithCriteria: () => {
-				throw new Error("criteria search unsupported");
-			},
-			findAll: (pred: (n: any) => boolean) => [sn].filter(pred),
-		};
-		const slots = extractSlots(node);
-		expect(slots).toHaveLength(1);
-		expect(slots[0].instanceCount).toBe(1);
+	it("a property no slot uses is listed with no layers, under its own name", async () => {
+		const { set, analyzed } = await start();
+		const button = set("Button", ["State=rest"]);
+		const key = button.addComponentProperty("Tag #1", "SLOT", "");
+		expect(await analyzed(button)).toEqual([expect.objectContaining({ name: "Tag #1", propertyName: key, slotLayerCount: 0 })]);
 	});
 
-	it("ignores non-component nodes", () => {
-		expect(extractSlots({ type: "FRAME" })).toEqual([]);
-		expect(extractSlots({ type: "INSTANCE" })).toEqual([]);
+	it("a nested instance's slot isn't the component's", async () => {
+		const { component, set, analyzed } = await start();
+		const badge = component("Badge");
+		badge.createSlot();
+		const button = set("Button", ["State=rest"]);
+		const own = button.children[0].createSlot();
+		badge.createInstance().put(button.children[0]);
+		expect(await analyzed(button)).toEqual([expect.objectContaining({ propertyName: own.componentPropertyReferences.slotContentId, slotLayerCount: 1 })]);
+	});
+
+	it("a frame bound in this run is one of the slot's layers", async () => {
+		const { set, frame, analyzed } = await start();
+		const button = set("Button", ["State=rest"]);
+		const key = button.addComponentProperty("Area", "SLOT", "");
+		frame("Area", button.children[0]).componentPropertyReferences = { slotContentId: key };
+		expect(await analyzed(button)).toEqual([expect.objectContaining({ name: "Area", slotLayerCount: 1 })]);
+	});
+
+	it("nothing promises limits a main component doesn't have", async () => {
+		const { set, run } = await start();
+		const button = set("Button", ["State=rest"]);
+		const key = button.children[0].createSlot().componentPropertyReferences.slotContentId;
+		button.definitions[key].slotSettings = { minChildren: 1, maxChildren: null };
+		const analysis = await run("ANALYZE_COMPONENT_SET", { nodeId: button.id });
+		expect(JSON.stringify(analysis)).not.toMatch(/limitViolations|instanceCount/);
+		expect(analysis.ai_instruction).toContain(
+			"preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance's content breaks them is in figma_get_slots on that instance.",
+		);
+	});
+});
+
+describe("the tools that carry a component's slots out", () => {
+	async function sharedSlot() {
+		const file = fakeSlots();
+		const tools = await joinedTools(file.figma);
+		const button = file.set("Button", ["State=rest"]);
+		const key = button.children[0].createSlot().componentPropertyReferences.slotContentId;
+		button.definitions[key].slotSettings = { minChildren: 1, maxChildren: 2 };
+		const slots = [{ name: "Slot", propertyName: key, description: null, preferredValues: [], slotSettings: { minChildren: 1, maxChildren: 2 }, slotLayerCount: 1 }];
+		return { ...tools, button, slots };
+	}
+
+	it("figma_analyze_component_set", async () => {
+		const { call, button, slots } = await sharedSlot();
+		expect((await call("figma_analyze_component_set", { nodeId: button.id })).analysis.slots).toEqual(slots);
+	});
+
+	it("figma_get_component_for_development_deep", async () => {
+		const { call, button, slots } = await sharedSlot();
+		expect((await call("figma_get_component_for_development_deep", { nodeId: button.id })).component.slots).toEqual(slots);
+	});
+
+	it.each(["figma_analyze_component_set", "figma_get_component_for_development_deep"])("%s passes the plugin's error on", async (tool) => {
+		const { call } = await sharedSlot();
+		expect(await call(tool, { nodeId: "9:9" })).toMatchObject({ isError: true, message: expect.stringMatching(/not found/i) });
 	});
 });

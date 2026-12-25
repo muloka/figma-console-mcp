@@ -188,10 +188,11 @@ function serializeCollection(c) {
 
 // Helper to extract a component's SLOT contract (Figma slots, GA June 2026).
 // A slot is part of a component's public API: a named region that accepts freeform
-// content, optionally constrained to preferred component values, with min/max limit
-// violations surfaced on the slot node. Only non-variant COMPONENT and COMPONENT_SET
-// nodes expose componentPropertyDefinitions — reading them on a variant throws, which
-// is why older traversal code caught the error and skipped slot sublayers entirely.
+// content, with preferred components and settings such as a minimum and a maximum.
+// Figma doesn't enforce those, and says which ones the content breaks only on an
+// instance's slot, so that's in GET_SLOTS and not here. Only a set and a component
+// that isn't a variant have componentPropertyDefinitions: reading them on a variant
+// throws.
 function extractSlots(node) {
   function canReadDefs(n) {
     if (n.type === 'COMPONENT_SET') return true;
@@ -201,51 +202,20 @@ function extractSlots(node) {
   if (!canReadDefs(node)) return [];
   var defs;
   try { defs = node.componentPropertyDefinitions; } catch (e) { return []; }
-  if (!defs) return [];
-  var byProp = {};
-  for (var k in defs) {
-    if (defs[k] && defs[k].type === 'SLOT') {
-      byProp[k] = {
-        propertyName: k,
-        description: defs[k].description || null,
-        preferredValues: (defs[k].preferredValues || []).slice(),
-        slotNodeIds: [],
-        slotNames: [],
-        limitViolations: []
-      };
-    }
-  }
-  if (Object.keys(byProp).length === 0) return [];
-  // Link each SLOT child node (which carries limitViolations) back to its property
-  // via componentPropertyReferences.slotContentId. A COMPONENT_SET has one SLOT node
-  // per variant pointing at the same property, so results are grouped by property.
-  var slotNodes = [];
-  try { slotNodes = node.findAllWithCriteria({ types: ['SLOT'] }); }
-  catch (e) {
-    try { slotNodes = node.findAll(function(n) { return n.type === 'SLOT'; }); } catch (e2) { slotNodes = []; }
-  }
-  for (var i = 0; i < slotNodes.length; i++) {
-    var sn = slotNodes[i];
-    var refs = sn.componentPropertyReferences || {};
-    var pk = refs.slotContentId;
-    var entry = (pk && byProp[pk]) ? byProp[pk] : null;
-    if (!entry) {
-      entry = byProp[pk || sn.id] = { propertyName: pk || null, description: null, preferredValues: [], slotNodeIds: [], slotNames: [], limitViolations: [] };
-    }
-    entry.slotNodeIds.push(sn.id);
-    if (entry.slotNames.indexOf(sn.name) === -1) entry.slotNames.push(sn.name);
-    var lv = sn.limitViolations || [];
-    for (var j = 0; j < lv.length; j++) { if (entry.limitViolations.indexOf(lv[j]) === -1) entry.limitViolations.push(lv[j]); }
-  }
-  return Object.keys(byProp).map(function(key) {
-    var e = byProp[key];
+  var keys = Object.keys(defs || {}).filter(function(key) { return defs[key] && defs[key].type === 'SLOT'; });
+  if (keys.length === 0) return [];
+  // A set has one slot layer per variant on the same property only when its
+  // variants share that property. Otherwise each variant's slot has its own.
+  var layers = ownSlotsIn(node).map(function(slot) { return { name: slot.name, key: slotKeyOf(slot) }; });
+  return keys.map(function(key) {
+    var linked = layers.filter(function(layer) { return layer.key === key; });
     return {
-      name: e.slotNames[0] || e.propertyName,
-      propertyName: e.propertyName,
-      description: e.description,
-      preferredValues: e.preferredValues,
-      instanceCount: e.slotNodeIds.length,
-      limitViolations: e.limitViolations
+      name: linked.length ? linked[0].name : propertyNameOf(key),
+      propertyName: key,
+      description: defs[key].description || null,
+      preferredValues: (defs[key].preferredValues || []).slice(),
+      slotSettings: defs[key].slotSettings || null,
+      slotLayerCount: linked.length
     };
   });
 }
@@ -397,14 +367,7 @@ function resolvePropertyName(currentProps, name) {
 // ============================================================================
 
 function serializeSlotsFromNode(rootNode) {
-  var slots = [];
-  if (!rootNode || typeof rootNode.findAllWithCriteria !== 'function') {
-    return slots;
-  }
-
-  var slotNodes = rootNode.findAllWithCriteria({ types: ['SLOT'] });
-  for (var si = 0; si < slotNodes.length; si++) {
-    var slot = slotNodes[si];
+  return slotsIn(rootNode).map(function(slot) {
     var slotInfo = {
       id: slot.id,
       name: slot.name,
@@ -416,23 +379,19 @@ function serializeSlotsFromNode(rootNode) {
       children: []
     };
 
-    try {
-      if (slot.componentPropertyReferences && slot.componentPropertyReferences.slotContentId) {
-        slotInfo.propertyKey = slot.componentPropertyReferences.slotContentId;
-      }
-    } catch (e) { /* ignore */ }
+    try { slotInfo.propertyKey = slotKeyOf(slot); } catch (e) { /* ignore */ }
 
-    try {
-      for (var ci = 0; ci < slot.children.length; ci++) {
-        var ch = slot.children[ci];
-        slotInfo.children.push({ id: ch.id, name: ch.name, type: ch.type });
-      }
-    } catch (e) { /* slot sublayer — skip inaccessible children */ }
+    var children = [];
+    try { children = liveChildren(slot); } catch (e) { /* ignore */ }
+    children.forEach(function(child) {
+      try {
+        slotInfo.children.push({ id: child.id, name: child.name, type: child.type });
+      } catch (e) { /* a child that can't be read doesn't hide the others */ }
+    });
 
-    slots.push(slotInfo);
-  }
-
-  return slots;
+    addSlotLimits(slotInfo, slot);
+    return slotInfo;
+  });
 }
 
 // live-node:begin
@@ -530,6 +489,24 @@ function ownSlotsIn(root) {
 
 function liveChildren(node) {
   return (node.children || []).filter(isThere);
+}
+
+// "Content" for "Content#12:34". A variant property's key is its name.
+function propertyNameOf(key) {
+  var end = key.lastIndexOf('#');
+  return end === -1 ? key : key.slice(0, end);
+}
+
+// Adds to a reply which limits an instance's slot breaks, [] for none. Figma
+// can't say for a layer that became a slot after the plugin was opened, and a
+// main component's slot has none to report.
+function addSlotLimits(reply, slot) {
+  if (!instanceAround(slot)) return;
+  try {
+    var violations = slot.limitViolations;
+    if (violations === undefined) reply.needsReopen = true;
+    else reply.limitViolations = violations;
+  } catch (e) { /* left out */ }
 }
 // slot-nodes:end
 
@@ -1632,7 +1609,7 @@ function tokenRoleOf(name, roles) {
         slots: extractSlots(node),
         stateMachine: stateMachine,
         variants: variantDiffs,
-        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes per state — apply these as CSS pseudo-class or attribute overrides. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot accepts, and limitViolations flags content that breaks the slot\'s min/max rules. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
+        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes per state — apply these as CSS pseudo-class or attribute overrides. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance\'s content breaks them is in figma_get_slots on that instance. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
       };
 
       console.log('🌉 [Desktop Bridge] Component set analysis complete. ' + variants.length + ' variants, ' + Object.keys(stateMachine.cssMapping).length + ' CSS mappings');
@@ -3378,8 +3355,12 @@ function tokenRoleOf(name, roles) {
       var resetSlotNode = await resolveSlotNode(msg);
       // Another command can run between the look-up's answer and this line.
       if (!isSlotNode(resetSlotNode)) throw notASlotError(resetSlotNode);
+      // Figma does nothing on a main component's slot, and doesn't say so.
+      if (!instanceAround(resetSlotNode)) {
+        throw new Error("This slot is in a main component, so there's nothing to reset. figma_reset_slot brings an instance's slot back to this one's content.");
+      }
       if (typeof resetSlotNode.resetSlot !== 'function') {
-        throw new Error('resetSlot() is not available on this node. Ensure Figma Desktop supports Slots (open beta).');
+        throw new Error("This layer became a slot after the plugin was opened, so Figma can't reset it yet.");
       }
 
       resetSlotNode.resetSlot();
@@ -3391,7 +3372,7 @@ function tokenRoleOf(name, roles) {
         slot: {
           id: resetSlotNode.id,
           name: resetSlotNode.name,
-          childCount: resetSlotNode.children ? resetSlotNode.children.length : 0
+          childCount: liveChildren(resetSlotNode).length
         }
       });
     } catch (error) {

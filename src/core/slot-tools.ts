@@ -9,6 +9,9 @@ import { NODE_LOOKUP_TIMEOUT_MS } from "./figma-timeout-error.js";
 
 const logger = createChildLogger({ component: "slot-tools" });
 
+/** The plugin's node object for a layer keeps the type it had when the plugin started. */
+export const REOPEN_NOTE = `This layer became a slot after ${PLUGIN_NAME} was opened, so Figma can't report its limits or reset it yet. Close ${PLUGIN_NAME} in this file and run it again.`;
+
 const SLOT_LAYOUT_MODES = ["NONE", "HORIZONTAL", "VERTICAL"] as const;
 const SLOT_CHILD_NODE_TYPES = [
 	"FRAME",
@@ -109,7 +112,7 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_get_slots",
 		{
-			description: `List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs.`,
+			description: `List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs. On an instance, each slot also has limitViolations, the limits its content breaks, or needsReopen when Figma can't say yet.`,
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				nodeId: z
@@ -130,7 +133,11 @@ export function registerSlotTools(
 					content: [
 						{
 							type: "text" as const,
-							text: JSON.stringify({ success: true, ...(result.data ?? {}) }),
+							text: JSON.stringify({
+								success: true,
+								...(result.data ?? {}),
+								note: result.data?.slots?.some((slot: { needsReopen?: boolean }) => slot.needsReopen) ? REOPEN_NOTE : undefined,
+							}),
 						},
 					],
 				};
@@ -292,12 +299,14 @@ export function registerSlotTools(
 				};
 			} catch (error) {
 				logger.error({ error }, "figma_reset_slot failed");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify({
-								error: error instanceof Error ? error.message : String(error),
+								error: errorText,
+								hint: errorText.includes("became a slot after the plugin was opened") ? REOPEN_NOTE : undefined,
 							}),
 						},
 					],

@@ -5,6 +5,8 @@
  */
 import { fakeSlots } from "./helpers/fake-slots";
 import { joinedTools } from "./helpers/joined-tools";
+import { PLUGIN_NAME } from "../src/core/plugin-name";
+import { REOPEN_NOTE } from "../src/core/slot-tools";
 
 async function start() {
 	const file = fakeSlots();
@@ -269,5 +271,119 @@ describe("what counts as a slot", () => {
 		expect(await call("figma_reset_slot", { slotId: inInstance.id })).toMatchObject({ isError: true, error: expect.stringContaining("not a SLOT any more") });
 		expect(reset).not.toHaveBeenCalled();
 		expect(names(inInstance)).toEqual(["Default", "Mine"]);
+	});
+});
+
+describe("slot reads", () => {
+	/** A Card whose slot `Body` holds `Default`, and an instance of it. */
+	async function card() {
+		const t = await start();
+		const main = t.component("Card");
+		const body = main.createSlot();
+		body.name = "Body";
+		const inherited = t.rect("Default", body);
+		const instance = main.createInstance();
+		return { ...t, main, body, inherited, instance, slot: slotsOf(instance)[0], key: body.componentPropertyReferences.slotContentId };
+	}
+	const throwsOnName = (node: any) =>
+		Object.defineProperty(node, "name", {
+			get() {
+				throw new Error("in get_name: The node does not exist");
+			},
+		});
+
+	it("one bad child doesn't drop the rest", async () => {
+		const { call, instance, slot, rect } = await card();
+		slot.children[0].vanish();
+		const [first, bad, hidden] = ["First", "Bad", "Hidden"].map((name) => rect(name, slot));
+		throwsOnName(bad);
+		hidden.visible = false;
+		expect(slot.children).toHaveLength(4);
+		const { slots } = await call("figma_get_slots", { nodeId: instance.id });
+		expect(slots[0].children).toEqual([
+			{ id: first.id, name: "First", type: "RECTANGLE" },
+			{ id: hidden.id, name: "Hidden", type: "RECTANGLE" },
+		]);
+	});
+
+	it("a reset counts the children that are there", async () => {
+		const { call, childOf, body, instance, slot, rect } = await card();
+		rect("Own", slot);
+		rect("Later", body);
+		expect(await call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: false, slot: { id: slot.id, name: "Body", childCount: 1 } });
+		expect(slot.children).toHaveLength(2);
+		expect((await childOf(instance, slot)).childCount).toBe(1);
+		expect((await call("figma_get_slots", { nodeId: instance.id })).slots[0].children.map((c: any) => c.name)).toEqual(["Later"]);
+	});
+
+	it.each([
+		["nothing broken", {}, 1, []],
+		["too few", { minChildren: 2, maxChildren: null }, 1, ["BELOW_MIN"]],
+		["too many", { minChildren: null, maxChildren: 2 }, 3, ["ABOVE_MAX"]],
+		["not a preferred component", { allowPreferredValuesOnly: true }, 1, ["HAS_NON_PREFERRED"]],
+	])("limits are read on an instance: %s", async (_, slotSettings, count, limitViolations) => {
+		const { call, main, instance, slot, rect, key } = await card();
+		main.definitions[key].slotSettings = slotSettings;
+		while (slot.children.length < count) rect("Own", slot);
+		const reply = await call("figma_get_slots", { nodeId: instance.id });
+		expect(reply.slots).toEqual([expect.objectContaining({ id: slot.id, propertyKey: key, limitViolations })]);
+		expect(reply.slots[0]).not.toHaveProperty("needsReopen");
+		expect(reply).not.toHaveProperty("note");
+	});
+
+	it("a main component's own slots have no limits to report, and a nested instance's does", async () => {
+		const { call, main, instance, set, slot } = await card();
+		const outer = set("Page", ["State=rest"]);
+		const [variant] = outer.children;
+		const own = variant.createSlot();
+		instance.put(variant);
+		for (const nodeId of [variant.id, outer.id]) {
+			const { slots } = await call("figma_get_slots", { nodeId });
+			expect(slots.map((s: any) => [s.id, s.limitViolations])).toEqual([[own.id, undefined], [slot.id, []]]);
+			expect(slots[0]).not.toHaveProperty("needsReopen");
+		}
+		expect((await call("figma_get_slots", { nodeId: main.id })).slots[0]).not.toHaveProperty("limitViolations");
+	});
+
+	it("a slot from this run says to reopen the plugin, and can't be reset", async () => {
+		const { call, nextRun, component, frame, rect } = await start();
+		const main = component("Card");
+		const area = frame("Area", main);
+		rect("Inside", area);
+		const instance = main.createInstance();
+		bind(main, area, "Area");
+		const [slot] = slotsOf(instance);
+
+		const reply = await call("figma_get_slots", { nodeId: instance.id });
+		expect(reply).toMatchObject({ isError: false, note: REOPEN_NOTE, slots: [{ id: slot.id, needsReopen: true }] });
+		expect(reply.slots[0]).not.toHaveProperty("limitViolations");
+		expect(REOPEN_NOTE).toContain(PLUGIN_NAME);
+		expect(await call("figma_reset_slot", { slotId: slot.id })).toEqual({
+			isError: true,
+			error: "This layer became a slot after the plugin was opened, so Figma can't reset it yet.",
+			hint: REOPEN_NOTE,
+		});
+
+		nextRun();
+		const later = await call("figma_get_slots", { nodeId: instance.id });
+		expect(later.slots[0]).toMatchObject({ limitViolations: [] });
+		expect(later).not.toHaveProperty("note");
+		expect(await call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: false });
+	});
+
+	it.each([["made with createSlot()", false], ["bound in this run", true]])("a main component's slot isn't reset: %s", async (_, bound) => {
+		const { call, picture, main, body, frame } = await card();
+		const slot = bound ? frame("Area", main) : body;
+		if (bound) bind(main, slot, "Area");
+		const reset = jest.fn();
+		Object.defineProperty(slot, "resetSlot", { get: () => (bound ? undefined : reset) });
+		const before = picture();
+		const reply = await call("figma_reset_slot", { slotId: slot.id });
+		expect(reply).toEqual({
+			isError: true,
+			error: "This slot is in a main component, so there's nothing to reset. figma_reset_slot brings an instance's slot back to this one's content.",
+		});
+		expect(reset).not.toHaveBeenCalled();
+		expect(picture()).toBe(before);
 	});
 });
