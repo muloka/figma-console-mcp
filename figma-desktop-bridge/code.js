@@ -587,6 +587,7 @@ function tokenRoleOf(name, roles) {
   // EXECUTE_CODE - Arbitrary code execution (Power Tool)
   // ============================================================================
   async function handleExecuteCode(msg) {
+    var timer;
     try {
       console.log('🌉 [Desktop Bridge] Executing code, length:', msg.code.length);
 
@@ -602,16 +603,21 @@ function tokenRoleOf(name, roles) {
 
       // Execute with timeout
       var timeoutMs = msg.timeout || 5000;
+      var codePromise;
       var timeoutPromise = new Promise(function(_, reject) {
-        setTimeout(function() {
+        timer = setTimeout(function() {
+          // The script is still running. Its undo step closes with the reply
+          // below, so what it does from now on needs a commit of its own when
+          // it ends. The watch starts here because this only runs when the
+          // time limit won, and nothing that fails later can skip it.
+          if (commandWrites(msg)) codePromise.then(writeEnded, writeEnded);
           reject(new Error('Execution timed out after ' + timeoutMs + 'ms'));
         }, timeoutMs);
       });
 
-      var codePromise;
       try {
         // eval returns the Promise from the async IIFE
-        codePromise = eval(wrappedCode);
+        codePromise = evalScript(wrappedCode);
       } catch (syntaxError) {
         // Log the actual syntax error message
         var syntaxErrorMsg = syntaxError && syntaxError.message ? syntaxError.message : String(syntaxError);
@@ -706,7 +712,17 @@ function tokenRoleOf(name, roles) {
           fileKey: figma.fileKey || null
         }
       });
+    } finally {
+      // A script that ended in time leaves no timer behind
+      if (timer !== undefined) clearTimeout(timer);
     }
+  }
+
+  // A direct eval sees the variables around it. In here that's only the
+  // script's own text, so a script that forgets to declare `timer` or `msg`
+  // gets an error instead of the command's variable.
+  function evalScript(source) {
+    return eval(source);
   }
 
   // ============================================================================

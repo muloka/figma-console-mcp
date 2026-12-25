@@ -201,3 +201,144 @@ describe("a commit that can't be made", () => {
 		expect(logs).toEqual([]);
 	});
 });
+
+describe("a script and its time limit", () => {
+	const unhandled: unknown[] = [];
+	const note = (reason: unknown) => unhandled.push(reason);
+	const settled = () => new Promise((resolve) => setImmediate(resolve));
+	const TIMED_OUT = "Error: Execution timed out after 5000ms";
+
+	beforeAll(() => {
+		process.on("unhandledRejection", note);
+	});
+	beforeEach(() => {
+		unhandled.length = 0;
+	});
+	afterEach(async () => {
+		await settled();
+		expect(unhandled).toEqual([]);
+	});
+	afterAll(() => {
+		process.off("unhandledRejection", note);
+	});
+
+	/** The plugin on a clock that only moves when told to. A script waits with `await figma.held;`. */
+	async function loadWithClock(figma: Record<string, unknown> = {}) {
+		const timers = new Map<number, () => void>();
+		let last = 0;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const plugin = await loadWholePlugin({
+			figma: { ...figma, held },
+			setTimeout: (fn) => {
+				timers.set(++last, fn);
+				return last;
+			},
+			clearTimeout: (id) => {
+				timers.delete(id as number);
+			},
+		});
+		timers.clear();
+		return {
+			plugin,
+			timers,
+			/** Runs every timer that's still set. */
+			fire: () => {
+				for (const [id, fn] of [...timers]) {
+					timers.delete(id);
+					fn();
+				}
+			},
+			release: async () => {
+				release();
+				await settled();
+			},
+			run: (code: string) => plugin.send({ type: "EXECUTE_CODE", requestId: "s1", code }),
+		};
+	}
+
+	it.each([
+		["works", "await figma.held; return 1;"],
+		["throws", "await figma.held; throw new Error('too late');"],
+	])("ends late, and %s: a second commit, and no second reply", async (_how, code) => {
+		const { plugin, fire, release, run } = await loadWithClock();
+		const sent = run(code);
+		fire();
+		await sent;
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo"]);
+		expect(plugin.posted[0]).toMatchObject({ requestId: "s1", success: false, error: TIMED_OUT });
+		await release();
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo", "commitUndo"]);
+	});
+
+	it.each([
+		["works", "return 1;", undefined],
+		["throws an error of its own that reads like a time-out", "throw new Error('Execution timed out after 5000ms');", TIMED_OUT],
+		["can't be parsed", "return );", expect.stringMatching(/^Syntax error: /)],
+	])("in time, a script that %s leaves no timer, and nothing happens later", async (_how, code, error) => {
+		const { plugin, timers, fire, run } = await loadWithClock();
+		await run(code);
+		expect(plugin.posted[0].error).toEqual(error);
+		expect(timers.size).toBe(0);
+		fire();
+		await settled();
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo"]);
+	});
+
+	it.each(["EXECUTE_CODE_RESULT", "CONSOLE_CAPTURE"])(
+		"a %s that can't be posted at the time-out doesn't lose the second commit",
+		async (type) => {
+			const { plugin, fire, release, run } = await loadWithClock();
+			const post = plugin.figma.ui.postMessage;
+			const sent = run("await figma.held; return 1;");
+			plugin.figma.ui.postMessage = (message: any) => {
+				if (message.type === type) throw new Error("the window is gone");
+				post(message);
+			};
+			fire();
+			await expect(sent).rejects.toThrow("the window is gone");
+			expect(commits(plugin)).toBe(1);
+			plugin.figma.ui.postMessage = post;
+			await release();
+			expect(commits(plugin)).toBe(2);
+		},
+	);
+
+	it.each([
+		["timer", "timer = 1;"],
+		["codePromise", "codePromise = null;"],
+		["timeoutMs", "timeoutMs = 1;"],
+		["msg", "msg.readOnly = true;"],
+	])("a script can't reach the plugin's own %s", async (name, code) => {
+		const { plugin, run } = await loadWithClock();
+		await run(code);
+		expect(plugin.posted[0]).toMatchObject({ success: false, error: `ReferenceError: ${name} is not defined` });
+		expect(commits(plugin)).toBe(1);
+	});
+
+	it("a rename while the script is still running commits for itself", async () => {
+		const { plugin, fire, release, run } = await loadWithClock(withNode());
+		const sent = run("await figma.held; return 1;");
+		fire();
+		await sent;
+		expect(commits(plugin)).toBe(1);
+		await plugin.send(rename());
+		expect(commits(plugin)).toBe(2);
+		await release();
+		expect(commits(plugin)).toBe(3);
+		expect(plugin.posted.map((m) => m.requestId)).toEqual(["s1", "r1"]);
+	});
+
+	it("a script that never ends stops nothing", async () => {
+		const { plugin, fire, run } = await loadWithClock(withNode());
+		const sent = run("await new Promise(() => {});");
+		fire();
+		await sent;
+		await plugin.send(rename("r1"));
+		await plugin.send(rename("r2"));
+		expect(plugin.posted.map((m) => m.requestId)).toEqual(["s1", "r1", "r2"]);
+		expect(commits(plugin)).toBe(3);
+	});
+});
