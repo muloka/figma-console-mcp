@@ -6995,10 +6995,108 @@ var COMMAND_HANDLERS = new Map([
   ['GET_TEXT_STYLES', handleGetTextStyles],
 ]);
 
+// What each command does, in the same order: 'write' can change the file,
+// 'read' only looks at it, and 'window' only touches the plugin's window.
+// A write is its own undo step (see figma.ui.onmessage). A command missing
+// from here counts as a write.
+var COMMAND_KINDS = new Map([
+  ['EXECUTE_CODE', 'write'],
+  ['UPDATE_VARIABLE', 'write'],
+  ['CREATE_VARIABLE', 'write'],
+  ['CREATE_VARIABLE_COLLECTION', 'write'],
+  ['DELETE_VARIABLE', 'write'],
+  ['DELETE_VARIABLE_COLLECTION', 'write'],
+  ['RENAME_VARIABLE', 'write'],
+  ['SET_VARIABLE_DESCRIPTION', 'write'],
+  ['ADD_MODE', 'write'],
+  ['RENAME_MODE', 'write'],
+  ['REFRESH_VARIABLES', 'read'],
+  ['GET_COMPONENT', 'read'],
+  ['ANALYZE_COMPONENT_SET', 'read'],
+  ['DEEP_GET_COMPONENT', 'read'],
+  ['GET_LOCAL_COMPONENTS', 'read'],
+  ['INSTANTIATE_COMPONENT', 'write'],
+  ['CREATE_COMPONENT_SET', 'write'],
+  ['SET_NODE_DESCRIPTION', 'write'],
+  ['GET_ANNOTATIONS', 'read'],
+  ['SET_ANNOTATIONS', 'write'],
+  ['GET_ANNOTATION_CATEGORIES', 'read'],
+  ['ADD_COMPONENT_PROPERTY', 'write'],
+  ['EDIT_COMPONENT_PROPERTY', 'write'],
+  ['DELETE_COMPONENT_PROPERTY', 'write'],
+  ['CREATE_SLOT', 'write'],
+  ['GET_SLOTS', 'read'],
+  ['APPEND_TO_SLOT', 'write'],
+  ['RESET_SLOT', 'write'],
+  ['RESIZE_NODE', 'write'],
+  ['MOVE_NODE', 'write'],
+  ['SET_IMAGE_FILL', 'write'],
+  ['SET_NODE_OPACITY', 'write'],
+  ['SET_NODE_CORNER_RADIUS', 'write'],
+  ['CLONE_NODE', 'write'],
+  ['DELETE_NODE', 'write'],
+  ['RENAME_NODE', 'write'],
+  ['SET_TEXT_CONTENT', 'write'],
+  ['CREATE_CHILD_NODE', 'write'],
+  ['CAPTURE_SCREENSHOT', 'read'],
+  ['GET_FILE_INFO', 'read'],
+  ['RESIZE_UI', 'window'],
+  ['GET_UI_PREFS', 'window'],
+  ['SET_UI_PREFS', 'window'],
+  ['RELOAD_UI', 'window'],
+  ['SET_INSTANCE_PROPERTIES', 'write'],
+  ['LINT_DESIGN', 'read'],
+  ['AUDIT_COMPONENT_ACCESSIBILITY', 'read'],
+  ['CREATE_STICKY', 'write'],
+  ['CREATE_STICKIES', 'write'],
+  ['CREATE_CONNECTOR', 'write'],
+  ['CREATE_SECTION', 'write'],
+  ['CREATE_SHAPE_WITH_TEXT', 'write'],
+  ['CREATE_TABLE', 'write'],
+  ['CREATE_CODE_BLOCK', 'write'],
+  ['GET_BOARD_CONTENTS', 'read'],
+  ['GET_CONNECTIONS', 'read'],
+  ['GET_TEXT_STYLES', 'read'],
+]);
+
+// Whether a command can change the file.
+function commandWrites(msg) {
+  var kind = COMMAND_KINDS.get(msg.type);
+  return kind !== 'read' && kind !== 'window';
+}
+
+// A write has ended: close its undo step, so one Ctrl+Z takes back one command
+// and not everything since the plugin was opened (#90). commitUndo() closes
+// whatever is open, so two writes that overlap can share a step or be split
+// between two. That's accepted: a queue would hold every write behind a script
+// that never ends, and a count of running writes would stop committing for good.
+//
+// Nothing gets out of here, not even an error from the log. In the dispatcher's
+// `finally` it would replace the command's own error.
+function writeEnded() {
+  // In Dev Mode the call always throws, so there's nothing to report.
+  if (figma.editorType === 'dev') return;
+  try {
+    figma.commitUndo();
+  } catch (error) {
+    try {
+      console.warn('🌉 [Desktop Bridge] figma.commitUndo() failed, so this change shares its undo step with the next one:', error);
+    } catch (logError) {
+      // The window is gone, and the log with it
+    }
+  }
+}
+
 // Listen for requests from UI (e.g., component data requests, write operations)
 figma.ui.onmessage = async (msg) => {
   var handler = COMMAND_HANDLERS.get(msg.type);
-  if (handler) await handler(msg);
+  if (!handler) return;
+  var writes = commandWrites(msg);
+  try {
+    await handler(msg);
+  } finally {
+    if (writes) writeEnded();
+  }
 };
 
 // selection-snapshot:begin

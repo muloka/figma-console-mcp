@@ -15,6 +15,10 @@ export interface WholePlugin {
 	figma: any;
 	/** Messages to the window since load, without CONSOLE_CAPTURE. */
 	posted: any[];
+	/** What happened since load, in order: each message's `type`, without CONSOLE_CAPTURE, and "commitUndo" for each call. */
+	events: string[];
+	/** The live COMMAND_KINDS: each command, and whether it writes, reads or only touches the window. */
+	kinds: Map<string, string>;
 	/** Sends a message through `figma.ui.onmessage`; settles with the command. */
 	send(msg: Record<string, unknown>): Promise<void>;
 	/** Runs the listeners registered with `figma.on`. */
@@ -22,8 +26,10 @@ export interface WholePlugin {
 }
 
 export interface WholePluginOptions {
-	/** Laid over the default fake. `ui` can't be replaced. */
+	/** Laid over the default fake. `ui` can't be replaced. A `commitUndo` here is called after the call is noted in `events`. */
 	figma?: Record<string, unknown>;
+	/** Called with every message to the window except CONSOLE_CAPTURE, start-up's included. */
+	onPost?: (message: any) => void;
 	setTimeout?: (fn: () => void, ms: number) => unknown;
 	clearTimeout?: (id: unknown) => void;
 }
@@ -38,9 +44,11 @@ function unrefTimeout(fn: () => void, ms: number): unknown {
 	return timer;
 }
 
-/** Runs code.js, waits for start-up to settle, and starts `posted` empty. */
+/** Runs code.js, waits for start-up to settle, and starts `posted` and `events` empty. */
 export async function loadWholePlugin(options: WholePluginOptions = {}): Promise<WholePlugin> {
 	const posted: any[] = [];
+	const events: string[] = [];
+	const commitUndo = options.figma?.commitUndo as (() => void) | undefined;
 	const listeners = new Map<string, Array<(payload?: unknown) => void>>();
 	const page = { id: "0:1", type: "PAGE", name: "Page 1", selection: [], children: [], loadAsync: async () => {} };
 	const figma: any = {
@@ -61,28 +69,39 @@ export async function loadWholePlugin(options: WholePluginOptions = {}): Promise
 			listeners.set(event, [...(listeners.get(event) ?? []), listener]);
 		},
 		...options.figma,
+		commitUndo: () => {
+			events.push("commitUndo");
+			commitUndo?.();
+		},
 		ui: {
 			onmessage: undefined,
 			resize: () => {},
 			postMessage: (message: any) => {
-				if (message?.type !== "CONSOLE_CAPTURE") posted.push(message);
+				if (message?.type === "CONSOLE_CAPTURE") return;
+				posted.push(message);
+				events.push(message?.type);
+				options.onPost?.(message);
 			},
 		},
 	};
 	// A new object each time: code.js replaces all five methods.
 	const quiet = { log: () => {}, info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
-	new Function("figma", "__html__", "console", "setTimeout", "clearTimeout", `"use strict";\n${codeJs}`)(
-		figma,
-		"<html></html>",
-		quiet,
-		options.setTimeout ?? unrefTimeout,
-		options.clearTimeout ?? clearTimeout,
-	);
+	const { kinds } = new Function(
+		"figma",
+		"__html__",
+		"console",
+		"setTimeout",
+		"clearTimeout",
+		`"use strict";\n${codeJs}\nreturn { kinds: COMMAND_KINDS };`,
+	)(figma, "<html></html>", quiet, options.setTimeout ?? unrefTimeout, options.clearTimeout ?? clearTimeout);
 	await new Promise((resolve) => setImmediate(resolve));
 	posted.length = 0;
+	events.length = 0;
 	return {
 		figma,
 		posted,
+		events,
+		kinds,
 		send: async (msg) => {
 			await figma.ui.onmessage(msg);
 		},
