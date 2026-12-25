@@ -683,3 +683,152 @@ describe("figma_create_slot", () => {
 		expect((await create(variants[0], { name: "Footer" })).note).toBe(shared(unused));
 	});
 });
+
+describe("figma_add_slot_property", () => {
+	/** A set with a slot `Content` on `rest`, and a frame `Area` holding `Inside` on `pressed`. */
+	async function card() {
+		const t = await start();
+		const set = t.set("Card", ["State=rest", "State=pressed"]);
+		const [rest, pressed] = set.children as any[];
+		const slot = rest.createSlot();
+		slot.name = "Content";
+		const area = t.frame("Area", pressed);
+		t.rect("Inside", area);
+		return {
+			...t,
+			set,
+			rest,
+			pressed,
+			slot,
+			area,
+			key: slot.componentPropertyReferences.slotContentId as string,
+			add: (nodeId: string, args: Record<string, unknown>) => t.call("figma_add_slot_property", { nodeId, ...args }),
+			slotKeys: (owner: any = set) => Object.keys(owner.definitions).filter((k) => owner.definitions[k].type === "SLOT"),
+		};
+	}
+
+	it.each([["the set's ID", "set"], ["the variant's ID", "pressed"]] as const)("a frame joins a property, given %s", async (_, target) => {
+		const t = await card();
+		const visible = t.set.addComponentProperty("Shown", "BOOLEAN", true);
+		t.area.componentPropertyReferences = { visible };
+		const reply = await t.add(t[target].id, { frameNodeId: t.area.id, propertyKey: t.key });
+		expect(reply).toMatchObject({ isError: false, result: { propertyKey: t.key, frameId: t.area.id, frameName: "Content", shared: true } });
+		expect(t.slotKeys()).toEqual([t.key]);
+		expect(t.area.componentPropertyReferences).toEqual({ visible, slotContentId: t.key });
+		expect(slotsOf(t.pressed)).toEqual([t.area]);
+		expect(names(t.area)).toEqual(["Inside"]);
+	});
+
+	it.each([["a set", "set"], ["a variant, on its set", "pressed"], ["a standalone component", "lone"]])("a new property still works: %s", async (_, target) => {
+		const t = await card();
+		const lone = t.component("Lone");
+		const area = target === "lone" ? t.frame("Area", lone) : t.area;
+		const node = { set: t.set, pressed: t.pressed, lone }[target] as any;
+		const owner = target === "lone" ? lone : t.set;
+		const preferredValues = [{ type: "COMPONENT", key: "abc" }];
+		const before = t.slotKeys(owner);
+		const { isError, result } = await t.add(node.id, { frameNodeId: area.id, propertyName: "Body", description: "Main", preferredValues });
+		expect(isError).toBe(false);
+		expect(result).toEqual({ propertyKey: expect.stringMatching(/^Body#/), frameId: area.id, frameName: "Body", shared: false });
+		expect(t.slotKeys(owner)).toEqual([...before, result.propertyKey]);
+		expect(owner.definitions[result.propertyKey]).toMatchObject({ description: "Main", preferredValues });
+		expect(area.componentPropertyReferences.slotContentId).toBe(result.propertyKey);
+	});
+
+	it("a variant that holds an instance of another one can still join", async () => {
+		const t = await card();
+		t.rest.createInstance().put(t.pressed);
+		expect(slotsOf(t.pressed)).toHaveLength(1);
+		expect(await t.add(t.set.id, { frameNodeId: t.area.id, propertyKey: t.key })).toMatchObject({ isError: false, result: { shared: true } });
+	});
+
+	describe("refused, and nothing changes", () => {
+		type Card = Awaited<ReturnType<typeof card>>;
+		const REFUSED: Array<[string, (t: Card) => Record<string, unknown>, (t: Card) => string]> = [
+			["a slot, with a key", (t) => ({ frameNodeId: t.slot.id, propertyKey: t.key }), (t) => `Frame ${t.slot.id} is already a slot, on "${t.key}".`],
+			["a slot, with a name", (t) => ({ frameNodeId: t.slot.id, propertyName: "Body" }), (t) => `Frame ${t.slot.id} is already a slot, on "${t.key}".`],
+			["a key that isn't there", (t) => ({ frameNodeId: t.area.id, propertyKey: "Content#9:9" }), (t) => `There's no property "Content#9:9" here. Slot properties here: ${t.key}.`],
+			["a name every object has", (t) => ({ frameNodeId: t.area.id, propertyKey: "toString" }), (t) => `There's no property "toString" here. Slot properties here: ${t.key}.`],
+			["a property that isn't a SLOT", (t) => ({ frameNodeId: t.area.id, propertyKey: "State" }), (t) => `"State" is a VARIANT property, not a SLOT. Slot properties here: ${t.key}.`],
+			[
+				"a variant that has a slot on that key",
+				(t) => ({ frameNodeId: t.frame("Second", t.rest).id, propertyKey: t.key }),
+				(t) => `This component already has a slot on "${t.key}": ${t.slot.id}.`,
+			],
+			["a layer that isn't a frame", (t) => ({ frameNodeId: t.rect("Box", t.pressed).id, propertyKey: t.key }), () => "frameNodeId must be a FRAME node"],
+		];
+		it.each(REFUSED)("%s", async (_, args, message) => {
+			const t = await card();
+			const input = args(t);
+			const before = t.picture();
+			expect(await t.add(t.set.id, input)).toMatchObject({ isError: true, error: expect.stringContaining(message(t)) });
+			expect(t.picture()).toBe(before);
+		});
+
+		it("a frame bound in this run, which still reads FRAME", async () => {
+			const t = await card();
+			const { result } = await t.add(t.set.id, { frameNodeId: t.area.id, propertyName: "Body" });
+			expect(t.area.type).toBe("FRAME");
+			const before = t.picture();
+			for (const args of [{ propertyKey: t.key }, { propertyName: "Again" }]) {
+				const reply = await t.add(t.set.id, { frameNodeId: t.area.id, ...args });
+				expect(reply).toMatchObject({ isError: true, error: expect.stringContaining(`Frame ${t.area.id} is already a slot, on "${result.propertyKey}".`) });
+			}
+			expect(t.picture()).toBe(before);
+		});
+
+		it.each([["with a name", (t: Card) => ({ propertyName: "Body" })], ["with a key", (t: Card) => ({ propertyKey: t.key })]])(
+			"a frame that holds a slot, %s",
+			async (_, how) => {
+				const t = await card();
+				const inner = t.pressed.createSlot();
+				inner.put(t.area);
+				const before = t.picture();
+				expect(await t.add(t.set.id, { frameNodeId: t.area.id, ...how(t) })).toMatchObject({
+					isError: true,
+					error: expect.stringContaining("Slot property cannot be applied to this frame node"),
+				});
+				expect(t.picture()).toBe(before);
+			},
+		);
+
+		it.each([["with a name", (t: Card) => ({ propertyName: "Body" })], ["with a key", (t: Card) => ({ propertyKey: t.key })]])(
+			"a link that silently doesn't take, %s",
+			async (_, how) => {
+				const t = await card();
+				Object.defineProperty(t.area, "componentPropertyReferences", { get: () => ({}), set: () => {} });
+				const before = t.picture();
+				expect(await t.add(t.set.id, { frameNodeId: t.area.id, ...how(t) })).toMatchObject({ isError: true, error: expect.stringContaining("Figma didn't link the frame") });
+				expect(t.picture()).toBe(before);
+			},
+		);
+	});
+
+	it("a new property that can't be deleted again is named", async () => {
+		const t = await card();
+		t.pressed.createSlot().put(t.area);
+		t.set.deleteComponentProperty = () => {
+			throw new Error("Figma said no");
+		};
+		const { error } = await t.add(t.set.id, { frameNodeId: t.area.id, propertyName: "Body" });
+		const left = t.slotKeys().find((key) => key.startsWith("Body#"));
+		expect(error).toMatch(/Slot property cannot be applied to this frame node/);
+		expect(error).toContain(`The new property "${left}" couldn't be deleted again.`);
+	});
+
+	it("a layer whose slot property was just deleted is a frame, and can join", async () => {
+		const t = await card();
+		const second = t.pressed.createSlot();
+		second.name = "Content";
+		t.rect("Pressed default", second);
+		const own = second.componentPropertyReferences.slotContentId;
+		expect(own).not.toBe(t.key);
+		expect(await t.call("figma_delete_component_property", { nodeId: t.set.id, propertyName: own })).toMatchObject({ isError: false });
+		expect(second.type).toBe("SLOT");
+
+		expect(await t.add(t.set.id, { frameNodeId: second.id, propertyKey: t.key })).toMatchObject({ isError: false, result: { shared: true } });
+		expect(t.slotKeys()).toEqual([t.key]);
+		expect(slotsOf(t.set)).toEqual([t.slot, second]);
+		expect(names(second)).toEqual(["Pressed default"]);
+	});
+});

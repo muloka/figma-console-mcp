@@ -199,6 +199,26 @@ describe("registerSlotTools", () => {
 	});
 });
 
+describe("figma_add_slot_property's inputs", () => {
+	const ONE_OF = "Give propertyName to make a new slot property, or propertyKey to join one the component already has. Give one of them.";
+	const NEW_ONLY = 'description and preferredValues belong to a new property. "Content#1:3" already exists, so leave them out.';
+	test.each([
+		["both a name and a key", { propertyName: "Content", propertyKey: "Content#1:3" }, ONE_OF],
+		["neither", {}, ONE_OF],
+		["a key with a description", { propertyKey: "Content#1:3", description: "Main content" }, NEW_ONLY],
+		["a key with preferred values", { propertyKey: "Content#1:3", preferredValues: [] }, NEW_ONLY],
+	])("%s is refused, and nothing is sent", async (_, args, error) => {
+		const server = createMockServer();
+		const connector = createMockConnector();
+		const connect = jest.fn(async () => connector);
+		registerSlotTools(server as never, connect);
+		const result = await server._getTool("figma_add_slot_property").handler({ nodeId: "1:2", frameNodeId: "1:5", ...args });
+		expect(result.isError).toBe(true);
+		expect(JSON.parse(result.content[0].text).error).toBe(error);
+		expect(connect).not.toHaveBeenCalled();
+	});
+});
+
 describe("WebSocket slot commands", () => {
 	test("connector exposes slot methods", async () => {
 		const { WebSocketConnector } = await import("../src/core/websocket-connector");

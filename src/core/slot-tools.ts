@@ -37,6 +37,58 @@ function sharingNote(slot: { propertyKey?: string; shared?: boolean } | undefine
 		: `This slot has a property of its own, "${slot.propertyKey}". An instance that switches to a variant without a slot on it loses what was in the slot. To share it, call figma_create_slot on the other variants with shareWith set to that key.`;
 }
 
+/*
+ * The two ends of figma_add_slot_property's script. `owner` holds the
+ * properties, `frame` is the layer, and `bindFrame(key)` links the two.
+ */
+function newPropertyScript(name: string, description?: string, preferredValues?: unknown[]): string {
+	return `const options = {};
+${description ? `options.description = ${JSON.stringify(description)};` : ""}
+${preferredValues ? `options.preferredValues = ${JSON.stringify(preferredValues)};` : ""}
+const key = owner.addComponentProperty(${JSON.stringify(name)}, 'SLOT', '', Object.keys(options).length ? options : undefined);
+try {
+  bindFrame(key);
+} catch (error) {
+  // Figma refuses some frames, such as one that holds a slot. The property goes again.
+  try {
+    owner.deleteComponentProperty(key);
+  } catch (e) {
+    throw new Error(String((error && error.message) || error) + ' The new property "' + key + '" couldn\\'t be deleted again.');
+  }
+  throw error;
+}
+return { propertyKey: key, frameId: frame.id, frameName: frame.name, shared: false };
+`;
+}
+
+function joinPropertyScript(propertyKey: string): string {
+	return `const key = ${JSON.stringify(propertyKey)};
+const definitions = owner.componentPropertyDefinitions;
+const keys = Object.keys(definitions);
+const slotKeysHere = ' Slot properties here: ' + (keys.filter((k) => definitions[k].type === 'SLOT').join(', ') || '(none)') + '.';
+if (!keys.includes(key)) {
+  throw new Error('There\\'s no property "' + key + '" here.' + slotKeysHere);
+}
+if (definitions[key].type !== 'SLOT') {
+  throw new Error('"' + key + '" is a ' + definitions[key].type + ' property, not a SLOT.' + slotKeysHere);
+}
+// What Figma does with two slots on one property in one component isn't known.
+// A nested instance's slot belongs to that instance.
+const isNested = (slot) => {
+  for (let n = slot.parent; n; n = n.parent) if (n.type === 'INSTANCE') return true;
+  return false;
+};
+const taken = frame.parent
+  .findAllWithCriteria({ types: ['SLOT'] })
+  .find((slot) => (slot.componentPropertyReferences || {}).slotContentId === key && !isNested(slot));
+if (taken) {
+  throw new Error('This component already has a slot on "' + key + '": ' + taken.id + '.');
+}
+bindFrame(key);
+return { propertyKey: key, frameId: frame.id, frameName: frame.name, shared: true };
+`;
+}
+
 /**
  * Register MCP tools for Figma Slots (open beta).
  * Requires Desktop Bridge and a Figma Desktop version with SlotNode API support.
@@ -333,11 +385,15 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_add_slot_property",
 		{
-			description: `Manually add a SLOT component property and bind it to an existing frame (alternative to figma_create_slot). The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. Supports description and preferredValues.`,
+			description: `Turn an existing frame into a slot (alternative to figma_create_slot): add a SLOT component property and bind the frame to it, or give propertyKey to join a property the component already has, as each variant's frame should. The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. A new property supports description and preferredValues.`,
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				nodeId: z.string().describe("COMPONENT or COMPONENT_SET node ID"),
-				propertyName: z.string().describe("Slot property name (e.g. 'Content')"),
+				propertyName: z.string().optional().describe("Name for a new slot property (e.g. 'Content')"),
+				propertyKey: z
+					.string()
+					.optional()
+					.describe("The key of a SLOT property the component already has, such as 'Content#12:34'. The frame joins it, and no new property is made. Give this or propertyName."),
 				frameNodeId: z
 					.string()
 					.describe("Frame node ID to bind as the slot content area"),
@@ -351,8 +407,15 @@ export function registerSlotTools(
 					.describe("Preferred components for slot content (SLOT-only)"),
 			}),
 		},
-		async ({ fileKey, nodeId, propertyName, frameNodeId, description, preferredValues }) => {
+		async ({ fileKey, nodeId, propertyName, propertyKey, frameNodeId, description, preferredValues }) => {
 			try {
+				if ((propertyName === undefined) === (propertyKey === undefined)) {
+					throw new Error("Give propertyName to make a new slot property, or propertyKey to join one the component already has. Give one of them.");
+				}
+				if (propertyKey !== undefined && (description !== undefined || preferredValues !== undefined)) {
+					throw new Error(`description and preferredValues belong to a new property. "${propertyKey}" already exists, so leave them out.`);
+				}
+
 				const connector = await getDesktopConnector(fileKey);
 				const code = `${IS_DELETED_NODE_SOURCE}
 const component = await figma.getNodeByIdAsync(${JSON.stringify(nodeId)});
@@ -366,7 +429,13 @@ const frame = await figma.getNodeByIdAsync(${JSON.stringify(frameNodeId)});
 if (frame && isDeletedNode(frame)) {
   throw new Error('Node ' + ${JSON.stringify(frameNodeId)} + " isn't on a page: it was deleted, or it's inside a component that was deleted.");
 }
-if (!frame || frame.type !== 'FRAME') {
+const boundTo = frame && (frame.componentPropertyReferences || {}).slotContentId;
+if (boundTo) {
+  throw new Error('Frame ' + frame.id + ' is already a slot, on "' + boundTo + '".');
+}
+// A layer whose slot property was deleted still reads SLOT until the plugin is
+// opened again. To Figma it's a plain frame.
+if (!frame || (frame.type !== 'FRAME' && frame.type !== 'SLOT')) {
   throw new Error('frameNodeId must be a FRAME node');
 }
 // For a COMPONENT the frame must be its direct child. For a COMPONENT_SET the
@@ -383,15 +452,17 @@ if (!directChild && !variantChild) {
 if (frame.layoutMode === 'GRID') {
   throw new Error('GRID layoutMode is not allowed on slot frames');
 }
-const options = {};
-${description ? `options.description = ${JSON.stringify(description)};` : ""}
-${preferredValues ? `options.preferredValues = ${JSON.stringify(preferredValues)};` : ""}
-const propKey = component.addComponentProperty(${JSON.stringify(propertyName)}, 'SLOT', '', Object.keys(options).length ? options : undefined);
-// Merge — assigning a fresh object would wipe the frame's existing bindings
+// A set holds its variants' properties.
+const owner = component.parent && component.parent.type === 'COMPONENT_SET' ? component.parent : component;
+// Merge: assigning a fresh object would wipe the frame's existing bindings
 // (e.g. a BOOLEAN property driving 'visible').
-frame.componentPropertyReferences = Object.assign({}, frame.componentPropertyReferences, { slotContentId: propKey });
-return { propertyKey: propKey, frameId: frame.id, frameName: frame.name };
-`;
+const bindFrame = (key) => {
+  frame.componentPropertyReferences = Object.assign({}, frame.componentPropertyReferences, { slotContentId: key });
+  if ((frame.componentPropertyReferences || {}).slotContentId !== key) {
+    throw new Error('Figma didn\\'t link the frame to "' + key + '".');
+  }
+};
+${propertyKey !== undefined ? joinPropertyScript(propertyKey) : newPropertyScript(propertyName as string, description, preferredValues)}`;
 				const result = await connector.executeCodeViaUI(code, NODE_LOOKUP_TIMEOUT_MS);
 
 				if (!result.success) {

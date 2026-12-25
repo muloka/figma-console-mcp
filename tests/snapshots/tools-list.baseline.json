@@ -5320,7 +5320,7 @@
   },
   {
     "name": "figma_add_slot_property",
-    "description": "Manually add a SLOT component property and bind it to an existing frame (alternative to figma_create_slot). The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. Supports description and preferredValues.",
+    "description": "Turn an existing frame into a slot (alternative to figma_create_slot): add a SLOT component property and bind the frame to it, or give propertyKey to join a property the component already has, as each variant's frame should. The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. A new property supports description and preferredValues.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5334,8 +5334,12 @@
           "description": "COMPONENT or COMPONENT_SET node ID"
         },
         "propertyName": {
-          "type": "string",
-          "description": "Slot property name (e.g. 'Content')"
+          "description": "Name for a new slot property (e.g. 'Content')",
+          "type": "string"
+        },
+        "propertyKey": {
+          "description": "The key of a SLOT property the component already has, such as 'Content#12:34'. The frame joins it, and no new property is made. Give this or propertyName.",
+          "type": "string"
         },
         "frameNodeId": {
           "type": "string",
@@ -5373,7 +5377,6 @@
       },
       "required": [
         "nodeId",
-        "propertyName",
         "frameNodeId"
       ]
     },
