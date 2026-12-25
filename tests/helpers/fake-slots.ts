@@ -210,6 +210,8 @@ export function fakeSlots() {
 			for (const kid of this.kids) kid.vanish();
 		}
 		remove() {
+			// Assumed: like reading its name, measured on the removed child a reset leaves in the list.
+			if (this.removed) throw new Error(`in remove: The node (instance sublayer or table cell) with id "${this.id}" does not exist`);
 			if (this.origin && !this.ancestors().find((n) => n.slot)) throw new Error("in remove: Removing this node is not allowed");
 			this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
 			this.vanish();

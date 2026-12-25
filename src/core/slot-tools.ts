@@ -37,6 +37,26 @@ function sharingNote(slot: { propertyKey?: string; shared?: boolean } | undefine
 		: `This slot has a property of its own, "${slot.propertyKey}". An instance that switches to a variant without a slot on it loses what was in the slot. To share it, call figma_create_slot on the other variants with shareWith set to that key.`;
 }
 
+interface FilledSlot {
+	inInstance?: boolean;
+	needsReopen?: boolean;
+	notRemoved?: Array<{ id: string; error: string }>;
+}
+
+/** What an append did to an instance's slot. Undefined for a main component's, which follows nothing. */
+function appendNote(slot: FilledSlot | undefined): string | undefined {
+	if (!slot?.inInstance) return undefined;
+	const stopped =
+		"This slot no longer follows its main component's: what's in it stays when the main slot changes, and when the instance switches to a variant whose slot uses the same property. figma_reset_slot brings the main slot's content back and drops this edit.";
+	return slot.needsReopen ? `${stopped} ${REOPEN_NOTE}` : stopped;
+}
+
+function notRemovedWarning(slot: FilledSlot | undefined): string | undefined {
+	if (!slot?.notRemoved?.length) return undefined;
+	const ids = slot.notRemoved.map(({ id }) => id).join(", ");
+	return `The new content is in, but ${slot.notRemoved.length} of the old layers couldn't be removed: ${ids}. Remove them by hand, or with figma_delete_node.`;
+}
+
 /*
  * The two ends of figma_add_slot_property's script. `owner` holds the
  * properties, `frame` is the layer, and `bindFrame(key)` links the two.
@@ -228,7 +248,7 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_append_to_slot",
 		{
-			description: `Add content to a slot on a component instance. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots.`,
+			description: `Add content to a slot, on an instance or on a main component. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots. clone: false moves the node, unless it or a layer in it is linked to a component property.`,
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				slotId: z
@@ -264,7 +284,7 @@ export function registerSlotTools(
 					.boolean()
 					.optional()
 					.default(false)
-					.describe("Remove existing slot children before appending"),
+					.describe("Replace what's in the slot. The old layers go once the new content is in, so a refused append leaves the slot as it was."),
 			}),
 		},
 		async ({ fileKey, ...args }) => {
@@ -291,6 +311,8 @@ export function registerSlotTools(
 								success: true,
 								slot: result.slot,
 								appendedNode: result.appendedNode,
+								note: appendNote(result.slot),
+								warning: notRemovedWarning(result.slot),
 								hint: "Use figma_capture_screenshot to verify slot content visually.",
 							}),
 						},
@@ -305,7 +327,10 @@ export function registerSlotTools(
 							type: "text" as const,
 							text: JSON.stringify({
 								error: errorText,
-								hints: hintUnlessDeleted(errorText, [
+								hints: hintUnlessDeleted(errorText, errorText.includes("Node is not allowed SLOT node") ? [
+									"A slot doesn't take a main component: put in an instance of it.",
+									"A main component's slot doesn't take an instance of that same component. An instance's slot does.",
+								] : [
 									"Use figma_get_slots on the instance to find slot IDs/names",
 									"Clone instances or frames — not raw ComponentNodes",
 									"SLOT properties cannot be set via figma_set_instance_properties",

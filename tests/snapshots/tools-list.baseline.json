@@ -5218,7 +5218,7 @@
   },
   {
     "name": "figma_append_to_slot",
-    "description": "Add content to a slot on a component instance. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots.",
+    "description": "Add content to a slot, on an instance or on a main component. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots. clone: false moves the node, unless it or a layer in it is linked to a component property.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5274,7 +5274,7 @@
         },
         "clearExisting": {
           "default": false,
-          "description": "Remove existing slot children before appending",
+          "description": "Replace what's in the slot. The old layers go once the new content is in, so a refused append leaves the slot as it was.",
           "type": "boolean"
         }
       }

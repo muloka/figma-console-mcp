@@ -501,12 +501,27 @@ function propertyNameOf(key) {
 // can't say for a layer that became a slot after the plugin was opened, and a
 // main component's slot has none to report.
 function addSlotLimits(reply, slot) {
-  if (!instanceAround(slot)) return;
   try {
+    if (!instanceAround(slot)) return;
     var violations = slot.limitViolations;
     if (violations === undefined) reply.needsReopen = true;
     else reply.limitViolations = violations;
   } catch (e) { /* left out */ }
+}
+
+// The first layer that a component property drives, node included, or null. A
+// slot is one too. Moving such a layer into a slot cuts its link. What's inside
+// an instance is linked to that instance's own component, and keeps its links.
+function linkedLayer(node) {
+  var references = node.componentPropertyReferences || {};
+  if (Object.keys(references).some(function(field) { return references[field]; })) return node;
+  if (node.type === 'INSTANCE') return null;
+  var children = liveChildren(node);
+  for (var i = 0; i < children.length; i++) {
+    var linked = linkedLayer(children[i]);
+    if (linked) return linked;
+  }
+  return null;
 }
 // slot-nodes:end
 
@@ -3300,119 +3315,146 @@ function tokenRoleOf(name, roles) {
     }
   }
 
-  // APPEND_TO_SLOT — clone or move a node into a slot (instances only for content population)
+  // APPEND_TO_SLOT — put a copy, a moved node or a new one into a slot
+  //
+  // The new content goes in before the old goes out, so a slot that refuses it
+  // keeps what it had (#65). Everything that waits comes first: a slot found
+  // before a wait can be a plain frame after it, and clearing that would delete
+  // ordinary layers.
   async function handleAppendToSlot(msg) {
     try {
       console.log('🌉 [Desktop Bridge] Appending to slot');
 
-      var slotNode = await resolveSlotNode(msg);
-      var slotParent = slotNode.parent;
-      if (!slotParent) {
-        throw new Error('Slot has no parent');
-      }
+      var makers = {
+        RECTANGLE: function() { return figma.createRectangle(); },
+        ELLIPSE: function() { return figma.createEllipse(); },
+        FRAME: function() { return figma.createFrame(); },
+        TEXT: function() { return figma.createText(); },
+        LINE: function() { return figma.createLine(); },
+        POLYGON: function() { return figma.createPolygon(); },
+        STAR: function() { return figma.createStar(); },
+        VECTOR: function() { return figma.createVector(); }
+      };
 
-      // Prepare the content FIRST — validation failures must not leave the
-      // slot half-mutated (clearExisting used to run before source resolution,
-      // so a bad sourceNodeId emptied the slot and then errored).
-      var appendedNode;
+      var source = null;
       if (msg.sourceNodeId) {
         var sourceLookup = await getLiveNodeAsync(msg.sourceNodeId);
         if (sourceLookup.deleted) throw deletedNodeError(msg.sourceNodeId);
-        var sourceNode = sourceLookup.node;
-        if (!sourceNode) {
+        source = sourceLookup.node;
+        if (!source) {
           throw new Error('Source node not found: ' + msg.sourceNodeId);
         }
-        // Guard BEFORE cloning — a clone of a ComponentNode is itself a
-        // ComponentNode, and cloning first leaks an orphan main component.
-        if (sourceNode.type === 'COMPONENT') {
+        // A copy of a main component is a main component too, and a slot takes neither.
+        if (source.type === 'COMPONENT' || source.type === 'COMPONENT_SET') {
           throw new Error('ComponentNodes cannot be appended directly to a slot. Create an instance with createInstance() or clone an existing instance instead.');
         }
-        if (msg.clone !== false) {
-          appendedNode = sourceNode.clone();
-        } else {
-          appendedNode = sourceNode;
+      } else if (!msg.nodeType) {
+        throw new Error('Provide sourceNodeId (to clone/move into slot) or nodeType (to create new content in slot)');
+      } else if (!Object.prototype.hasOwnProperty.call(makers, msg.nodeType)) {
+        throw new Error('Unsupported node type for slot content: ' + msg.nodeType);
+      } else if (msg.nodeType === 'TEXT') {
+        await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
+      }
+
+      var slotNode = await resolveSlotNode(msg);
+      // Another command can run between the look-up's answer and this line.
+      // From here on, nothing waits.
+      if (!isSlotNode(slotNode)) throw notASlotError(slotNode);
+      var slotInfo = { id: slotNode.id };
+      var inInstance = instanceAround(slotNode) !== null;
+
+      if (source && msg.clone === false) {
+        var linked = linkedLayer(source);
+        if (linked) {
+          throw new Error('"' + linked.name + '" (' + linked.id + ') is ' + (slotKeyOf(linked)
+            ? 'a slot. Inside another slot it would become a plain frame. Put in an instance of a component that has a slot.'
+            : 'linked to a component property. Moving it into a slot would cut that link, and instances would lose what they set there. Leave clone out to put in a copy, or keep the layer outside the slot.'));
         }
-      } else if (msg.nodeType) {
-        var slotProps = msg.properties || {};
-        switch (msg.nodeType) {
-          case 'RECTANGLE':
-            appendedNode = figma.createRectangle();
-            break;
-          case 'ELLIPSE':
-            appendedNode = figma.createEllipse();
-            break;
-          case 'FRAME':
-            appendedNode = figma.createFrame();
-            break;
-          case 'TEXT':
-            appendedNode = figma.createText();
-            await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
-            appendedNode.fontName = { family: 'Inter', style: 'Regular' };
+      }
+
+      var content = null;
+      var contentInfo;
+      var slotLayout;
+      var oldChildren = [];
+      // A node made here goes again when the slot doesn't take it. One the
+      // caller asked to move never does.
+      var madeHere = !(source && msg.clone === false);
+      try {
+        if (source) {
+          content = madeHere ? source.clone() : source;
+        } else {
+          content = makers[msg.nodeType]();
+          var props = msg.properties || {};
+          if (msg.nodeType === 'TEXT') {
+            content.fontName = { family: 'Inter', style: 'Regular' };
             // Coerce: schema allows string|number; characters requires string.
             // Check !== undefined so 0 and "0" are honored.
-            if (slotProps.text !== undefined) appendedNode.characters = String(slotProps.text);
-            break;
-          case 'LINE':
-            appendedNode = figma.createLine();
-            break;
-          case 'POLYGON':
-            appendedNode = figma.createPolygon();
-            break;
-          case 'STAR':
-            appendedNode = figma.createStar();
-            break;
-          case 'VECTOR':
-            appendedNode = figma.createVector();
-            break;
-          default:
-            throw new Error('Unsupported node type for slot content: ' + msg.nodeType);
-        }
-        if (slotProps.name) appendedNode.name = String(slotProps.name);
-        // Coerce to numbers and allow width-only / height-only resizes.
-        if (slotProps.width !== undefined || slotProps.height !== undefined) {
-          var rw = slotProps.width !== undefined ? Number(slotProps.width) : appendedNode.width;
-          var rh = slotProps.height !== undefined ? Number(slotProps.height) : appendedNode.height;
-          if (!isNaN(rw) && !isNaN(rh)) appendedNode.resize(rw, rh);
-        }
-      } else {
-        throw new Error('Provide sourceNodeId (to clone/move into slot) or nodeType (to create new content in slot)');
-      }
-
-      // Content is ready — NOW it is safe to clear existing children.
-      if (msg.clearExisting) {
-        var existingChildren = [];
-        try {
-          for (var ei = 0; ei < slotNode.children.length; ei++) {
-            existingChildren.push(slotNode.children[ei]);
+            if (props.text !== undefined) content.characters = String(props.text);
           }
-        } catch (e) { /* ignore */ }
-        for (var er = 0; er < existingChildren.length; er++) {
-          existingChildren[er].remove();
+          if (props.name) content.name = String(props.name);
+          // Coerce to numbers and allow width-only / height-only resizes.
+          if (props.width !== undefined || props.height !== undefined) {
+            var newWidth = props.width !== undefined ? Number(props.width) : content.width;
+            var newHeight = props.height !== undefined ? Number(props.height) : content.height;
+            if (!isNaN(newWidth) && !isNaN(newHeight)) content.resize(newWidth, newHeight);
+          }
         }
+        contentInfo = { id: content.id };
+        slotLayout = slotNode.layoutMode;
+        if (msg.clearExisting) {
+          oldChildren = liveChildren(slotNode).filter(function(child) { return child.id !== content.id; });
+        }
+        slotNode.appendChild(content);
+      } catch (error) {
+        var refusal = error && error.message ? error.message : String(error);
+        if (content && madeHere) {
+          try {
+            content.remove();
+          } catch (e) {
+            refusal = refusal.replace(/\.$/, '') + '. The new layer, ' + content.id + ", couldn't be removed again.";
+          }
+        }
+        throw new Error(refusal);
       }
 
-      slotNode.appendChild(appendedNode);
+      // The content is in, and stays in: nothing below may turn this into a
+      // failure, or the caller would try again and put in a second copy.
 
-      // Cloned nodes keep their original x/y, which can land them outside the
-      // slot's visible bounds (live-validated: a clone from elsewhere on the
-      // page rendered invisible inside a 100×100 slot). In auto-layout slots
-      // Figma manages position; in NONE layout, snap to the slot origin.
-      if (slotNode.layoutMode === 'NONE' || !slotNode.layoutMode) {
-        try { appendedNode.x = 0; appendedNode.y = 0; } catch (e) { /* locked/readonly — leave as-is */ }
+      // A node keeps its x and y when it moves, which can put it outside the
+      // slot (live-validated: a clone from elsewhere on the page rendered
+      // invisible inside a 100×100 slot). Auto layout places it by itself.
+      if (slotLayout === 'NONE' || !slotLayout) {
+        try { content.x = 0; content.y = 0; } catch (e) { /* locked/readonly — leave as-is */ }
       }
+
+      var notRemoved = [];
+      oldChildren.forEach(function(child) {
+        try {
+          if (!child.removed) child.remove();
+        } catch (e) {
+          notRemoved.push({ id: child.id, error: e && e.message ? e.message : String(e) });
+        }
+      });
+
+      var addFields = function(reply, node, fields) {
+        fields.forEach(function(field) {
+          try { reply[field] = node[field]; } catch (e) { /* left out */ }
+        });
+      };
+      addFields(slotInfo, slotNode, ['name']);
+      if (inInstance) {
+        slotInfo.inInstance = true;
+        addSlotLimits(slotInfo, slotNode);
+      }
+      if (notRemoved.length) slotInfo.notRemoved = notRemoved;
+      addFields(contentInfo, content, ['name', 'type', 'width', 'height']);
 
       figma.ui.postMessage({
         type: 'APPEND_TO_SLOT_RESULT',
         requestId: msg.requestId,
         success: true,
-        slot: { id: slotNode.id, name: slotNode.name },
-        appendedNode: {
-          id: appendedNode.id,
-          name: appendedNode.name,
-          type: appendedNode.type,
-          width: appendedNode.width,
-          height: appendedNode.height
-        }
+        slot: slotInfo,
+        appendedNode: contentInfo
       });
     } catch (error) {
       var appendSlotError = error && error.message ? error.message : String(error);

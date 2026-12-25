@@ -32,6 +32,22 @@ function bind(owner: any, frame: any, name: string): string {
 const slotsOf = (node: any): any[] => node.findAllWithCriteria({ types: ["SLOT"] });
 const names = (node: any): string[] => node.children.filter((c: any) => !c.removed).map((c: any) => c.name);
 
+/** Replaces an accessor of one fake node. `get` and `set` get the original to call. */
+function intercept(node: any, name: string, hooks: { get?: (read: () => any) => any; set?: (value: any, write: (v: any) => void) => void }) {
+	const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), name)!;
+	const read = () => own.get!.call(node);
+	const write = (value: any) => own.set!.call(node, value);
+	Object.defineProperty(node, name, {
+		configurable: true,
+		get: () => (hooks.get ? hooks.get(read) : read()),
+		set: (value) => (hooks.set ? hooks.set(value, write) : write(value)),
+	});
+}
+const boom = (): never => {
+	throw new Error("Figma said no");
+};
+const REFERENCES = "componentPropertyReferences";
+
 describe("the model of Figma's slots", () => {
 	it("a new slot has a property of its own, and renaming it changes the key", () => {
 		const { set } = fakeSlots();
@@ -555,21 +571,6 @@ describe("figma_create_slot", () => {
 		expect(createSlot).not.toHaveBeenCalled();
 	});
 
-	/** Replaces an accessor of one fake node. `get` and `set` get the original to call. */
-	function intercept(node: any, name: string, hooks: { get?: (read: () => any) => any; set?: (value: any, write: (v: any) => void) => void }) {
-		const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), name)!;
-		const read = () => own.get!.call(node);
-		const write = (value: any) => own.set!.call(node, value);
-		Object.defineProperty(node, name, {
-			configurable: true,
-			get: () => (hooks.get ? hooks.get(read) : read()),
-			set: (value) => (hooks.set ? hooks.set(value, write) : write(value)),
-		});
-	}
-	const boom = (): never => {
-		throw new Error("Figma said no");
-	};
-	const REFERENCES = "componentPropertyReferences";
 	/** What goes wrong with the new slot, or with its owner. */
 	const FAILURES: Array<[string, (slot: any, owner: any) => void]> = [
 		["the name", (slot) => intercept(slot, "name", { set: boom })],
@@ -830,5 +831,324 @@ describe("figma_add_slot_property", () => {
 		expect(t.slotKeys()).toEqual([t.key]);
 		expect(slotsOf(t.set)).toEqual([t.slot, second]);
 		expect(names(second)).toEqual(["Pressed default"]);
+	});
+});
+
+describe("figma_append_to_slot", () => {
+	/** A set `Card` whose slot `Body` holds `Default`, and an instance of `rest`. */
+	async function card() {
+		const t = await start();
+		const set = t.set("Card", ["State=rest", "State=pressed"]);
+		const [rest] = set.children as any[];
+		const body = rest.createSlot();
+		body.name = "Body";
+		const first = t.rect("Default", body);
+		const instance = rest.createInstance();
+		return {
+			...t,
+			set,
+			rest,
+			body,
+			first,
+			instance,
+			slot: slotsOf(instance)[0],
+			key: body.componentPropertyReferences.slotContentId as string,
+			append: (slot: any, args: Record<string, unknown>) => t.call("figma_append_to_slot", { slotId: slot.id, ...args }),
+		};
+	}
+	type Card = Awaited<ReturnType<typeof card>>;
+
+	describe("a refused append changes nothing", () => {
+		const NOT_ALLOWED = "Node is not allowed SLOT node";
+		const REFUSED: Array<[string, (t: Card) => Record<string, unknown>, string]> = [
+			["a copy of an instance of the slot's own component", (t) => ({ sourceNodeId: t.instance.id }), NOT_ALLOWED],
+			["an instance of the slot's own component, moved", (t) => ({ sourceNodeId: t.instance.id, clone: false }), NOT_ALLOWED],
+			["a main component", (t) => ({ sourceNodeId: t.component("Badge").id }), "ComponentNodes cannot be appended directly to a slot"],
+			["a component set", (t) => ({ sourceNodeId: t.set.id }), "ComponentNodes cannot be appended directly to a slot"],
+			["a source that isn't there", () => ({ sourceNodeId: "9:9" }), "Source node not found: 9:9"],
+			["a width of 0", () => ({ nodeType: "RECTANGLE", properties: { width: 0 } }), "Expected number to be at least 0.01"],
+			["a type nobody knows", () => ({ nodeType: "WIDGET" }), "Unsupported node type for slot content: WIDGET"],
+			["an appendChild that throws", (t) => (Object.assign(t.body, { appendChild: boom }), { nodeType: "RECTANGLE" }), "Figma said no"],
+			["a font that doesn't load", (t) => (Object.assign(t.plugin.figma, { loadFontAsync: async () => boom() }), { nodeType: "TEXT" }), "Figma said no"],
+			["children that can't be read", (t) => (intercept(t.body, "children", { get: boom }), { nodeType: "RECTANGLE" }), "Figma said no"],
+		];
+		it.each(REFUSED)("%s", async (_, args, error) => {
+			const t = await card();
+			const input = args(t);
+			const before = t.picture();
+			expect(await t.append(t.body, { clearExisting: true, ...input })).toMatchObject({ isError: true, error: expect.stringContaining(error) });
+			expect(t.picture()).toBe(before);
+		});
+
+		it("a copy that can't be removed again is named", async () => {
+			const { append, rect, body, first } = await card();
+			const source = rect("Badge");
+			const clone = source.clone.bind(source);
+			let copy: any;
+			source.clone = () => (copy = Object.assign(clone(), { remove: boom }));
+			body.appendChild = () => {
+				throw new Error("in appendChild: no.");
+			};
+			const reply = await append(body, { sourceNodeId: source.id, clearExisting: true });
+			expect(reply).toMatchObject({ isError: true, error: `in appendChild: no. The new layer, ${copy.id}, couldn't be removed again.` });
+			expect(body.children).toEqual([first]);
+		});
+	});
+
+	describe("clearing keeps what was just put in", () => {
+		it("a layer that's already in the slot, moved", async () => {
+			const { append, rect, body } = await card();
+			const second = rect("Second", body);
+			rect("Third", body);
+			expect(await append(body, { sourceNodeId: second.id, clone: false, clearExisting: true })).toMatchObject({ isError: false, appendedNode: { id: second.id } });
+			expect(body.children).toEqual([second]);
+		});
+
+		it("a layer that's already in the slot, copied", async () => {
+			const { append, body, first } = await card();
+			const { appendedNode } = await append(body, { sourceNodeId: first.id, clearExisting: true });
+			expect(appendedNode.id).not.toBe(first.id);
+			expect(body.children.map((c: any) => c.id)).toEqual([appendedNode.id]);
+			expect(first.removed).toBe(true);
+		});
+
+		it("a layer from a frame that's in the slot", async () => {
+			const { append, frame, rect, body } = await card();
+			const group = frame("Group", body);
+			const inner = rect("Inner", group);
+			expect((await append(body, { sourceNodeId: inner.id, clone: false, clearExisting: true })).isError).toBe(false);
+			expect(body.children).toEqual([inner]);
+			expect(group.removed).toBe(true);
+		});
+
+		it("a hidden old child goes too", async () => {
+			const { append, rect, body } = await card();
+			rect("Hidden", body).visible = false;
+			await append(body, { nodeType: "RECTANGLE", properties: { name: "New" }, clearExisting: true });
+			expect(names(body)).toEqual(["New"]);
+		});
+	});
+
+	it("without clearExisting the old children stay", async () => {
+		const { append, slot } = await card();
+		const reply = await append(slot, { nodeType: "TEXT", properties: { name: "Title", text: 0 } });
+		expect(names(slot)).toEqual(["Default", "Title"]);
+		expect(slot.children[1].characters).toBe("0");
+		expect(reply).not.toHaveProperty("warning");
+	});
+
+	it("new content goes to the slot's corner, unless auto layout places it", async () => {
+		const { append, rect, body } = await card();
+		const badge = Object.assign(rect("Badge"), { x: 400, y: 300 });
+		const place = async () => {
+			await append(body, { sourceNodeId: badge.id });
+			const { x, y } = body.children.at(-1);
+			return [x, y];
+		};
+		expect(await place()).toEqual([0, 0]);
+		body.layoutMode = "VERTICAL";
+		expect(await place()).toEqual([400, 300]);
+	});
+
+	it("an old child that can't be removed is named, and the rest still go", async () => {
+		const { append, rect, body } = await card();
+		const stuck = rect("Stuck", body);
+		rect("Third", body);
+		stuck.remove = boom;
+		const reply = await append(body, { nodeType: "RECTANGLE", properties: { name: "New" }, clearExisting: true });
+		expect(reply).toMatchObject({
+			isError: false,
+			slot: { notRemoved: [{ id: stuck.id, error: "Figma said no" }] },
+			warning: `The new content is in, but 1 of the old layers couldn't be removed: ${stuck.id}. Remove them by hand, or with figma_delete_node.`,
+		});
+		expect(names(body)).toEqual(["Stuck", "New"]);
+	});
+
+	it("a removed child that a reset left in the list isn't reported", async () => {
+		const { append, rect, body, slot } = await card();
+		rect("Own", slot);
+		rect("Later", body);
+		slot.resetSlot();
+		expect(slot.children.map((c: any) => c.removed)).toEqual([true, false]);
+		const reply = await append(slot, { nodeType: "RECTANGLE", properties: { name: "New" }, clearExisting: true });
+		expect(reply.isError).toBe(false);
+		expect(reply.slot).not.toHaveProperty("notRemoved");
+		expect(reply).not.toHaveProperty("warning");
+		expect(names(slot)).toEqual(["New"]);
+	});
+
+	describe("the slot's property goes while an append is on its way", () => {
+		const NOT_ANY_MORE = expect.stringContaining("Node is not a SLOT any more");
+
+		it("while the font loads", async () => {
+			const { append, call, plugin, set, key, body, picture } = await card();
+			let load = () => {};
+			let asked = () => {};
+			const waiting = new Promise<void>((resolve) => (asked = resolve));
+			plugin.figma.loadFontAsync = () => new Promise<void>((resolve) => (asked(), (load = resolve)));
+			const reply = append(body, { nodeType: "TEXT", clearExisting: true });
+			await waiting;
+			expect(await call("figma_delete_component_property", { nodeId: set.id, propertyName: key })).toMatchObject({ isError: false });
+			const before = picture();
+			load();
+			expect(await reply).toMatchObject({ isError: true, error: NOT_ANY_MORE });
+			expect(picture()).toBe(before);
+		});
+
+		it("between the last look-up and the append", async () => {
+			const { append, set, key, body, picture } = await card();
+			const search = body.parent.findAllWithCriteria.bind(body.parent);
+			let before = "";
+			body.parent.findAllWithCriteria = (criteria: any) => {
+				const found = search(criteria);
+				if (!before) {
+					set.deleteComponentProperty(key);
+					before = picture();
+				}
+				return found;
+			};
+			expect(await append(body, { nodeType: "RECTANGLE", clearExisting: true })).toMatchObject({ isError: true, error: NOT_ANY_MORE });
+			expect(picture()).toBe(before);
+		});
+
+		it.each([["the append first", false], ["the deletion first", true]])("in the same turn, %s", async (_, deletionFirst) => {
+			const { plugin, set, key, body } = await card();
+			const commands = [
+				{ type: "APPEND_TO_SLOT", requestId: "append", slotId: body.id, nodeType: "RECTANGLE", clearExisting: true },
+				{ type: "DELETE_COMPONENT_PROPERTY", requestId: "delete", nodeId: set.id, propertyName: key },
+			];
+			await Promise.all((deletionFirst ? commands.reverse() : commands).map((msg) => plugin.send(msg)));
+			const reply = (id: string) => plugin.posted.find((m) => m.requestId === id);
+			expect(reply("delete").success).toBe(true);
+			expect(slotsOf(set)).toEqual([]);
+			// Whichever went first: a slot was cleared, a plain frame never is.
+			expect(names(body)).toEqual(reply("append").success ? ["Rectangle 1"] : ["Default"]);
+			if (deletionFirst) expect(reply("append").error).toEqual(NOT_ANY_MORE);
+		});
+	});
+
+	describe("moving a linked layer in", () => {
+		/** Each on the main component, linked, with the layer the refusal names. */
+		const LINKED: Array<[string, (t: Card) => { source: any; named: any }]> = [
+			[
+				"a text",
+				(t) => {
+					const title = t.text("Title", t.rest);
+					title.componentPropertyReferences = { characters: t.set.addComponentProperty("Title", "TEXT", "Hello") };
+					return { source: title, named: title };
+				},
+			],
+			[
+				"a frame with a hidden linked text deep inside",
+				(t) => {
+					const header = t.frame("Header", t.rest);
+					const title = t.text("Title", t.frame("Row", header));
+					title.visible = false;
+					title.componentPropertyReferences = { characters: t.set.addComponentProperty("Title", "TEXT", "Hello") };
+					return { source: header, named: title };
+				},
+			],
+			[
+				"an instance whose visibility is linked",
+				(t) => {
+					const badge = t.component("Badge").createInstance();
+					badge.put(t.rest);
+					badge.componentPropertyReferences = { visible: t.set.addComponentProperty("Shown", "BOOLEAN", true) };
+					return { source: badge, named: badge };
+				},
+			],
+		];
+		it.each(LINKED)("%s is refused, and copying it works", async (_, link) => {
+			const t = await card();
+			const { source, named } = link(t);
+			const before = t.picture();
+			expect(await t.append(t.body, { sourceNodeId: source.id, clone: false, clearExisting: true })).toMatchObject({
+				isError: true,
+				error: `"${named.name}" (${named.id}) is linked to a component property. Moving it into a slot would cut that link, and instances would lose what they set there. Leave clone out to put in a copy, or keep the layer outside the slot.`,
+			});
+			expect(t.picture()).toBe(before);
+			expect(await t.append(t.body, { sourceNodeId: source.id })).toMatchObject({ isError: false });
+			expect(Object.values(named.componentPropertyReferences)).toHaveLength(1);
+		});
+
+		it.each([["a slot", false], ["a frame that holds one", true]])("%s is refused", async (_, wrapped) => {
+			const t = await card();
+			const footer = t.rest.createSlot();
+			const wrapper = t.frame("Wrapper", t.rest);
+			if (wrapped) footer.put(wrapper);
+			const before = t.picture();
+			expect(await t.append(t.body, { sourceNodeId: (wrapped ? wrapper : footer).id, clone: false })).toMatchObject({
+				isError: true,
+				error: `"Slot" (${footer.id}) is a slot. Inside another slot it would become a plain frame. Put in an instance of a component that has a slot.`,
+			});
+			expect(t.picture()).toBe(before);
+		});
+
+		it("an instance with a slot of its own can move, and keeps it", async () => {
+			const t = await card();
+			const badge = t.component("Badge");
+			badge.createSlot().name = "Icon";
+			const instance = badge.createInstance();
+			instance.put(t.rest);
+			const [icon] = slotsOf(instance);
+			expect(await t.append(t.body, { sourceNodeId: instance.id, clone: false })).toMatchObject({ isError: false });
+			expect(slotsOf(t.body)).toEqual([icon]);
+			expect(await t.append(icon, { nodeType: "RECTANGLE" })).toMatchObject({ isError: false });
+		});
+	});
+
+	const STOPPED =
+		"This slot no longer follows its main component's: what's in it stays when the main slot changes, and when the instance switches to a variant whose slot uses the same property. figma_reset_slot brings the main slot's content back and drops this edit.";
+
+	it.each([["directly in the instance", false], ["in a plain frame of the instance", true]])("an instance's reply says the slot stopped following: %s", async (_, wrapped) => {
+		const t = await card();
+		if (wrapped) t.body.put(t.frame("Wrapper", t.rest));
+		t.set.definitions[t.key].slotSettings = { minChildren: null, maxChildren: 1 };
+		const [slot] = slotsOf(t.rest.createInstance());
+		const reply = await t.append(slot, { nodeType: "RECTANGLE" });
+		expect(reply).toMatchObject({ isError: false, note: STOPPED });
+		expect(reply.slot).toEqual({ id: slot.id, name: "Body", inInstance: true, limitViolations: ["ABOVE_MAX"] });
+		expect((await t.append(slot, { nodeType: "RECTANGLE", clearExisting: true })).slot.limitViolations).toEqual([]);
+	});
+
+	it("a main component's reply has no note and no limits", async () => {
+		const { append, set, key, body } = await card();
+		set.definitions[key].slotSettings = { minChildren: null, maxChildren: 1 };
+		const reply = await append(body, { nodeType: "RECTANGLE" });
+		expect(reply.slot).toEqual({ id: body.id, name: "Body" });
+		expect(reply).not.toHaveProperty("note");
+	});
+
+	it("an append into a slot from this run says to reopen", async () => {
+		const { append, component, frame } = await card();
+		const main = component("Panel");
+		const area = frame("Area", main);
+		const instance = main.createInstance();
+		bind(main, area, "Area");
+		const reply = await append(slotsOf(instance)[0], { nodeType: "RECTANGLE" });
+		expect(reply).toMatchObject({ isError: false, slot: { inInstance: true, needsReopen: true }, note: `${STOPPED} ${REOPEN_NOTE}` });
+		expect(reply.slot).not.toHaveProperty("limitViolations");
+	});
+
+	it.each([
+		["the limits", (t: Card) => intercept(t.slot, "limitViolations", { get: boom }), "slot", "limitViolations"],
+		["the slot's name", (t: Card) => intercept(t.slot, "name", { get: boom }), "slot", "name"],
+		[
+			"the new layer's width",
+			(t: Card) => {
+				const create = t.plugin.figma.createRectangle;
+				t.plugin.figma.createRectangle = () => Object.defineProperty(create(), "width", { get: boom });
+			},
+			"appendedNode",
+			"width",
+		],
+	])("a read that throws after the append isn't a failure: %s", async (_, fail, part, field) => {
+		const t = await card();
+		fail(t);
+		const reply = await t.append(t.slot, { nodeType: "RECTANGLE" });
+		const added = t.slot.children.at(-1);
+		expect(reply).toMatchObject({ isError: false, slot: { id: t.slot.id }, appendedNode: { id: added.id, type: "RECTANGLE" } });
+		expect(reply[part]).not.toHaveProperty(field);
+		expect(reply.slot).not.toHaveProperty("needsReopen");
 	});
 });

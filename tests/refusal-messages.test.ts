@@ -102,6 +102,16 @@ describe("a refusal that isn't about the node as it is has no hint", () => {
 	}
 });
 
+describe("figma_append_to_slot when Figma doesn't allow the node", () => {
+	it("names both kinds it refuses", async () => {
+		const { parsed } = await call("figma_append_to_slot", "appendToSlot", { slotId: "1:2", sourceNodeId: "1:3" }, "in appendChild: Cannot move node. Node is not allowed SLOT node");
+		expect(parsed.hints).toEqual([
+			"A slot doesn't take a main component: put in an instance of it.",
+			"A main component's slot doesn't take an instance of that same component. An instance's slot does.",
+		]);
+	});
+});
+
 describe("figma_instantiate_component's success message", () => {
 	it("a parentId fallback alone doesn't say overrides", async () => {
 		connector.instantiateComponent = jest.fn().mockResolvedValue({

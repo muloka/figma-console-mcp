@@ -48,6 +48,13 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		// An older one gives every variant's slot its own property, and ignores shareWith.
 		what: "Making a slot needs",
 	},
+	{
+		method: "APPEND_TO_SLOT",
+		needs: 5,
+		// An older one empties the slot before Figma refuses the content, and
+		// takes a slot that lost its property for one, and clears it.
+		what: "Putting content in a slot needs",
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */
