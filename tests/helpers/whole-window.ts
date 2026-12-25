@@ -205,7 +205,7 @@ export interface WholeWindowOptions {
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Waits, a turn at a time, for at most 5 s. */
-async function until(what: string, done: () => boolean): Promise<void> {
+export async function until(what: string, done: () => boolean): Promise<void> {
 	const end = Date.now() + 5000;
 	while (!done()) {
 		if (Date.now() > end) throw new Error(`waited 5 s for ${what}`);

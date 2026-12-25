@@ -1,7 +1,7 @@
 /**
  * Cache invalidation for the server's caches, outside local.ts so tests can
  * drive it without a server: wires the bridge's file events (document
- * changes, disconnects) to the caches, and wraps write tools
+ * changes, ended writes, connects and disconnects) to the caches, and wraps write tools
  * (`attachWriteInvalidation`) so each clears its own files' caches once the
  * call settles.
  */
@@ -14,7 +14,7 @@ import { TOOL_KINDS, type ToolKind } from "./tool-annotations.js";
 const logger = createChildLogger({ component: "cache-invalidation" });
 
 export interface CacheInvalidationEvents {
-	on(event: "documentChange" | "fileDisconnected", listener: (data: any) => void): unknown;
+	on(event: "documentChange" | "fileConnected" | "fileDisconnected" | "writeEnded", listener: (data: any) => void): unknown;
 }
 
 export function attachCacheInvalidation(
@@ -30,12 +30,18 @@ export function attachCacheInvalidation(
 		caches.manifestCache.invalidate(fileKey);
 	};
 
-	// Plugin disconnect leaves cached data stale — when the plugin reconnects
-	// after a sleep/wake or network blip, the file may have edits we missed
-	// (no DOCUMENT_CHANGE event was delivered while we were disconnected).
-	events.on("fileDisconnected", (data: { fileKey?: string }) => {
-		if (data.fileKey) invalidate(data.fileKey);
-	});
+	// While a plugin is disconnected nothing it sends arrives, so the file may
+	// have edits we missed. fileDisconnected fires 5 s after a drop, so a plugin
+	// that comes back sooner never causes one; the connect is what counts then.
+	//
+	// writeEnded is the plugin saying that a command that can write has ended:
+	// this server's or another's, perhaps after its time limit (#132). A plugin
+	// before revision 5 never says it.
+	for (const event of ["fileConnected", "fileDisconnected", "writeEnded"] as const) {
+		events.on(event, (data: { fileKey?: string }) => {
+			if (data.fileKey) invalidate(data.fileKey);
+		});
+	}
 
 	// Edits made through the Plugin API (creating collections and variables, setting
 	// values, renaming, describing) fired no documentchange event within 90 s when

@@ -13,7 +13,7 @@ const codeJs = readFileSync(join(__dirname, "..", "..", "figma-desktop-bridge", 
 export interface WholePlugin {
 	/** The fake code.js runs against. */
 	figma: any;
-	/** Messages to the window since load, without CONSOLE_CAPTURE. */
+	/** Messages to the window since load, without CONSOLE_CAPTURE and WRITE_ENDED: replies and events. */
 	posted: any[];
 	/** What happened since load, in order: each message's `type`, without CONSOLE_CAPTURE, and "commitUndo" for each call. */
 	events: string[];
@@ -78,7 +78,7 @@ export async function loadWholePlugin(options: WholePluginOptions = {}): Promise
 			resize: () => {},
 			postMessage: (message: any) => {
 				if (message?.type === "CONSOLE_CAPTURE") return;
-				posted.push(message);
+				if (message?.type !== "WRITE_ENDED") posted.push(message);
 				events.push(message?.type);
 				options.onPost?.(message);
 			},

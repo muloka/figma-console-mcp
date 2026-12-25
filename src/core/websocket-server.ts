@@ -645,6 +645,17 @@ export class FigmaWebSocketServer extends EventEmitter {
         this.emit('documentChange', { fileKey: found?.fileKey ?? null, ...message.data });
       }
 
+      // A write ended in the plugin, sent by this server or another one, perhaps
+      // long after its time limit (#132). The file is the socket's: the message
+      // carries nothing. Before FILE_INFO there's no file, and nothing cached.
+      if (message.type === 'WRITE_ENDED') {
+        const found = this.findClientByWs(ws);
+        if (found) {
+          found.client.lastActivity = Date.now();
+          this.emit('writeEnded', { fileKey: found.fileKey });
+        }
+      }
+
       // v1.25.0: buffer description/annotation changes for the specific file.
       // These are the diff-engine blind spots that Figma REST doesn't expose;
       // the diff engine consults this buffer when correlating to a version

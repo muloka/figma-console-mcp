@@ -1,7 +1,8 @@
 /**
  * One undo step per write command (#90): when a command that can change the
- * file settles, the plugin calls `figma.commitUndo()` once. All of code.js
- * runs here, because the commit sits around the commands, not in them.
+ * file settles, the plugin calls `figma.commitUndo()` once, then says so to
+ * the window (#132). All of code.js runs here, because both sit around the
+ * commands, not in them.
  */
 import { branchNames, nodeCases } from "./helpers/plugin-handlers";
 import { loadWholePlugin, type WholePlugin } from "./helpers/whole-plugin";
@@ -27,7 +28,13 @@ const READS = [
 const WINDOW = ["RESIZE_UI", "GET_UI_PREFS", "SET_UI_PREFS", "RELOAD_UI"];
 const kindOf = (type: string) => (READS.includes(type) ? "read" : WINDOW.includes(type) ? "window" : "write");
 
-const commits = (plugin: WholePlugin) => plugin.events.filter((e) => e === "commitUndo").length;
+const count = (plugin: WholePlugin, event: string) => plugin.events.filter((e) => e === event).length;
+/** How many times a write ended: a commit, with the message straight after it. */
+function commits(plugin: WholePlugin): number {
+	const pairs = plugin.events.filter((e, i, all) => e === "commitUndo" && all[i + 1] === "WRITE_ENDED").length;
+	expect([count(plugin, "commitUndo"), count(plugin, "WRITE_ENDED")]).toEqual([pairs, pairs]);
+	return pairs;
+}
 const liveNode = (id = "1:2") => nodeCases("RECTANGLE", id).live.node;
 const rename = (requestId = "r1", nodeId = "1:2") => ({ type: "RENAME_NODE", requestId, nodeId, newName: "Card" });
 const withNode = () => {
@@ -82,14 +89,14 @@ describe("when the commit happens", () => {
 		const plugin = await loadWholePlugin({ figma: withNode() });
 		await plugin.send(rename());
 		expect(plugin.posted[0].success).toBe(true);
-		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "commitUndo"]);
+		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "commitUndo", "WRITE_ENDED"]);
 	});
 
 	it("after the reply, when the command replies with a failure", async () => {
 		const plugin = await loadWholePlugin();
 		await plugin.send(rename());
 		expect(plugin.posted[0].success).toBe(false);
-		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "commitUndo"]);
+		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "commitUndo", "WRITE_ENDED"]);
 	});
 
 	it("a command that throws still commits, and still rejects", async () => {
@@ -122,7 +129,7 @@ describe("when the commit happens", () => {
 		expect(plugin.events).toEqual([]);
 		release();
 		await slow;
-		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "commitUndo"]);
+		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "commitUndo", "WRITE_ENDED"]);
 	});
 
 	it("a write that never settles doesn't stop later ones", async () => {
@@ -197,8 +204,47 @@ describe("a commit that can't be made", () => {
 		const plugin = await loadWholePlugin({ figma: { editorType: "dev", commitUndo: refuseCommit } });
 		const logs = commitLogs(plugin);
 		await plugin.send({ type: "EXECUTE_CODE", requestId: "r1", code: "return 1;" });
-		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT"]);
+		expect(count(plugin, "commitUndo")).toBe(0);
 		expect(logs).toEqual([]);
+	});
+});
+
+describe("saying that a write ended", () => {
+	it("is a message with nothing else in it", async () => {
+		const messages: any[] = [];
+		const plugin = await loadWholePlugin({ figma: withNode(), onPost: (m) => messages.push(m) });
+		messages.length = 0;
+		await plugin.send(rename());
+		expect(messages.at(-1)).toEqual({ type: "WRITE_ENDED" });
+	});
+
+	it("happens in Dev Mode too, where annotations can be written", async () => {
+		const plugin = await loadWholePlugin({ figma: { editorType: "dev", commitUndo: refuseCommit } });
+		await plugin.send({ type: "SET_ANNOTATIONS", requestId: "r1", nodeId: "1:2", annotations: [] });
+		expect(plugin.events).toEqual(["SET_ANNOTATIONS_RESULT", "WRITE_ENDED"]);
+	});
+
+	it("happens when Figma has no commitUndo", async () => {
+		const plugin = await loadWholePlugin({ figma: withNode() });
+		plugin.figma.commitUndo = undefined;
+		await plugin.send(rename());
+		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "WRITE_ENDED"]);
+	});
+
+	it("changes nothing when it can't be posted", async () => {
+		const plugin = await loadWholePlugin({ figma: withNode() });
+		const post = plugin.figma.ui.postMessage;
+		let threw = 0;
+		plugin.figma.ui.postMessage = (message: any) => {
+			if (message.type === "WRITE_ENDED") {
+				threw++;
+				throw new Error("the window is gone");
+			}
+			post(message);
+		};
+		await expect(plugin.send(rename())).resolves.toBeUndefined();
+		expect(threw).toBe(1);
+		expect(plugin.events).toEqual(["RENAME_NODE_RESULT", "commitUndo"]);
 	});
 });
 
@@ -287,10 +333,10 @@ describe("a script and its time limit", () => {
 		const sent = run(code);
 		fire();
 		await sent;
-		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo"]);
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo", "WRITE_ENDED"]);
 		expect(plugin.posted[0]).toMatchObject({ requestId: "s1", success: false, error: TIMED_OUT });
 		await release();
-		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo", "commitUndo"]);
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo", "WRITE_ENDED", "commitUndo", "WRITE_ENDED"]);
 	});
 
 	it.each([
@@ -304,7 +350,7 @@ describe("a script and its time limit", () => {
 		expect(timers.size).toBe(0);
 		fire();
 		await settled();
-		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo"]);
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT", "commitUndo", "WRITE_ENDED"]);
 	});
 
 	it.each(["EXECUTE_CODE_RESULT", "CONSOLE_CAPTURE"])(

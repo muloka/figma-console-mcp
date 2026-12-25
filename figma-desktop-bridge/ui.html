@@ -1673,6 +1673,15 @@
         }
       };
 
+      // A write ended in code.js: every server drops what it had cached for
+      // this file, the one that sent the command included. It may have given up
+      // on the command before this window did.
+      window.__wsForwardWriteEnded = function() {
+        if (wsConnected) {
+          broadcastToAll({ type: 'WRITE_ENDED' });
+        }
+      };
+
       // v1.25.0: forward METADATA_CHANGE events (description/annotation edits)
       // so figma_diff_versions can surface them despite Figma REST not exposing them.
       window.__wsForwardMetadataChange = function(data) {
@@ -2681,6 +2690,11 @@
         // Document change events (for cache invalidation via WebSocket)
         case 'DOCUMENT_CHANGE':
           if (window.__wsForwardDocumentChange) window.__wsForwardDocumentChange(msg.data);
+          break;
+
+        // A write command settled, or a script that ran past its time limit ended
+        case 'WRITE_ENDED':
+          if (window.__wsForwardWriteEnded) window.__wsForwardWriteEnded();
           break;
 
         // v1.25.0: metadata change events (description/annotation edits via Plugin API)

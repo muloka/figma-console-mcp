@@ -66,11 +66,11 @@ describe("attachCacheInvalidation", () => {
 		expect(s.manifestHook).not.toHaveBeenCalled();
 	});
 
-	it("fileDisconnected for A behaves like documentChange", () => {
+	it.each(["fileDisconnected", "fileConnected", "writeEnded"])("%s for A behaves like documentChange", (event) => {
 		const s = setup();
 		const gA = s.gens("A");
 		const gB = s.gens("B");
-		s.events.emit("fileDisconnected", { fileKey: "A", fileName: "x" });
+		s.events.emit(event, { fileKey: "A", fileName: "x" });
 		expect(s.present("A")).toEqual([false, false, false]);
 		expect(s.gens("A")[0]).toBeGreaterThan(gA[0]);
 		expect(s.gens("A")[1]).toBeGreaterThan(gA[1]);

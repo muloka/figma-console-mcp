@@ -7090,19 +7090,27 @@ function commandWrites(msg) {
 // between two. That's accepted: a queue would hold every write behind a script
 // that never ends, and a count of running writes would stop committing for good.
 //
+// Then tell the window, which tells every connected server to drop what it had
+// cached for this file (#132). No server knows by itself when a script that ran
+// past its time limit really ends, or when another server's command does.
+//
 // Nothing gets out of here, not even an error from the log. In the dispatcher's
 // `finally` it would replace the command's own error.
 function writeEnded() {
-  // In Dev Mode the call always throws, so there's nothing to report.
-  if (figma.editorType === 'dev') return;
   try {
-    figma.commitUndo();
+    // In Dev Mode the call always throws, so there's nothing to report.
+    if (figma.editorType !== 'dev') figma.commitUndo();
   } catch (error) {
     try {
       console.warn('🌉 [Desktop Bridge] figma.commitUndo() failed, so this change shares its undo step with the next one:', error);
     } catch (logError) {
       // The window is gone, and the log with it
     }
+  }
+  try {
+    figma.ui.postMessage({ type: 'WRITE_ENDED' });
+  } catch (error) {
+    // The window is gone, and every server with it
   }
 }
 
