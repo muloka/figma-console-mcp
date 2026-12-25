@@ -23,6 +23,13 @@ describe("the whole window", () => {
 		expect(window.rows().at(-1)?.textContent).toContain("Rename node");
 	});
 
+	it("answers a command whose handler throws at once", async () => {
+		const window = await loadWholeWindow({ ports: [9223] });
+		const answer = await window.command(9223, "SET_IMAGE_FILL", { nodeIds: ["1:2"], imageData: "not base64!" });
+		expect(answer).toEqual({ error: expect.stringMatching(/\S/) });
+		expect(window.toPlugin.filter((m) => m.type === "SET_IMAGE_FILL")).toEqual([]);
+	});
+
 	it("lists its commands: code.js's, less the window's own, plus two it answers itself", async () => {
 		const window = await loadWholeWindow({ ports: [9223] });
 		const own = ["RESIZE_UI", "GET_UI_PREFS", "SET_UI_PREFS"];

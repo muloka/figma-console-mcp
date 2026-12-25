@@ -17,6 +17,8 @@ const UI_SECTIONS = [
 	"dismiss-update-banner",
 	"copy-log",
 	"send-resize",
+	"activity-apps",
+	"activity-log",
 	"command-labels",
 	"send-plugin-command",
 	"send-plugin-command-wrapper",

@@ -266,7 +266,7 @@ describe("the last action counts only what the AI asked for", () => {
 	type Reply = () => Promise<unknown>;
 
 	function load(reply?: Reply) {
-		const wrapper = uiSection("send-plugin-command-wrapper");
+		const wrapper = uiSection("activity-apps") + uiSection("send-plugin-command-wrapper");
 		const handshake = uiSection("initialize-connection");
 		const entry = uiSection("get-file-info-entry");
 

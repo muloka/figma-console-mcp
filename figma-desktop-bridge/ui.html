@@ -347,6 +347,31 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* A row with a label: the message, and under it which app sent it. The
+       name gives way when there's no room; the port never does. */
+    .log-body {
+      flex: 1;
+      min-width: 0;
+    }
+    .log-body .log-msg {
+      display: block;
+    }
+    .log-app {
+      display: flex;
+      font-size: 10px;
+      line-height: 12px;
+      color: var(--text-3);
+    }
+    .log-app-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .log-app-port {
+      flex: none;
+      white-space: pre;
+    }
     .log-count {
       flex-shrink: 0;
       color: var(--text-3);
@@ -1578,7 +1603,9 @@
             // Wrap inside Promise constructor so synchronous throws reject
             // into .catch() and send { id, error } instead of hanging the caller.
             var handlerPromise = new Promise(function(resolve) {
-              resolve(handler(message.params || {}));
+              resolve(withCommandSource(port, message.app, function() {
+                return handler(message.params || {});
+              }));
             });
             var timeoutPromise = new Promise(function(_, reject) {
               handlerTimeoutId = setTimeout(function() {
@@ -2041,14 +2068,77 @@
         .replace(/'/g, '&#39;');
     }
 
-    function log(message, level, ts) {
+    // Which AI app sent each command (#56). A command says which app it's from
+    // and arrives on a server's port. One server can serve several apps, and two
+    // apps can have one name, so an app here is a name on a port. It counts from
+    // its first command, whether or not that makes a row, until this window
+    // closes. An app that restarts on the same port is the same app.
+    // activity-apps:begin
+    var seenApps = new Map(); // key -> { port, name, shown }
+    var currentAppKey = '';
+
+    // Names come from outside. Line breaks and the invisible characters that
+    // reorder text become spaces; nothing left means no name.
+    function cleanAppName(app) {
+      return typeof app === 'string' ? app.replace(/[\p{C}\s]+/gu, ' ').trim() : '';
+    }
+
+    // Cut by whole characters, the last one an ellipsis.
+    function shortAppName(name) {
+      var chars = Array.from(name);
+      return chars.length <= 24 ? name : chars.slice(0, 23).join('') + '…';
+    }
+
+    // Runs `run` with the app as the current one. Every command is handed to
+    // code.js before `run` returns, so the row it writes reads the right app.
+    function withCommandSource(port, app, run) {
+      var name = cleanAppName(app);
+      var key = port + ' ' + name;
+      if (!seenApps.has(key)) seenApps.set(key, { port: port, name: name, shown: shortAppName(name) });
+      var previous = currentAppKey;
+      currentAppKey = key;
+      try {
+        return run();
+      } finally {
+        currentAppKey = previous;
+      }
+    }
+
+    // The app whose command is being handed over, or '' for the window's own.
+    function currentApp() {
+      return currentAppKey;
+    }
+
+    // What a row shows for an app, now: { name, port, title }, or null while
+    // fewer than two have been seen. The port shows when two apps look the
+    // same, and by itself when there's no name.
+    function appLabel(key) {
+      var app = seenApps.get(key);
+      if (!app || seenApps.size < 2) return null;
+      if (!app.name) return { name: '', port: 'port ' + app.port, title: 'port ' + app.port };
+      var alike = 0;
+      seenApps.forEach(function(other) { if (other.shown === app.shown) alike++; });
+      var port = alike > 1 ? ' · ' + app.port : '';
+      return { name: app.shown, port: port, title: Array.from(app.name).slice(0, 200).join('') + port };
+    }
+    // activity-apps:end
+
+    // `app` is a key from currentApp(), and `label` what appLabel() gave for it
+    // when the command was logged. Both can be left out.
+    // activity-log:begin
+    function log(message, level, ts, app, label) {
       level = level || 'info';
+      app = app || '';
+      var labelText = label ? label.name + label.port : '';
       ensureLogRefs();
       if (!logEntriesEl) return;
 
-      // Deduplicate: consecutive identical message+level bumps the count badge.
+      // Deduplicate: consecutive identical message+level from one app bumps the
+      // count badge. The label has to match too: once a second app is seen, a
+      // repeat from the first would otherwise join its old, unlabelled row.
       var last = logEntriesEl.lastElementChild;
-      if (last && last.dataset.logMsg === message && last.dataset.logLevel === level) {
+      if (last && last.dataset.logMsg === message && last.dataset.logLevel === level
+          && last.dataset.logApp === app && last.dataset.logLabel === labelText) {
         var n = (parseInt(last.dataset.logCount, 10) || 1) + 1;
         last.dataset.logCount = n;
         var tsEl = last.querySelector('.log-ts');
@@ -2063,9 +2153,19 @@
       entry.dataset.logMsg = message;
       entry.dataset.logLevel = level;
       entry.dataset.logCount = '1';
+      entry.dataset.logApp = app;
+      entry.dataset.logLabel = labelText;
+      var msgHtml = '<span class="log-msg" title="' + escHtml(message) + '">' + escHtml(message) + '</span>';
+      if (label) {
+        msgHtml = '<span class="log-body">' + msgHtml +
+          '<span class="log-app" title="' + escHtml(label.title) + '">' +
+          (label.name ? '<span class="log-app-name">' + escHtml(label.name) + '</span>' : '') +
+          (label.port ? '<span class="log-app-port">' + escHtml(label.port) + '</span>' : '') +
+          '</span></span>';
+      }
       entry.innerHTML =
         '<span class="log-ts">' + escHtml(ts || '') + '</span>' +
-        '<span class="log-msg" title="' + escHtml(message) + '">' + escHtml(message) + '</span>' +
+        msgHtml +
         '<span class="log-count"></span>';
       logEntriesEl.appendChild(entry);
       logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
@@ -2074,15 +2174,22 @@
       }
     }
 
-    function logWithHistory(message, level) {
+    function logWithHistory(message, level, app) {
       level = level || 'info';
+      var label = appLabel(app);
       var now = new Date();
       var ts = ('0' + now.getHours()).slice(-2) + ':' +
                ('0' + now.getMinutes()).slice(-2) + ':' +
                ('0' + now.getSeconds()).slice(-2);
-      logHistory.push({ ts: now.toISOString().replace('T', ' ').replace(/\.\d+Z/, ''), level: level, message: message });
-      log(message, level, ts);
+      logHistory.push({
+        ts: now.toISOString().replace('T', ' ').replace(/\.\d+Z/, ''),
+        level: level,
+        message: message,
+        app: label ? label.name + label.port : ''
+      });
+      log(message, level, ts, app, label);
     }
+    // activity-log:end
 
     // Failed entries get their one "[!]" here, from their level; the on-screen
     // row shows failure by colour instead.
@@ -2090,7 +2197,7 @@
     function copyLogToClipboard() {
       var lines = logHistory.map(function(e) {
         var prefix = e.level === 'error' ? '[!]  ' : e.level === 'warn' ? '[WARN]  ' : '';
-        return e.ts + '  ' + prefix + e.message;
+        return e.ts + '  ' + prefix + (e.app ? '[' + e.app + '] ' : '') + e.message;
       });
       var pluginLine = (PLUGIN_REVISION !== null ? 'r' + PLUGIN_REVISION : 'r—')
         + (PLUGIN_VERSION ? ' (' + PLUGIN_VERSION + ')' : '');
@@ -2221,7 +2328,7 @@
       if (summary) {
         action = { summary: summary, failed: false, at: Date.now() };
         _lastAction = action;
-        logWithHistory(summary, 'info');
+        logWithHistory(summary, 'info', currentApp());
         histIdx = logHistory.length - 1;
         ensureLogRefs();
         logRow = logEntriesEl ? logEntriesEl.lastElementChild : null;

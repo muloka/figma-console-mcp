@@ -172,6 +172,13 @@ export class FakeSocket {
 	}
 }
 
+/** The method table's names, read from the source: the table is local to its function. */
+export function windowMethods(): string[] {
+	const table = /\/\/ method-table:begin\n([\s\S]*?)\/\/ method-table:end/.exec(uiHtml);
+	if (!table) throw new Error("ui.html has no method-table section");
+	return [...table[1].matchAll(/^ {8}'([A-Z_]+)': function\(/gm)].map((m) => m[1]);
+}
+
 export interface WholeWindow {
 	/** ui.html's window */
 	window: any;
@@ -187,7 +194,7 @@ export interface WholeWindow {
 	rows(): FakeElement[];
 	/** Presses Copy, returns the text. */
 	copied(): string;
-	/** The method table's names, read from the source: the table is local to its function. */
+	/** `windowMethods()`. */
 	methods(): string[];
 	/** Drops that socket and waits for the next. The window dials again after 1 s on its clock. */
 	reconnect(port: number): Promise<void>;
@@ -340,11 +347,7 @@ export async function loadWholeWindow(options: WholeWindowOptions): Promise<Whol
 			if (text === undefined) throw new Error("Copy selected nothing");
 			return text;
 		},
-		methods: () => {
-			const table = /\/\/ method-table:begin\n([\s\S]*?)\/\/ method-table:end/.exec(uiHtml);
-			if (!table) throw new Error("ui.html has no method-table section");
-			return [...table[1].matchAll(/^ {8}'([A-Z_]+)': function\(/gm)].map((m) => m[1]);
-		},
+		methods: windowMethods,
 		reconnect: async (port) => {
 			const old = socket(port);
 			old.close(1006);
