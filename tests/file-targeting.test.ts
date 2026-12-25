@@ -4,7 +4,7 @@ import { childEnv, testRunMarker } from "./helpers/raw-stdio";
 
 type Sent = { method: string; to: string | null; refused: boolean };
 type Rest = { method: string; fileKey: string };
-type CaseResult = { sent: Sent[]; isError: boolean; text: string; rest: Rest[] };
+type CaseResult = { sent: Sent[]; isError: boolean; text: string; rest: Rest[]; scripts: unknown[] };
 
 /** The distinct commands a case sent, sorted. */
 const methods = (c: CaseResult) => [...new Set(c.sent.map((s) => s.method))].sort();
@@ -226,6 +226,23 @@ describe("file targeting through local.ts", () => {
 					expect(r.rest).toEqual([]);
 				});
 			}
+		});
+	}
+
+	for (const transport of ["stdio", "http"] as const) {
+		// The plugin gives a script marked readOnly no undo step (#90), so only one that can't write may carry the mark.
+		describe(`${transport}: the scripts the server sends`, () => {
+			it.each([
+				["status:unidentified", "the status check"],
+				["reconnect:switch", "the reconnect check"],
+				["selection:D:verbose", "the selection's details"],
+				["figma_get_library_variables:D", "the library listing"],
+			])("%s: %s is marked readOnly", (name) => {
+				expect(result[transport][name].scripts).toEqual([true]);
+			});
+			it.each(["figma_import_library_variable:D", "figma_add_slot_property:D", "execute"])("%s isn't", (name) => {
+				expect(result[transport][name].scripts).toEqual([null]);
+			});
 		});
 	}
 

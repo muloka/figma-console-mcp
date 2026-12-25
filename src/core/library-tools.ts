@@ -718,6 +718,7 @@ export function registerLibraryVariableTools(
 					await connector.executeCodeViaUI(
 						buildLibraryVariablesScript({ libraryName, collectionName }),
 						LIST_BRIDGE_TIMEOUT_MS,
+						{ readOnly: true },
 					),
 				);
 

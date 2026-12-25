@@ -31,7 +31,8 @@ type Registered = {
 type Tools = Record<string, Registered>;
 type Sent = { method: string; to: string | null; refused: boolean };
 type Rest = { method: string; fileKey: string };
-type CaseResult = { sent: Sent[]; isError: boolean; text: string; rest: Rest[] };
+/** `scripts`: for each EXECUTE_CODE, its `readOnly`, or null without one. */
+type CaseResult = { sent: Sent[]; isError: boolean; text: string; rest: Rest[]; scripts: unknown[] };
 type Case = { name: string; tool: string; args: Record<string, unknown> };
 
 const FILES = [
@@ -49,6 +50,8 @@ let connected = [...FILES];
 let active: string | null = "A";
 /** The pinned file that isn't connected, set only through holdPin. */
 let heldPin: { fileKey: string; fileName: string | null } | null = null;
+/** The active file's identity isn't known yet: its plugin has connected and hasn't said. */
+let unidentified = false;
 /** Called with each send's method after it is recorded and before it is answered; a throw fails that send. */
 let afterSend: ((method: string) => void) | undefined;
 
@@ -57,6 +60,7 @@ function restore(): void {
 	active = "A";
 	heldPin = null;
 	connected = [...FILES];
+	unidentified = false;
 	afterSend = undefined;
 }
 
@@ -175,6 +179,7 @@ CASES.push(
 
 let sent: Sent[] = [];
 let rest: Rest[] = [];
+let scripts: unknown[] = [];
 
 const CHIP = {
 	id: "1:1",
@@ -239,7 +244,9 @@ const fakeWsServer = {
 	isClientConnected: () => true,
 	isStarted: () => true,
 	getActiveFileKey: () => active,
-	getConnectedFileInfo: () => (active === null ? null : { fileKey: active, fileName: active }),
+	getConnectedFileInfo: () => (active === null || unidentified ? null : { fileKey: active, fileName: active }),
+	getActiveClientLastPongAt: () => null,
+	getEditorType: () => "figma",
 	getConnectedFiles: () => connected.map((f) => ({ ...f, isActive: f.fileKey === active })),
 	getCurrentSelection: (k?: string) => {
 		const key = k ?? active;
@@ -253,7 +260,8 @@ const fakeWsServer = {
 	shareRead: (_key: string, read: () => Promise<unknown>) => read(),
 	forgetSharedReads: () => {},
 	targetNotConnectedMessage,
-	sendCommand: async (method: string, _params?: unknown, _timeoutMs?: number, target?: string) => {
+	sendCommand: async (method: string, params?: { readOnly?: unknown }, _timeoutMs?: number, target?: string) => {
+		if (method === "EXECUTE_CODE") scripts.push(params?.readOnly ?? null);
 		// As the server (sendCommand): a send without a target, while no file is
 		// active, is refused, with the held pin's message while one is held.
 		if (target === undefined && active === null) {
@@ -301,9 +309,10 @@ async function main(): Promise<void> {
 			if (!registered) throw new Error(`${tool} is not registered on the ${transport} server`);
 			sent = [];
 			rest = [];
+			scripts = [];
 			const parsed = await registered.inputSchema.parseAsync(args);
 			const r = await registered.executor(parsed, {});
-			return { sent: [...sent], isError: r.isError === true, text: r.content[0].text, rest: [...rest] };
+			return { sent: [...sent], isError: r.isError === true, text: r.content[0].text, rest: [...rest], scripts: [...scripts] };
 		};
 		for (const c of CASES) {
 			// Past versions are cached per process: start each case without
@@ -388,6 +397,15 @@ async function main(): Promise<void> {
 		} finally {
 			restore();
 		}
+
+		// The status check asks the plugin for the file's name when it isn't known.
+		try {
+			unidentified = true;
+			out[transport]["status:unidentified"] = await run("figma_get_status", {});
+		} finally {
+			restore();
+		}
+		out[transport]["execute"] = await run("figma_execute", { code: "return 1;" });
 
 		// figma_reconnect's file closes during its probe, and D becomes active:
 		// its reload is refused, nothing goes to D, and the reply says so.

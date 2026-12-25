@@ -25,7 +25,12 @@ export interface IFigmaConnector {
 
   // Core execution
   executeInPluginContext<T = any>(code: string): Promise<T>;
-  executeCodeViaUI(code: string, timeoutMs?: number): Promise<any>;
+  /**
+   * Runs a script in the plugin. `readOnly` marks one that only looks
+   * something up, so the plugin makes no undo step for it (#90). It's for the
+   * server's own scripts: the plugin takes it on trust.
+   */
+  executeCodeViaUI(code: string, timeoutMs?: number, options?: { readOnly?: boolean }): Promise<any>;
 
   // Variable operations
   updateVariable(variableId: string, modeId: string | undefined, value: any, scopes?: string[]): Promise<any>;

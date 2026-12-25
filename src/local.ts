@@ -1385,6 +1385,7 @@ class LocalFigmaConsoleMCP {
 							const fileInfo = await connector.executeCodeViaUI(
 								"return { fileName: figma.root.name, fileKey: figma.fileKey }",
 								5000,
+								{ readOnly: true },
 							);
 							if (fileInfo.success && fileInfo.result) {
 								currentFileName = fileInfo.result.fileName;
@@ -1628,6 +1629,7 @@ class LocalFigmaConsoleMCP {
 						connector.executeCodeViaUI(
 							"return { fileName: figma.root.name, fileKey: figma.fileKey }",
 							5000,
+							{ readOnly: true },
 						);
 
 					let fileInfo = await probe().catch(
@@ -1803,6 +1805,7 @@ class LocalFigmaConsoleMCP {
 							const details = await connector.executeCodeViaUI(
 								buildSelectionDetailsScript(nodeIds),
 								NODE_LOOKUP_TIMEOUT_MS,
+								{ readOnly: true },
 							);
 							Object.assign(result, selectionDetailsFields(details));
 						} catch (err) {

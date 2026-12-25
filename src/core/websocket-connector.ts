@@ -126,8 +126,10 @@ export class WebSocketConnector implements IFigmaConnector {
     return this.wsServer.sendCommand('EXECUTE_CODE', { code, timeout: 5000 }, 7000);
   }
 
-  async executeCodeViaUI(code: string, timeoutMs = 5000): Promise<any> {
-    return this.wsServer.sendCommand('EXECUTE_CODE', { code, timeout: timeoutMs }, timeoutMs + 2000);
+  async executeCodeViaUI(code: string, timeoutMs = 5000, options: { readOnly?: boolean } = {}): Promise<any> {
+    const params: Record<string, unknown> = { code, timeout: timeoutMs };
+    if (options.readOnly === true) params.readOnly = true;
+    return this.wsServer.sendCommand('EXECUTE_CODE', params, timeoutMs + 2000);
   }
 
   // ============================================================================

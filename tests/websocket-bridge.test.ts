@@ -831,6 +831,17 @@ describe('WebSocketConnector', () => {
       expect(result.params.collectionId).toBe('col1');
     });
 
+    test('executeCodeViaUI marks a script that only reads, and leaves the mark out otherwise', async () => {
+      const marked = await connector.executeCodeViaUI('x', 5000, { readOnly: true });
+      expect(marked.params).toEqual({ code: 'x', timeout: 5000, readOnly: true });
+      const unmarked = [
+        await connector.executeCodeViaUI('x', 5000),
+        await connector.executeCodeViaUI('x', 5000, {}),
+        await connector.executeCodeViaUI('x', 5000, { readOnly: false }),
+      ];
+      expect(unmarked.map((r) => r.params)).toEqual(unmarked.map(() => ({ code: 'x', timeout: 5000 })));
+    });
+
     test('executeCodeViaUI sends correct command', async () => {
       const result = await connector.executeCodeViaUI('console.log("hello")', 10000);
       expect(result.method).toBe('EXECUTE_CODE');

@@ -202,6 +202,26 @@ describe("a commit that can't be made", () => {
 	});
 });
 
+describe("a script the server marked read-only", () => {
+	it("commits nothing", async () => {
+		const plugin = await loadWholePlugin();
+		await plugin.send({ type: "EXECUTE_CODE", requestId: "r1", code: "return 1;", readOnly: true });
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT"]);
+	});
+
+	it.each([[false], ["true"], [1], [undefined]])("only `true` marks it: %p doesn't", async (readOnly) => {
+		const plugin = await loadWholePlugin();
+		await plugin.send({ type: "EXECUTE_CODE", requestId: "r1", code: "return 1;", readOnly });
+		expect(commits(plugin)).toBe(1);
+	});
+
+	it("the mark means nothing on any other command", async () => {
+		const plugin = await loadWholePlugin({ figma: withNode() });
+		await plugin.send({ ...rename(), readOnly: true });
+		expect(commits(plugin)).toBe(1);
+	});
+});
+
 describe("a script and its time limit", () => {
 	const unhandled: unknown[] = [];
 	const note = (reason: unknown) => unhandled.push(reason);
@@ -255,7 +275,7 @@ describe("a script and its time limit", () => {
 				release();
 				await settled();
 			},
-			run: (code: string) => plugin.send({ type: "EXECUTE_CODE", requestId: "s1", code }),
+			run: (code: string, more = {}) => plugin.send({ type: "EXECUTE_CODE", requestId: "s1", code, ...more }),
 		};
 	}
 
@@ -316,6 +336,16 @@ describe("a script and its time limit", () => {
 		await run(code);
 		expect(plugin.posted[0]).toMatchObject({ success: false, error: `ReferenceError: ${name} is not defined` });
 		expect(commits(plugin)).toBe(1);
+	});
+
+	it("one marked read-only commits neither at the time-out nor when it ends", async () => {
+		const { plugin, fire, release, run } = await loadWithClock();
+		const sent = run("await figma.held; return 1;", { readOnly: true });
+		fire();
+		await sent;
+		expect(plugin.posted[0].error).toBe(TIMED_OUT);
+		await release();
+		expect(plugin.events).toEqual(["EXECUTE_CODE_RESULT"]);
 	});
 
 	it("a rename while the script is still running commits for itself", async () => {

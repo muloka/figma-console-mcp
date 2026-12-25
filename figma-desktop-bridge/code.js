@@ -7075,8 +7075,11 @@ var COMMAND_KINDS = new Map([
   ['GET_TEXT_STYLES', 'read'],
 ]);
 
-// Whether a command can change the file.
+// Whether a command can change the file. A script can, unless the server marked
+// it readOnly: it does that for a few scripts of its own that only look
+// something up, so a status check adds no undo step.
 function commandWrites(msg) {
+  if (msg.type === 'EXECUTE_CODE' && msg.readOnly === true) return false;
   var kind = COMMAND_KINDS.get(msg.type);
   return kind !== 'read' && kind !== 'window';
 }
