@@ -3,10 +3,13 @@
  * when more than one app is connected (#56).
  *
  * It comes from outside, so whoever shows it treats it as text and cuts it to
- * length: see the activity-apps section of figma-desktop-bridge/ui.html.
+ * fit: see the activity-apps section of figma-desktop-bridge/ui.html.
  */
 
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
+
+/** It travels with every command, so a longer name is cut, between characters. */
+const MAX_NAME_LENGTH = 200;
 
 /** The first of `title` and `name` with something in it. MCP says the title is the one to show. */
 function nameOf(info: unknown): string | undefined {
@@ -14,7 +17,7 @@ function nameOf(info: unknown): string | undefined {
 	const { title, name } = info as { title?: unknown; name?: unknown };
 	for (const candidate of [title, name]) {
 		const trimmed = typeof candidate === "string" ? candidate.trim() : "";
-		if (trimmed) return trimmed;
+		if (trimmed) return Array.from(trimmed).slice(0, MAX_NAME_LENGTH).join("");
 	}
 	return undefined;
 }

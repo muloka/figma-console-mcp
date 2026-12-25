@@ -35,8 +35,8 @@ export interface WholePluginOptions {
 }
 
 /**
- * EXECUTE_CODE leaves its time-out timer running after the script ends, and a
- * live timer keeps a Jest worker from exiting.
+ * A script that never ends leaves its time-out timer running, and a live timer
+ * keeps a Jest worker from exiting.
  */
 function unrefTimeout(fn: () => void, ms: number): unknown {
 	const timer = setTimeout(fn, ms);

@@ -44,7 +44,7 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 	},
 ];
 
-/** Every refusal has this just before the file's name, so no file name can hide or forge it. */
+/** Every refusal has this just before the file's name, so nothing in the name can hide it. */
 const RUNNING_ONE = `of the ${PLUGIN_NAME} plugin, and the one running in "`;
 
 /**

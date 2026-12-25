@@ -66,6 +66,32 @@ describe("from the plugin to every server", () => {
 		expect(answers(window, 9223)).toHaveLength(1);
 	});
 
+	it("a server that was away when the script ended is told which file it is again, which counts as well", async () => {
+		const { held, release } = hold();
+		const { window } = await loadJoined({
+			ports: [9223, 9224],
+			figma: { held },
+			// The window dials again 1 s after a drop: run its clock 50 times as fast.
+			setTimeout: (fn, ms) => {
+				const timer = setTimeout(fn, ms / 50);
+				timer.unref();
+				return timer;
+			},
+		});
+		await window.command(9223, "EXECUTE_CODE", { code: "await figma.held; return 1;", timeout: 20 });
+		await turns();
+		const dropped = window.socket(9223);
+		const back = window.reconnect(9223);
+		release();
+		await until("the end of the script", () => told(window, 9224).length > 1);
+		await back;
+		expect(window.socket(9223)).not.toBe(dropped);
+		expect(dropped.sent.filter((m) => m.type === "WRITE_ENDED")).toHaveLength(1);
+		// The server takes this as fileConnected and drops the file's caches: see below.
+		await until("the file's info on the new socket", () => window.socket(9223).sent.some((m) => m.type === "FILE_INFO"));
+		expect(told(window, 9223)).toEqual([]);
+	});
+
 	it("the window stops waiting first: both hear about the write when it really ends", async () => {
 		const { held, release } = hold();
 		const live = node();

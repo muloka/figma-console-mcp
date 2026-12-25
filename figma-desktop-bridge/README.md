@@ -61,7 +61,7 @@ When more than one AI app has sent a command this session, each new entry also n
 - `Claude Code · 9224`: two apps have the same name, such as two Claude Code windows, so the port of the server each one uses tells them apart.
 - `port 9224`: the app didn't give a name.
 
-Entries from before the second app showed up don't change. Copies carry the name too. Two apps that give no name and use the same server look the same.
+Entries from before the second app showed up don't change. Copies carry the name too. Two apps that give no name and use the same server look the same. An app that restarts on another port, or leaves its name out of some of its commands, counts as another app until you close and reopen Toko Relay.
 
 Reading a single component isn't logged. The count after **Connected** is of servers, not apps: over HTTP, one server can serve several apps.
 

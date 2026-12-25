@@ -377,12 +377,26 @@ describe("a script and its time limit", () => {
 		["codePromise", "codePromise = null;"],
 		["timeoutMs", "timeoutMs = 1;"],
 		["msg", "msg.readOnly = true;"],
+		["source", "source = 1;"],
 	])("a script can't reach the plugin's own %s", async (name, code) => {
 		const { plugin, run } = await loadWithClock();
 		await run(code);
 		expect(plugin.posted[0]).toMatchObject({ success: false, error: `ReferenceError: ${name} is not defined` });
 		expect(commits(plugin)).toBe(1);
 	});
+
+	it.each(["writeEnded = () => {};", "commandWrites = () => false;", "COMMAND_KINDS = new Map([['RENAME_NODE', 'read']]);", "evalScript = null;"])(
+		"a script can't switch undo steps off: %s",
+		async (code) => {
+			const { plugin, run } = await loadWithClock(withNode());
+			await run(code);
+			expect(plugin.posted[0]).toMatchObject({ success: false, error: expect.stringMatching(/^TypeError: Assignment to constant variable/) });
+			expect(commits(plugin)).toBe(1);
+			await plugin.send(rename());
+			expect(commits(plugin)).toBe(2);
+			expect(plugin.events.at(-1)).toBe("WRITE_ENDED");
+		},
+	);
 
 	it("one marked read-only commits neither at the time-out nor when it ends", async () => {
 		const { plugin, fire, release, run } = await loadWithClock();

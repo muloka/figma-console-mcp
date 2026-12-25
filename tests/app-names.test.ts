@@ -51,6 +51,11 @@ describe("clientAppName", () => {
 		expect(clientAppName(ctx, from)).toBeUndefined();
 	});
 
+	it("cuts a name to 200 characters, between characters", () => {
+		expect(clientAppName({}, server({ name: "🦊".repeat(5000) }))).toBe("🦊".repeat(200));
+		expect(clientAppName({}, server({ title: "x".repeat(200) }))).toBe("x".repeat(200));
+	});
+
 	it("trims the name", () => {
 		expect(clientAppName({}, server({ name: " cursor\n" }))).toBe("cursor");
 	});

@@ -718,12 +718,13 @@ function tokenRoleOf(name, roles) {
     }
   }
 
-  // A direct eval sees the variables around it. In here that's only the
-  // script's own text, so a script that forgets to declare `timer` or `msg`
-  // gets an error instead of the command's variable.
-  function evalScript(source) {
-    return eval(source);
-  }
+  // A direct eval sees the variables around it. In here there are none, so a
+  // script that forgets to declare `timer` or `msg` gets an error instead of
+  // the command's variable. It still sees the names at the top of this file:
+  // the ones that undo steps depend on are `const`, so it can't replace them.
+  const evalScript = function () {
+    return eval(arguments[0]);
+  };
 
   // ============================================================================
   // UPDATE_VARIABLE - Update a variable's value in a specific mode
@@ -7019,7 +7020,7 @@ var COMMAND_HANDLERS = new Map([
 // 'read' only looks at it, and 'window' only touches the plugin's window.
 // A write is its own undo step (see figma.ui.onmessage). A command missing
 // from here counts as a write.
-var COMMAND_KINDS = new Map([
+const COMMAND_KINDS = new Map([
   ['EXECUTE_CODE', 'write'],
   ['UPDATE_VARIABLE', 'write'],
   ['CREATE_VARIABLE', 'write'],
@@ -7082,11 +7083,11 @@ var COMMAND_KINDS = new Map([
 // Whether a command can change the file. A script can, unless the server marked
 // it readOnly: it does that for a few scripts of its own that only look
 // something up, so a status check adds no undo step.
-function commandWrites(msg) {
+const commandWrites = function (msg) {
   if (msg.type === 'EXECUTE_CODE' && msg.readOnly === true) return false;
   var kind = COMMAND_KINDS.get(msg.type);
   return kind !== 'read' && kind !== 'window';
-}
+};
 
 // A write has ended: close its undo step, so one Ctrl+Z takes back one command
 // and not everything since the plugin was opened (#90). commitUndo() closes
@@ -7100,7 +7101,7 @@ function commandWrites(msg) {
 //
 // Nothing gets out of here, not even an error from the log. In the dispatcher's
 // `finally` it would replace the command's own error.
-function writeEnded() {
+const writeEnded = function () {
   try {
     // In Dev Mode the call always throws, so there's nothing to report.
     if (figma.editorType !== 'dev') figma.commitUndo();
@@ -7116,7 +7117,7 @@ function writeEnded() {
   } catch (error) {
     // The window is gone, and every server with it
   }
-}
+};
 
 // Listen for requests from UI (e.g., component data requests, write operations)
 figma.ui.onmessage = async (msg) => {
