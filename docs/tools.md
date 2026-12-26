@@ -851,7 +851,7 @@ Some calls take more than one undo:
 - `figma_create_component_set` with `autoArrange`: one for the set, one for the arranging.
 - `figma_update_variable` with both a value and a description: one for each.
 - `figma_import_tokens`: one for everything it creates and one for everything it updates. With `strategy: "replace"`, also one for each variable it deletes.
-- `figma_create_slot`: two, because Figma itself ends a step inside the call. A slot that joins a property the component already has may take three.
+- `figma_create_slot`: two, because Figma itself ends a step inside the call.
 - `figma_add_slot_property`: two, for the same reason, or one with `propertyKey`.
 
 Steps aren't always this tidy:
@@ -2117,7 +2117,7 @@ figma_delete_component_property({
 })
 ```
 
-Deleting a `SLOT` property turns its slots into plain frames, which keep their own content. The reply lists them in `noLongerSlots`, each with its `id` and `name`, and its `variantId` and `variantName` in a set (*fork addition, from plugin revision 5*: an older plugin's reply has no list). **Whatever instances had added or changed in those slots is gone**, and the component's own content shows instead. When Toko Relay couldn't check which slots used the property, the reply has a `warning` in place of the list.
+Deleting a `SLOT` property turns its slots into plain frames, which keep their own content. The reply lists them in `noLongerSlots`, each with its `id` and `name`, and its `variantId` and `variantName` in a set (*fork addition, from plugin revision 5*: an older plugin's reply has no list). **Whatever instances had added or changed in those slots is gone**, and the component's own content shows instead. An undo in Figma brings it back. When Toko Relay couldn't check which slots used the property, the reply has a `warning` in place of the list.
 
 ---
 
