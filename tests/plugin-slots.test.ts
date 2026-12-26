@@ -736,6 +736,44 @@ describe("figma_add_slot_property", () => {
 		expect(area.componentPropertyReferences.slotContentId).toBe(result.propertyKey);
 	});
 
+	it("a new property beside one of the same name says so, and how to join that one", async () => {
+		const t = await card();
+		const first = await t.add(t.set.id, { frameNodeId: t.area.id, propertyName: "Content" });
+		const own = first.result.propertyKey;
+		expect(first).toMatchObject({ isError: false, result: { shared: false } });
+		expect(first.note).toBe(
+			`There was already a slot property named "Content" here: "${t.key}". This frame is on a new one, "${own}", and an instance doesn't carry a slot's content from one to the other when it switches variant. If they're the same slot, delete the new property with figma_delete_component_property, then call this again with propertyKey.`,
+		);
+
+		await t.call("figma_delete_component_property", { nodeId: t.set.id, propertyName: own });
+		const joined = await t.add(t.set.id, { frameNodeId: t.area.id, propertyKey: t.key });
+		expect(joined).toMatchObject({ isError: false, result: { shared: true } });
+		expect(t.slotKeys()).toEqual([t.key]);
+		expect(names(t.area)).toEqual(["Inside"]);
+	});
+
+	it("without one, or beside another type's, there's no such note", async () => {
+		const t = await card();
+		t.set.addComponentProperty("Body", "TEXT", "Hi");
+		expect(await t.add(t.set.id, { frameNodeId: t.area.id, propertyName: "Body" })).toEqual({
+			isError: false,
+			success: true,
+			result: { propertyKey: expect.stringMatching(/^Body#/), frameId: t.area.id, frameName: "Body", shared: false },
+			hint: expect.stringContaining("Prefer figma_create_slot() for new slots"),
+		});
+	});
+
+	it("a frame that joined a property isn't told to use figma_create_slot", async () => {
+		const t = await card();
+		expect(await t.add(t.set.id, { frameNodeId: t.area.id, propertyKey: t.key })).not.toHaveProperty("hint");
+	});
+
+	it("a check for the note that throws doesn't make the slot a failure", async () => {
+		const t = await card();
+		intercept(t.set, "componentPropertyDefinitions", { get: boom });
+		expect(await t.add(t.set.id, { frameNodeId: t.area.id, propertyName: "Content" })).toMatchObject({ isError: false, result: { shared: false } });
+	});
+
 	it("a variant that holds an instance of another one can still join", async () => {
 		const t = await card();
 		t.rest.createInstance().put(t.pressed);

@@ -104,6 +104,7 @@ const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
 	["CREATE_SLOT with shareWith", "CREATE_SLOT", { nodeId: "1:2", shareWith: "Content#1:3" }, 5],
 	["APPEND_TO_SLOT", "APPEND_TO_SLOT", { slotId: "1:2", nodeType: "RECTANGLE" }, 5],
 	["APPEND_TO_SLOT with clearExisting", "APPEND_TO_SLOT", { slotId: "1:2", nodeType: "RECTANGLE", clearExisting: true }, 5],
+	["RESET_SLOT by name", "RESET_SLOT", { instanceId: "1:2", slotName: "Content" }, 5],
 ];
 const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
@@ -111,7 +112,8 @@ const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["RENAME_NODE", "RENAME_NODE", { nodeId: "1:2", newName: "x" }],
 	["EXECUTE_CODE", "EXECUTE_CODE", { code: "return 1" }],
 	["GET_SLOTS", "GET_SLOTS", { nodeId: "1:2" }],
-	["RESET_SLOT", "RESET_SLOT", { slotId: "1:2" }],
+	["RESET_SLOT by ID", "RESET_SLOT", { slotId: "1:2" }],
+	["RESET_SLOT by ID, with a name beside it", "RESET_SLOT", { slotId: "1:2", instanceId: "1:3", slotName: "Content" }],
 	["DELETE_COMPONENT_PROPERTY", "DELETE_COMPONENT_PROPERTY", { nodeId: "1:2", propertyName: "Content#1:3" }],
 ];
 
@@ -198,13 +200,14 @@ describe("the slot tools on revision 4", () => {
 	it.each([
 		["figma_create_slot", { nodeId: "1:2", name: "Content" }, "CREATE_SLOT", /^Making a slot needs revision 5 of the /],
 		["figma_append_to_slot", { slotId: "1:2", nodeType: "RECTANGLE" }, "APPEND_TO_SLOT", /^Putting content in a slot needs revision 5 of the /],
+		["figma_reset_slot", { instanceId: "1:2", slotName: "Content" }, "RESET_SLOT", /^Resetting a slot by its name, not its slotId, needs revision 5 of the /],
 	])("%s says so, and gives no advice about the node", async (tool, args, method, start) => {
 		const s = serverWith({ A: { revision: 4 } });
 		const server = new McpServer({ name: "t", version: "0" });
 		registerSlotTools(server, async (fileKey?: string) => new WebSocketConnector(s.server, fileKey));
 		const reply = await (server as any)._registeredTools[tool].handler(args);
 		expect(reply.isError).toBe(true);
-		const text = pluginTooOldMessage(method, {}, { fileName: "Design", forkPluginRevision: 4 }, MANIFEST);
+		const text = pluginTooOldMessage(method, args, { fileName: "Design", forkPluginRevision: 4 }, MANIFEST);
 		expect(text).toMatch(start);
 		expect(JSON.parse(reply.content[0].text)).toEqual({ error: text });
 		expect(s.sent).toEqual([]);

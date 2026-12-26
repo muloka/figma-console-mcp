@@ -37,6 +37,13 @@ function sharingNote(slot: { propertyKey?: string; shared?: boolean } | undefine
 		: `This slot has a property of its own, "${slot.propertyKey}". An instance that switches to a variant without a slot on it loses what was in the slot. To share it, call figma_create_slot on the other variants with shareWith set to that key.`;
 }
 
+/** A new slot property next to one of the same name, which is what #62 was: a slot in each variant, each with its own property. */
+function sameNameNote(name: string | undefined, key: string, sameName: string[] | undefined): string | undefined {
+	if (!sameName?.length) return undefined;
+	const others = sameName.map((k) => `"${k}"`).join(", ");
+	return `There was already a slot property named "${name}" here: ${others}. This frame is on a new one, "${key}", and an instance doesn't carry a slot's content from one to the other when it switches variant. If they're the same slot, delete the new property with figma_delete_component_property, then call this again with propertyKey.`;
+}
+
 interface FilledSlot {
 	inInstance?: boolean;
 	needsReopen?: boolean;
@@ -77,7 +84,14 @@ try {
   }
   throw error;
 }
-return { propertyKey: key, frameId: frame.id, frameName: frame.name, shared: false };
+// Other slot properties with this name. The frame is a slot by now, so a read
+// that throws can't undo that.
+let sameName = [];
+try {
+  const definitions = owner.componentPropertyDefinitions;
+  sameName = Object.keys(definitions).filter((k) => k !== key && definitions[k].type === 'SLOT' && k.replace(/#[^#]*$/, '') === ${JSON.stringify(name)});
+} catch (e) {}
+return { propertyKey: key, frameId: frame.id, frameName: frame.name, shared: false, sameName };
 `;
 }
 
@@ -494,14 +508,18 @@ ${propertyKey !== undefined ? joinPropertyScript(propertyKey) : newPropertyScrip
 					throw new Error(result.error || "Failed to add slot property");
 				}
 
+				const { sameName, ...bound } = result.result ?? {};
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify({
 								success: true,
-								result: result.result,
-								hint: "Prefer figma_create_slot() for new slots — it creates the SlotNode and property automatically.",
+								result: bound,
+								note: sameNameNote(propertyName, bound.propertyKey, sameName),
+								hint: bound.shared
+									? undefined
+									: "Prefer figma_create_slot() for new slots — it creates the SlotNode and property automatically.",
 							}),
 						},
 					],

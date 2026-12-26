@@ -1300,7 +1300,9 @@ function tokenRoleOf(name, roles) {
       // Note: Can't use optional chaining (?.) - Figma plugin sandbox doesn't support it
       const isVariant = node.type === 'COMPONENT' && node.parent && node.parent.type === 'COMPONENT_SET';
 
-      const slotIds = slotsIn(node).map((slot) => slot.id);
+      // Null when Figma's search throws: this read has more to say than slots.
+      let slotIds = null;
+      try { slotIds = slotsIn(node).map((slot) => slot.id); } catch (e) { /* left out */ }
 
       // Extract component data including description fields and annotations
       const componentData = {
@@ -1327,8 +1329,8 @@ function tokenRoleOf(name, roles) {
           // Get children info (lightweight) — include SLOT nodes; skip unresolvable slot sublayers
           children: node.children ? node.children.reduce((acc, child) => {
             try {
-              var isSlot = slotIds.indexOf(child.id) !== -1;
-              var childInfo = { id: child.id, name: child.name, type: isSlot ? 'SLOT' : (child.type === 'SLOT' ? 'FRAME' : child.type) };
+              var isSlot = slotIds !== null && slotIds.indexOf(child.id) !== -1;
+              var childInfo = { id: child.id, name: child.name, type: isSlot ? 'SLOT' : (slotIds !== null && child.type === 'SLOT' ? 'FRAME' : child.type) };
               if (isSlot) {
                 childInfo.isSlot = true;
                 try {
@@ -2031,8 +2033,11 @@ function tokenRoleOf(name, roles) {
           }
         }
 
-        var compSlots = extractSlots(node);
-        if (compSlots.length) data.slots = compSlots;
+        // Without its slots, the component still belongs in the list.
+        try {
+          var compSlots = extractSlots(node);
+          if (compSlots.length) data.slots = compSlots;
+        } catch (e) { /* left out */ }
 
         return data;
       }
@@ -2094,6 +2099,9 @@ function tokenRoleOf(name, roles) {
           }
         }
 
+        var setSlots;
+        try { setSlots = extractSlots(node); } catch (e) { /* left out, as above */ }
+
         return {
           key: node.key,
           nodeId: node.id,
@@ -2111,7 +2119,7 @@ function tokenRoleOf(name, roles) {
               defaultValue: propDef.defaultValue
             };
           }) : [],
-          slots: extractSlots(node)
+          slots: setSlots
         };
       }
 

@@ -7,6 +7,14 @@
  * - later changes to a main component don't reach its instances, except a frame
  *   that becomes a slot (`resetSlot()` does fetch the slot's children);
  * - `findAllWithCriteria()` on an instance sees every layer, hidden ones too.
+ *
+ * Assumed, because the notes measured something close and not this:
+ * - deleting a slot property ends the slots in instances too, at once, for a
+ *   search (measured on the component; live check 2, step 4.8, asks);
+ * - a cloned instance keeps its slots, and a cloned slot layer is a frame;
+ * - binding a key that isn't there throws, and so does adding a layer to an
+ *   instance outside its slots;
+ * - moving into a slot cuts every kind of property link (measured for text).
  */
 type Kind = "PAGE" | "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "RECTANGLE" | "TEXT";
 type Definition = { type: string; description?: string | null; preferredValues?: unknown[]; slotSettings?: Record<string, unknown>; defaultValue?: unknown };
@@ -299,7 +307,8 @@ export function fakeSlots() {
 			findAllWithCriteria: (criteria: { types: string[] }) => page.findAllWithCriteria(criteria),
 		}),
 		currentPage: page,
-		getNodeByIdAsync: async (id: string) => nodes.get(id) ?? null,
+		/** A deleted layer resolves to null. (A deleted component doesn't, which nothing here needs.) */
+		getNodeByIdAsync: async (id: string) => (nodes.get(id)?.removed ? null : (nodes.get(id) ?? null)),
 		loadFontAsync: async (_font: unknown) => {},
 		createRectangle: () => make("RECTANGLE")("Rectangle 1"),
 		createFrame: () => make("FRAME")("Frame 1"),

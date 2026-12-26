@@ -817,6 +817,7 @@ figma_rename_node({
 **A plugin that's too old:** a new server can meet an older Toko Relay that would ignore part of a command without saying so. The server refuses such a command before it's sent, in the file the command was for. The error names the revision the command needs and the one that's running, says "so nothing was sent", and gives the steps and the path to [re-import the plugin](troubleshooting.md#re-importing-the-plugin). The command never left the server, so it's safe to run again after the re-import. Today this covers:
 - `figma_lint_design` with your own `tokenRoles`, which needs revision 4.
 - `figma_create_slot` and `figma_append_to_slot`, which need revision 5. An older plugin gives each variant's slot a property of its own, and can empty a slot before Figma refuses the new content.
+- `figma_reset_slot` with `instanceId` and `slotName`, which needs revision 5. An older plugin can reset a nested instance's slot of the same name. With `slotId` it runs as before.
 
 Every other command runs as before.
 
@@ -1856,13 +1857,13 @@ figma_append_to_slot({
 - in a main component's own slot, an instance of that same component. An instance's slot takes it.
 - with `clone: false`, a layer that's linked to a component property, or a frame with one inside, or a slot. Moving it would cut the link, and instances would lose the text or visibility they set. Leave `clone` out to put in a copy, which has no links. An instance of a component that has slots can be moved.
 
-**An instance's slot stops following its main component** once you change what's in it. Its content stays when the main component's slot changes. The reply says so in `note`, and has the slot's `limitViolations` or `needsReopen`, as `figma_get_slots` does. `figma_reset_slot` makes it follow again.
+**An instance's slot stops following its main component** once you change what's in it. Its content stays when the main component's slot changes. The reply says so in `note`, and has the slot's `limitViolations` or `needsReopen`, as `figma_get_slots` does. `figma_reset_slot` brings the main component's content back. Filling a slot of an instance that sits in another slot counts as a change to that outer slot too.
 
 A slot without auto layout puts the new content at its top left corner.
 
 ### `figma_reset_slot`
 
-Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it. If the main component's slot has something in it, that comes back: the slot isn't left empty. Takes `slotId`, or `instanceId` and `slotName`. The reply's `childCount` is what's in the slot afterwards.
+Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it. If the main component's slot has something in it, that comes back: the slot isn't left empty. Takes `slotId`, or `instanceId` and `slotName`. The reply's `childCount` is how many layers Figma lists in the slot afterwards.
 
 It works only on an instance's slot. A main component's has nothing to reset to, so that's refused. So is a layer that became a slot after Toko Relay was opened, until you close it and run it again.
 
@@ -1882,7 +1883,7 @@ figma_add_slot_property({ nodeId: "123:450", frameNodeId: "123:470", propertyKey
 // → { success, result: { propertyKey: "Content#12:34", frameId, frameName, shared: true } }
 ```
 
-`nodeId` is a component, or a component set with the frame directly inside one of its variants. The frame's layer takes the property's name, and keeps its other property links. If Figma refuses the frame, the new property is removed again.
+`nodeId` is a component, or a component set with the frame directly inside one of its variants. The frame's layer takes the property's name, and keeps its other property links. If Figma refuses the frame, the new property is removed again. When the component already has a slot property called `propertyName`, the frame still gets a new one, and `note` names the other and says how to join it.
 
 **Mode:** Local (requires Toko Relay)
 
@@ -2111,7 +2112,7 @@ figma_delete_component_property({
 })
 ```
 
-Deleting a `SLOT` property turns its slots into plain frames, which keep their own content. The reply lists them in `noLongerSlots`, each with its `id` and `name`, and its `variantId` and `variantName` in a set (*fork addition*). Content that instances had added there may be gone. When Toko Relay couldn't check which slots used the property, the reply has a `warning` in place of the list.
+Deleting a `SLOT` property turns its slots into plain frames, which keep their own content. The reply lists them in `noLongerSlots`, each with its `id` and `name`, and its `variantId` and `variantName` in a set (*fork addition, from plugin revision 5*: an older plugin's reply has no list). Content that instances had added there may be gone. When Toko Relay couldn't check which slots used the property, the reply has a `warning` in place of the list.
 
 ---
 

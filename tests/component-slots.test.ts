@@ -56,6 +56,25 @@ describe("a main component's slots in analysis", () => {
 		expect(await analyzed(set("Button", ["State=rest"]))).toEqual([]);
 	});
 
+	it("a search that throws costs the slots, not the component", async () => {
+		const { component, frame, set, run } = await start();
+		const [card, button] = [component("Card"), set("Button", ["State=rest"])];
+		const slot = card.createSlot();
+		slot.name = "Body";
+		frame("Area", card);
+		button.children[0].createSlot();
+		for (const node of [card, button]) {
+			node.findAllWithCriteria = () => {
+				throw new Error("Figma said no");
+			};
+		}
+		const { components, componentSets } = await run("GET_LOCAL_COMPONENTS");
+		expect([components, componentSets].map(([c]: any) => [c?.name, c?.slots])).toEqual([["Card", undefined], ["Button", undefined]]);
+		// Which children are slots isn't known, so each has the type Figma gives it.
+		const { component: read } = await run("GET_COMPONENT", { nodeId: card.id }).then((data: any) => data);
+		expect(read.children).toEqual([{ id: slot.id, name: "Body", type: "SLOT" }, { id: expect.any(String), name: "Area", type: "FRAME" }]);
+	});
+
 	it("a variant's own read has none: Figma keeps them on the set", async () => {
 		const { set, deep } = await start();
 		const [rest] = set("Button", ["State=rest"]).children;

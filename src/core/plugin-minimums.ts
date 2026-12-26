@@ -55,6 +55,14 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		// takes a slot that lost its property for one, and clears it.
 		what: "Putting content in a slot needs",
 	},
+	{
+		method: "RESET_SLOT",
+		needs: 5,
+		// An older one can take a nested instance's slot of that name, and drop
+		// what was in it. An ID can only mean one slot.
+		what: "Resetting a slot by its name, not its slotId, needs",
+		when: (params) => !params.slotId,
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */
