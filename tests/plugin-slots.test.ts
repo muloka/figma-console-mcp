@@ -31,6 +31,8 @@ function bind(owner: any, frame: any, name: string): string {
 
 const slotsOf = (node: any): any[] => node.findAllWithCriteria({ types: ["SLOT"] });
 const names = (node: any): string[] => node.children.filter((c: any) => !c.removed).map((c: any) => c.name);
+/** What's on the canvas in a slot, whatever `children` says. */
+const canvas = (slot: any): string[] => slot.kids.map((c: any) => c.name);
 
 /** Replaces an accessor of one fake node. `get` and `set` get the original to call. */
 function intercept(node: any, name: string, hooks: { get?: (read: () => any) => any; set?: (value: any, write: (v: any) => void) => void }) {
@@ -91,18 +93,56 @@ describe("the model of Figma's slots", () => {
 		expect(bound.limitViolations).toEqual([]);
 	});
 
-	it("a reset of a slot that missed the main one's new child lists the old one as removed", () => {
-		const { component, rect } = fakeSlots();
-		const card = component("Card");
+	/** An instance's slot over a main one with `First` and `Second`, and with `Own` in it too. */
+	function edited() {
+		const t = fakeSlots();
+		const card = t.component("Card");
 		const main = card.createSlot();
-		rect("Default", main);
-		const [slot] = slotsOf(card.createInstance());
-		rect("Own", slot);
+		for (const name of ["First", "Second"]) t.rect(name, main);
+		const instance = card.createInstance();
+		const [slot] = slotsOf(instance);
+		const own = t.rect("Own", slot);
+		return { ...t, main, instance, slot, own };
+	}
+	const LAYERS = { types: ["RECTANGLE", "FRAME"] };
+
+	it("after a reset, children has dead entries for the layers it gave while the slot was edited", async () => {
+		const { figma, rect, main, slot } = edited();
+		expect(slot.children).toHaveLength(3);
 		rect("Later", main);
 		slot.resetSlot();
-		expect(slot.children.map((c: any) => c.removed)).toEqual([true, false]);
-		expect(slot.children[1].name).toBe("Later");
+		expect(canvas(slot)).toEqual(["First", "Second", "Later"]);
+		expect(slot.children.map((c: any) => c.removed)).toEqual([true, true, false]);
 		expect(() => slot.children[0].name).toThrow(/does not exist/);
+		const found = slot.findAllWithCriteria(LAYERS);
+		expect(found.map((c: any) => [c.name, c.removed, c.parent.id])).toEqual(["First", "Second", "Later"].map((name) => [name, false, slot.id]));
+		expect((await figma.getNodeByIdAsync(found[0].id) as any).removed).toBe(true);
+	});
+
+	it("when they weren't read while it was edited, a reset leaves none", () => {
+		const { slot } = edited();
+		slot.resetSlot();
+		expect(names(slot)).toEqual(["First", "Second"]);
+	});
+
+	it("a search gives an added layer another ID than children does", () => {
+		const { slot, own } = edited();
+		expect(slot.children.at(-1).id).toBe(own.id);
+		const found = slot.findAllWithCriteria(LAYERS).at(-1);
+		expect(found.name).toBe("Own");
+		expect(found.id).not.toBe(own.id);
+	});
+
+	it("in an instance, children and a search each keep the type they saw first", () => {
+		const { component, frame } = fakeSlots();
+		const card = component("Card");
+		const area = frame("Area", card);
+		const [seen, searched] = [card.createInstance(), card.createInstance()];
+		searched.findAllWithCriteria({ types: ["FRAME"] });
+		bind(card, area, "Area");
+		expect([seen, searched].map((i) => i.children[0].type)).toEqual(["FRAME", "FRAME"]);
+		expect([seen, searched].map((i) => slotsOf(i)[0].type)).toEqual(["SLOT", "FRAME"]);
+		expect([seen, searched].map((i) => slotsOf(i)[0].limitViolations)).toEqual([[], undefined]);
 	});
 });
 
@@ -236,7 +276,7 @@ describe("what counts as a slot", () => {
 		});
 	});
 
-	it("a removed instance that a reset left in the list brings no slots with it", async () => {
+	it("a nested instance that a reset brought back still has its slot, though children lists a dead one", async () => {
 		const { call, component, rect } = await start();
 		const badge = component("Badge");
 		badge.createSlot().name = "Content";
@@ -245,17 +285,18 @@ describe("what counts as a slot", () => {
 		main.name = "Body";
 		badge.createInstance().put(main);
 		const instance = card.createInstance();
-		const [body, inBadge] = slotsOf(instance);
+		const [body] = slotsOf(instance);
 		rect("Own", body);
-		rect("Later", main);
+		expect(body.children).toHaveLength(2);
 		body.resetSlot();
-		expect(inBadge.removed).toBe(true);
-		expect(slotsOf(instance)).toContain(inBadge);
+		expect(body.children.map((c: any) => c.removed)).toEqual([true]);
+		const [, inBadge] = slotsOf(instance);
 
-		expect(await call("figma_append_to_slot", { instanceId: instance.id, slotName: "Body", nodeType: "RECTANGLE" })).toMatchObject({ isError: false });
+		const { slots } = await call("figma_get_slots", { nodeId: instance.id });
+		expect(slots.map((s: any) => [s.name, s.children.map((c: any) => c.name)])).toEqual([["Body", ["Badge"]], ["Content", []]]);
 		expect(await call("figma_append_to_slot", { instanceId: instance.id, slotName: "Content", nodeType: "RECTANGLE" })).toMatchObject({
 			isError: true,
-			error: 'Slot "Content" not found on instance. Available slots: Body',
+			error: `Slot "Content" not found on instance. Available slots: Body. An instance inside it has a slot with that name: ${inBadge.id}. Give its ID as slotId to use it.`,
 		});
 	});
 
@@ -322,14 +363,33 @@ describe("slot reads", () => {
 		]);
 	});
 
-	it("a reset counts the children that are there", async () => {
+	it("a reset counts every layer that's back, also where Figma lists dead ones", async () => {
 		const { call, childOf, body, instance, slot, rect } = await card();
+		rect("Second", body);
+		for (const round of [1, 2]) {
+			rect("Own", slot);
+			await call("figma_get_slots", { nodeId: instance.id });
+			if (round === 2) rect("Later", body);
+			const back = ["Default", "Second", "Later"].slice(0, round + 1);
+			expect(await call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: false, slot: { id: slot.id, name: "Body", childCount: back.length } });
+			expect(slot.children.map((c: any) => c.removed)).toEqual(round === 1 ? [true, false] : [true, true, false]);
+			expect(canvas(slot)).toEqual(back);
+			expect((await childOf(instance, slot)).childCount).toBe(back.length);
+			const { slots } = await call("figma_get_slots", { nodeId: instance.id });
+			expect(slots[0].children.map((c: any) => c.name)).toEqual(back);
+		}
+	});
+
+	it("dead entries that the search doesn't account for aren't guessed at", async () => {
+		const { call, instance, slot, rect } = await card();
 		rect("Own", slot);
-		rect("Later", body);
-		expect(await call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: false, slot: { id: slot.id, name: "Body", childCount: 1 } });
-		expect(slot.children).toHaveLength(2);
-		expect((await childOf(instance, slot)).childCount).toBe(1);
-		expect((await call("figma_get_slots", { nodeId: instance.id })).slots[0].children.map((c: any) => c.name)).toEqual(["Later"]);
+		await call("figma_get_slots", { nodeId: instance.id });
+		slot.resetSlot();
+		rect("New", slot);
+		const search = slot.findAllWithCriteria.bind(slot);
+		slot.findAllWithCriteria = (criteria: any) => search(criteria).slice(1);
+		const { slots } = await call("figma_get_slots", { nodeId: instance.id });
+		expect(slots[0].children.map((c: any) => c.name)).toEqual(["New"]);
 	});
 
 	it.each([
@@ -361,20 +421,35 @@ describe("slot reads", () => {
 		expect((await call("figma_get_slots", { nodeId: main.id })).slots[0]).not.toHaveProperty("limitViolations");
 	});
 
-	it("a slot from this run says to reopen the plugin, and can't be reset", async () => {
-		const { call, nextRun, component, frame, rect } = await start();
-		const main = component("Card");
-		const area = frame("Area", main);
-		rect("Inside", area);
+	/** An instance of a Card whose frame became a slot after the instance was made. */
+	async function boundLater(readBefore: (instance: any) => void) {
+		const t = await start();
+		const main = t.component("Card");
+		const area = t.frame("Area", main);
+		t.rect("Inside", area);
 		const instance = main.createInstance();
+		readBefore(instance);
 		bind(main, area, "Area");
-		const [slot] = slotsOf(instance);
+		return { ...t, instance, slotId: instance.children[0].id as string };
+	}
 
+	it("a slot the plugin had looked up as a frame works at once, by its ID too", async () => {
+		const { call, figma, instance, slotId } = await boundLater((i) => expect(i.children[0].type).toBe("FRAME"));
+		expect((await figma.getNodeByIdAsync(slotId) as any).resetSlot).toBeUndefined();
 		const reply = await call("figma_get_slots", { nodeId: instance.id });
-		expect(reply).toMatchObject({ isError: false, note: REOPEN_NOTE, slots: [{ id: slot.id, needsReopen: true }] });
+		expect(reply.slots).toEqual([expect.objectContaining({ id: slotId, limitViolations: [] })]);
+		expect(reply).not.toHaveProperty("note");
+		expect((await call("figma_append_to_slot", { slotId, nodeType: "RECTANGLE" })).slot).toEqual({ id: slotId, name: "Area", inInstance: true, limitViolations: [] });
+		expect(await call("figma_reset_slot", { slotId })).toMatchObject({ isError: false, slot: { childCount: 1 } });
+	});
+
+	it("a slot that a search had found as a frame says to reopen the plugin, and can't be reset", async () => {
+		const { call, nextRun, instance, slotId } = await boundLater((i) => i.findAllWithCriteria({ types: ["FRAME"] }));
+		const reply = await call("figma_get_slots", { nodeId: instance.id });
+		expect(reply).toMatchObject({ isError: false, note: REOPEN_NOTE, slots: [{ id: slotId, needsReopen: true }] });
 		expect(reply.slots[0]).not.toHaveProperty("limitViolations");
 		expect(REOPEN_NOTE).toContain(PLUGIN_NAME);
-		expect(await call("figma_reset_slot", { slotId: slot.id })).toEqual({
+		expect(await call("figma_reset_slot", { slotId })).toEqual({
 			isError: true,
 			error: "This layer became a slot after the plugin was opened, so Figma can't reset it yet.",
 			hint: REOPEN_NOTE,
@@ -384,7 +459,7 @@ describe("slot reads", () => {
 		const later = await call("figma_get_slots", { nodeId: instance.id });
 		expect(later.slots[0]).toMatchObject({ limitViolations: [] });
 		expect(later).not.toHaveProperty("note");
-		expect(await call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: false });
+		expect(await call("figma_reset_slot", { slotId })).toMatchObject({ isError: false });
 	});
 
 	it.each([["made with createSlot()", false], ["bound in this run", true]])("a main component's slot isn't reset: %s", async (_, bound) => {
@@ -781,6 +856,23 @@ describe("figma_add_slot_property", () => {
 		expect(await t.add(t.set.id, { frameNodeId: t.area.id, propertyKey: t.key })).toMatchObject({ isError: false, result: { shared: true } });
 	});
 
+	/** Links a layer in the frame to a new property of the set. */
+	const link = (t: Awaited<ReturnType<typeof card>>, layer: any, field = "visible") => {
+		layer.componentPropertyReferences = { [field]: t.set.addComponentProperty("Shown", "BOOLEAN", true) };
+		return layer;
+	};
+	const cuts = (layer: any) =>
+		`"${layer.name}" (${layer.id}), in this frame, is linked to a component property. Making the frame a slot would cut that link, and instances would lose what they set there. Move the layer out of the frame first, or remove its link if nothing needs it.`;
+
+	it("what's inside an instance in the frame keeps its links, so it doesn't count", async () => {
+		const t = await card();
+		const badge = t.component("Badge");
+		const shown = badge.addComponentProperty("Shown", "BOOLEAN", true);
+		t.rect("Dot", badge).componentPropertyReferences = { visible: shown };
+		badge.createInstance().put(t.area);
+		expect(await t.add(t.set.id, { frameNodeId: t.area.id, propertyName: "Body" })).toMatchObject({ isError: false });
+	});
+
 	describe("refused, and nothing changes", () => {
 		type Card = Awaited<ReturnType<typeof card>>;
 		const REFUSED: Array<[string, (t: Card) => Record<string, unknown>, (t: Card) => string]> = [
@@ -795,6 +887,9 @@ describe("figma_add_slot_property", () => {
 				(t) => `This component already has a slot on "${t.key}": ${t.slot.id}.`,
 			],
 			["a layer that isn't a frame", (t) => ({ frameNodeId: t.rect("Box", t.pressed).id, propertyKey: t.key }), () => "frameNodeId must be a FRAME node"],
+			["a linked layer in the frame, with a name", (t) => (link(t, t.area.children[0]), { frameNodeId: t.area.id, propertyName: "Body" }), (t) => cuts(t.area.children[0])],
+			["a linked layer deeper in it, with a key", (t) => (link(t, t.text("Title", t.frame("Row", t.area))), { frameNodeId: t.area.id, propertyKey: t.key }), (t) => cuts(t.area.children[1].children[0])],
+			["a linked instance in it", (t) => (link(t, t.component("Icon").createInstance(), "mainComponent").put(t.area), { frameNodeId: t.area.id, propertyName: "Body" }), (t) => cuts(t.area.children[1])],
 		];
 		it.each(REFUSED)("%s", async (_, args, message) => {
 			const t = await card();
@@ -1002,17 +1097,23 @@ describe("figma_append_to_slot", () => {
 		expect(names(body)).toEqual(["Stuck", "New"]);
 	});
 
-	it("a removed child that a reset left in the list isn't reported", async () => {
-		const { append, rect, body, slot } = await card();
-		rect("Own", slot);
-		rect("Later", body);
-		slot.resetSlot();
-		expect(slot.children.map((c: any) => c.removed)).toEqual([true, false]);
-		const reply = await append(slot, { nodeType: "RECTANGLE", properties: { name: "New" }, clearExisting: true });
-		expect(reply.isError).toBe(false);
-		expect(reply.slot).not.toHaveProperty("notRemoved");
-		expect(reply).not.toHaveProperty("warning");
-		expect(names(slot)).toEqual(["New"]);
+	it("clearExisting after a reset takes every old layer, and never the new one", async () => {
+		const { append, rect, body, slot, call } = await card();
+		rect("Second", body);
+		for (const round of [1, 2]) {
+			rect(`Own ${round}`, slot);
+			await call("figma_get_slots", { nodeId: slot.instance().id });
+			slot.resetSlot();
+			expect(slot.children.map((c: any) => c.removed)).toEqual(round === 1 ? [true, false] : [true, true]);
+			if (round === 2) rect("Beside them", slot);
+			const reply = await append(slot, { nodeType: "RECTANGLE", properties: { name: "New" }, clearExisting: true });
+			expect(reply.isError).toBe(false);
+			expect(reply.slot).not.toHaveProperty("notRemoved");
+			expect(reply).not.toHaveProperty("warning");
+			expect(canvas(slot)).toEqual(["New"]);
+			slot.resetSlot();
+			expect(canvas(slot)).toEqual(["Default", "Second"]);
+		}
 	});
 
 	describe("the slot's property goes while an append is on its way", () => {
@@ -1157,11 +1258,12 @@ describe("figma_append_to_slot", () => {
 		expect(reply).not.toHaveProperty("note");
 	});
 
-	it("an append into a slot from this run says to reopen", async () => {
+	it("an append into a slot that a search had found as a frame says to reopen", async () => {
 		const { append, component, frame } = await card();
 		const main = component("Panel");
 		const area = frame("Area", main);
 		const instance = main.createInstance();
+		instance.findAllWithCriteria({ types: ["FRAME"] });
 		bind(main, area, "Area");
 		const reply = await append(slotsOf(instance)[0], { nodeType: "RECTANGLE" });
 		expect(reply).toMatchObject({ isError: false, slot: { inInstance: true, needsReopen: true }, note: `${STOPPED} ${REOPEN_NOTE}` });
@@ -1217,7 +1319,7 @@ describe("replies about what a change did", () => {
 		};
 	}
 	const DELETED = { isError: false, success: true, message: "Component property deleted" };
-	const FRAMES_NOW = "These layers are plain frames now, and kept their own content. Content that instances had added there may be gone.";
+	const FRAMES_NOW = "These layers are plain frames now, and kept their own content. In instances, whatever was added or changed there is gone, and the component's own content shows instead.";
 
 	describe("figma_delete_component_property", () => {
 		it("names the layers that were on a slot property, with their variants", async () => {

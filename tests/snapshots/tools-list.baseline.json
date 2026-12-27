@@ -1677,7 +1677,7 @@
   },
   {
     "name": "figma_delete_component_property",
-    "description": "Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). Deleting a SLOT property turns its slots into plain frames, and the reply lists them. This is a destructive operation.",
+    "description": "Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). Deleting a SLOT property turns its slots into plain frames and drops what instances had put in them. The reply lists the slots. This is a destructive operation.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5320,7 +5320,7 @@
   },
   {
     "name": "figma_add_slot_property",
-    "description": "Turn an existing frame into a slot (alternative to figma_create_slot): add a SLOT component property and bind the frame to it, or give propertyKey to join a property the component already has, as each variant's frame should. The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. A new property supports description and preferredValues.",
+    "description": "Turn an existing frame into a slot (alternative to figma_create_slot): add a SLOT component property and bind the frame to it, or give propertyKey to join a property the component already has, as each variant's frame should. The frame must be a direct child of the component, must not use GRID layout, must not be nested inside another slot, and must not hold a layer that's linked to a component property, since the link would be cut. A new property supports description and preferredValues.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

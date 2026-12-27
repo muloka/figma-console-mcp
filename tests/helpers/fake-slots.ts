@@ -1,16 +1,22 @@
 /**
  * A small model of Figma's slots, for running code.js and the slot tools'
  * scripts against. Every rule is one the field notes measured live
- * (notes/components-and-slots.md, v5.20.4) or live check 1 did, except the ones
- * marked "assumed". It isn't Figma:
+ * (notes/components-and-slots.md, v5.20.4) or live checks 1 and 2 did, except
+ * the ones marked "assumed". It isn't Figma:
  * - switching a variant only changes `getMainComponentAsync()`;
  * - later changes to a main component don't reach its instances, except a frame
  *   that becomes a slot (`resetSlot()` does fetch the slot's children);
  * - `findAllWithCriteria()` on an instance sees every layer, hidden ones too.
  *
+ * In an instance, a search gives other objects than `children` and a look-up by
+ * ID do (live check 2):
+ * - each side keeps the type it first saw, so one can say SLOT and the other FRAME;
+ * - a layer put into the slot has another ID in a search;
+ * - once `children` was read on an edited slot, a reset leaves dead entries there,
+ *   for the rest of the run, where the main slot's layers are back on the canvas.
+ *   A search has the live ones, in the same order. Looked up by ID, they're dead.
+ *
  * Assumed, because the notes measured something close and not this:
- * - deleting a slot property ends the slots in instances too, at once, for a
- *   search (measured on the component; live check 2, step 4.8, asks);
  * - a cloned instance keeps its slots, and a cloned slot layer is a frame;
  * - binding a key that isn't there throws, and so does adding a layer to an
  *   instance outside its slots;
@@ -19,6 +25,8 @@
 type Kind = "PAGE" | "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "RECTANGLE" | "TEXT";
 type Definition = { type: string; description?: string | null; preferredValues?: unknown[]; slotSettings?: Record<string, unknown>; defaultValue?: unknown };
 
+/** What a search takes in a design file, of the types a layer can have. It refuses any other. */
+const SEARCHABLE = new Set("SLICE FRAME GROUP COMPONENT COMPONENT_SET INSTANCE BOOLEAN_OPERATION VECTOR RECTANGLE LINE ELLIPSE POLYGON STAR TEXT SECTION SLOT".split(" "));
 const HOLDS_CHILDREN = new Set<Kind>(["PAGE", "FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE"]);
 
 export function fakeSlots() {
@@ -30,6 +38,14 @@ export function fakeSlots() {
 		readonly id: string;
 		/** What the plugin's object says it is. Only `nextRun()` corrects it. */
 		seen: string;
+		/** The same for the object a search in an instance gives, once one has. */
+		found: string | null = null;
+		/** In an instance's slot: its content was changed, and its layers were read since. */
+		edited = false;
+		read = false;
+		/** The dead object that `children` and look-ups give for this live layer, and a slot's, by main layer. */
+		deadEntry: FakeNode | null = null;
+		deadEntries = new Map<FakeNode, FakeNode>();
 		slot = false;
 		removed = false;
 		remote = false;
@@ -58,7 +74,11 @@ export function fakeSlots() {
 
 		get type() { return this.seen; }
 		get key() { return `key-${this.id}`; }
-		get children(): FakeNode[] | undefined { return HOLDS_CHILDREN.has(this.kind) ? [...this.kids] : undefined; }
+		get children(): FakeNode[] | undefined {
+			if (!HOLDS_CHILDREN.has(this.kind)) return undefined;
+			if (this.edited) for (const kid of this.kids) kid.read = true;
+			return this.kids.map((kid) => kid.deadEntry ?? kid);
+		}
 
 		get name() {
 			if (this.removed) throw new Error(`in get_name: The node (instance sublayer or table cell) with id "${this.id}" does not exist`);
@@ -120,8 +140,7 @@ export function fakeSlots() {
 			if (key !== undefined) {
 				this.slot = true;
 				this.label = nameOf(key);
-				// Instances made before this have the slot too (measured in the REST export). That a
-				// search on one finds it in the same run is assumed: live check 2 asks.
+				// Instances made before this have the slot too, and a search on one finds it at once.
 				for (const copy of nodes.values()) {
 					if (copy.origin !== this) continue;
 					copy.slot = true;
@@ -138,22 +157,27 @@ export function fakeSlots() {
 		/** Missing on an object that still reads FRAME, as in the run that bound it. */
 		get resetSlot() {
 			if (this.seen !== "SLOT") return undefined;
-			return () => {
-				if (!this.instance() || !this.origin) return;
-				const inherited = this.kids.filter((kid) => kid.origin);
-				const missed = this.origin.kids.filter((kid) => !inherited.some((mine) => mine.origin === kid));
-				const added = inherited.length < this.kids.length;
-				for (const kid of this.kids) kid.vanish();
-				this.kids = [];
-				if (added && inherited.length && missed.length) {
-					// #63: the old inherited child stays in the list, removed, and no live copy of it is there.
-					this.kids = inherited;
-					mirror(this.origin, this, this.instance()!.id, missed);
-				} else mirror(this.origin, this, this.instance()!.id);
-			};
+			return () => this.reset();
+		}
+		reset() {
+			if (!this.instance() || !this.origin) return;
+			const before = this.kids.filter((kid) => kid.origin);
+			for (const kid of this.kids) kid.vanish();
+			this.kids = [];
+			this.edited = false;
+			mirror(this.origin, this, this.instance()!.id);
+			for (const old of before) if (old.read && !this.deadEntries.has(old.origin!)) this.deadEntries.set(old.origin!, old.dead(this));
+			for (const kid of this.kids) kid.deadEntry = this.deadEntries.get(kid.origin!) ?? null;
+		}
+		/** An edited slot's layers have IDs of their own, which a dead one keeps. */
+		dead(slot: FakeNode) {
+			(this as { id: string }).id = `${slot.id};1:${++lastId}`;
+			return this;
 		}
 		get limitViolations(): string[] | undefined {
-			if (this.seen !== "SLOT") return undefined;
+			return this.seen === "SLOT" ? this.violations() : undefined;
+		}
+		violations(): string[] {
 			// The main component's own slot reads [] whatever is in it.
 			const definition = this.instance()?.main!.owner()!.definitions[this.refs.slotContentId];
 			const settings = definition?.slotSettings;
@@ -195,6 +219,7 @@ export function fakeSlots() {
 			if (this.parent) this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
 			this.parent = parent;
 			parent.kids.push(this);
+			if (!this.origin && parent.slot && parent.instance()) parent.edited = true;
 		}
 		appendChild(child: FakeNode) {
 			if (child.removed) throw new Error("in appendChild: The node does not exist");
@@ -222,6 +247,7 @@ export function fakeSlots() {
 			if (this.removed) throw new Error(`in remove: The node (instance sublayer or table cell) with id "${this.id}" does not exist`);
 			if (this.origin && !this.ancestors().find((n) => n.slot)) throw new Error("in remove: Removing this node is not allowed");
 			this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
+			if (this.parent.slot && this.parent.instance()) this.parent.edited = true;
 			this.vanish();
 		}
 		clone(): FakeNode {
@@ -243,8 +269,33 @@ export function fakeSlots() {
 			return copy;
 		}
 
-		findAllWithCriteria({ types }: { types: string[] }) { return this.all().filter((n) => types.includes(n.slot ? "SLOT" : n.kind)); }
-		findAll(test: (n: FakeNode) => boolean = () => true) { return this.all().filter(test); }
+		findAllWithCriteria({ types }: { types: string[] }) {
+			const unknown = types.find((type) => !SEARCHABLE.has(type));
+			if (unknown) throw new Error(`in findAllWithCriteria: Property "criteria" failed validation: Invalid option: ${unknown}`);
+			return this.all().filter((n) => types.includes(n.slot ? "SLOT" : n.kind)).map((n) => n.asFound());
+		}
+		findAll(test: (n: FakeNode) => boolean = () => true) { return this.all().map((n) => n.deadEntry ?? n).filter(test); }
+		/** The object a search gives: this one, or in an instance maybe one that differs in its type or ID. */
+		asFound(): FakeNode {
+			if (!this.instance()) return this;
+			const type = (this.found ??= this.slot ? "SLOT" : this.kind);
+			const added = !this.origin && this.parent.slot;
+			if (type === this.seen && !added && !this.deadEntry) return this;
+			const differs: Record<PropertyKey, () => unknown> = {
+				type: () => type,
+				resetSlot: () => (type === "SLOT" ? () => this.reset() : undefined),
+				limitViolations: () => (type === "SLOT" ? this.violations() : undefined),
+				...(added ? { id: () => `${this.parent.id};${this.id}` } : {}),
+			};
+			return new Proxy(this, {
+				get: (node, key) => {
+					if (Object.hasOwn(differs, key) && !(key !== "id" && Object.hasOwn(node, key))) return differs[key as string]();
+					const value = Reflect.get(node, key, node);
+					return typeof value === "function" ? value.bind(node) : value;
+				},
+				set: (node, key, value) => Reflect.set(node, key, value, node),
+			});
+		}
 
 		createInstance() {
 			const instance = new FakeNode("INSTANCE", this.name);
@@ -308,7 +359,10 @@ export function fakeSlots() {
 		}),
 		currentPage: page,
 		/** A deleted layer resolves to null. (A deleted component doesn't, which nothing here needs.) */
-		getNodeByIdAsync: async (id: string) => (nodes.get(id)?.removed ? null : (nodes.get(id) ?? null)),
+		getNodeByIdAsync: async (id: string) => {
+			const node = nodes.get(id);
+			return node?.deadEntry ?? (node?.removed ? null : (node ?? null));
+		},
 		loadFontAsync: async (_font: unknown) => {},
 		createRectangle: () => make("RECTANGLE")("Rectangle 1"),
 		createFrame: () => make("FRAME")("Frame 1"),
@@ -330,7 +384,12 @@ export function fakeSlots() {
 		},
 		/** Every node object reads its real type again, as after closing and reopening the plugin. */
 		nextRun() {
-			for (const node of nodes.values()) node.seen = node.slot ? "SLOT" : node.kind;
+			for (const node of nodes.values()) {
+				node.seen = node.slot ? "SLOT" : node.kind;
+				node.found = null;
+				node.deadEntry = null;
+				node.deadEntries.clear();
+			}
 		},
 		/** The document as text: each layer's id, type, name, links, size, layout and text, and each component's properties. */
 		picture(): string {

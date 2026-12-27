@@ -856,6 +856,7 @@ Some calls take more than one undo:
 
 Steps aren't always this tidy:
 - Two writes at the same moment, from two apps or from one, can share a step or be split between two.
+- A command that ends while you're typing or dragging splits what you're doing into two steps. The first one can hold the command's own change too.
 - A `figma_execute` script that runs past its time limit keeps running. What it did up to then is one step, and the rest is another when it ends.
 - A script has to `await` its own work. What lands after the script returns falls into a later step.
 - In a script, `createSlot()`, `addComponentProperty()`, `deleteComponentProperty()` and `resetSlot()` each end a step by themselves.
@@ -1822,7 +1823,7 @@ These are refused, and nothing changes:
 
 List slots on a COMPONENT, COMPONENT_SET (aggregated across variants, each tagged with `variantId`/`variantName`), or INSTANCE. Returns ids, names, property keys, dimensions, layout mode, and current children. Use on an instance before `figma_append_to_slot` to discover slot names.
 
-A slot on an instance also has `limitViolations`: which of the slot's limits its content breaks (`BELOW_MIN`, `ABOVE_MAX`, `HAS_NON_PREFERRED`), or `[]` for none. Figma reports the limits and doesn't enforce them. A main component's slot has none to report. `needsReopen: true` stands in for them on a layer that became a slot after Toko Relay was opened: Figma can't say yet, so close Toko Relay and run it again.
+A slot on an instance also has `limitViolations`: which of the slot's limits its content breaks (`BELOW_MIN`, `ABOVE_MAX`, `HAS_NON_PREFERRED`), or `[]` for none. Figma reports the limits and doesn't enforce them. A main component's slot has none to report. For a layer that became a slot after Toko Relay was opened, Figma sometimes can't say yet. Then `needsReopen: true` stands in for them: close Toko Relay and run it again.
 
 **Mode:** Local (requires Toko Relay)
 
@@ -1863,9 +1864,9 @@ A slot without auto layout puts the new content at its top left corner.
 
 ### `figma_reset_slot`
 
-Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it. If the main component's slot has something in it, that comes back: the slot isn't left empty. Takes `slotId`, or `instanceId` and `slotName`. The reply's `childCount` is how many layers Figma lists in the slot afterwards.
+Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it. If the main component's slot has something in it, that comes back: the slot isn't left empty. Takes `slotId`, or `instanceId` and `slotName`. The reply's `childCount` is how many layers are in the slot afterwards.
 
-It works only on an instance's slot. A main component's has nothing to reset to, so that's refused. So is a layer that became a slot after Toko Relay was opened, until you close it and run it again.
+It works only on an instance's slot. A main component's has nothing to reset to, so that's refused. Sometimes Figma can't reset a layer that became a slot after Toko Relay was opened. Then the error says to close Toko Relay and run it again.
 
 **Mode:** Local (requires Toko Relay)
 
@@ -1883,7 +1884,11 @@ figma_add_slot_property({ nodeId: "123:450", frameNodeId: "123:470", propertyKey
 // → { success, result: { propertyKey: "Content#12:34", frameId, frameName, shared: true } }
 ```
 
-`nodeId` is a component, or a component set with the frame directly inside one of its variants. The frame's layer takes the property's name, and keeps its other property links. If Figma refuses the frame, the new property is removed again. When the component already has a slot property called `propertyName`, the frame still gets a new one, and `note` names the other and says how to join it.
+`nodeId` is a component, or a component set with the frame directly inside one of its variants. The frame's layer takes the property's name, and keeps its other property links. If Figma refuses the frame, the new property is removed again.
+
+*Fork behaviour:* a frame that holds a layer linked to a component property is refused, and nothing changes. Figma would cut that link without saying so, and instances would lose the text, visibility or component they set there. Move the layer out of the frame first, or remove its link. An instance in the frame can have links of its own inside it.
+
+When the component already has a slot property called `propertyName`, the frame still gets a new one, and `note` names the other and says how to join it.
 
 **Mode:** Local (requires Toko Relay)
 
@@ -2112,7 +2117,7 @@ figma_delete_component_property({
 })
 ```
 
-Deleting a `SLOT` property turns its slots into plain frames, which keep their own content. The reply lists them in `noLongerSlots`, each with its `id` and `name`, and its `variantId` and `variantName` in a set (*fork addition, from plugin revision 5*: an older plugin's reply has no list). Content that instances had added there may be gone. When Toko Relay couldn't check which slots used the property, the reply has a `warning` in place of the list.
+Deleting a `SLOT` property turns its slots into plain frames, which keep their own content. The reply lists them in `noLongerSlots`, each with its `id` and `name`, and its `variantId` and `variantName` in a set (*fork addition, from plugin revision 5*: an older plugin's reply has no list). **Whatever instances had added or changed in those slots is gone**, and the component's own content shows instead. When Toko Relay couldn't check which slots used the property, the reply has a `warning` in place of the list.
 
 ---
 

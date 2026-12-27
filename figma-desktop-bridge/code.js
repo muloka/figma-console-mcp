@@ -436,9 +436,9 @@ function deletedNodeError(id) {
 // a slot whose property was deleted still reads SLOT. Figma's own search is
 // right in both cases, so it decides, never the type.
 
-// A reset can leave a removed node in a slot's list of children, where searches
-// find it too, and reading its name throws (#63). A node that can't even say
-// whether it's removed counts as there.
+// A reset can leave a removed node in a slot's list of children, and reading its
+// name throws (#63). A node that can't even say whether it's removed counts as
+// there.
 function isThere(node) {
   try { return !node.removed; } catch (e) { return true; }
 }
@@ -450,12 +450,19 @@ function slotsIn(root) {
   return root.findAllWithCriteria({ types: ['SLOT'] }).filter(isThere);
 }
 
-// A slot is always inside a component or an instance, so a layer on a page or
-// at the top of the document isn't one, and those aren't searched.
-function isSlotNode(node) {
+// The slot this layer is, as the search gives it, or null. In an instance that's
+// another object than a look-up by ID gives, which can still be the plain frame it
+// was, without resetSlot(). A slot is always inside a component or an instance, so
+// a layer on a page or at the top of the document isn't one, and those aren't
+// searched.
+function asSlot(node) {
   var parent = node.parent;
-  if (!parent || parent.type === 'PAGE' || parent.type === 'DOCUMENT') return false;
-  return slotsIn(parent).some(function(slot) { return slot.id === node.id; });
+  if (!parent || parent.type === 'PAGE' || parent.type === 'DOCUMENT') return null;
+  return slotsIn(parent).find(function(slot) { return slot.id === node.id; }) || null;
+}
+
+function isSlotNode(node) {
+  return asSlot(node) !== null;
 }
 
 function notASlotError(node) {
@@ -487,8 +494,24 @@ function ownSlotsIn(root) {
   });
 }
 
+// What a slot can hold. A search refuses a type it doesn't know.
+var SLOT_CONTENT_TYPES = ['SLICE', 'FRAME', 'GROUP', 'INSTANCE', 'BOOLEAN_OPERATION', 'VECTOR', 'RECTANGLE', 'LINE', 'ELLIPSE', 'POLYGON', 'STAR', 'TEXT', 'SLOT'];
+
+// The layers that are in a node. When the plugin has read an edited slot's
+// children, a reset leaves removed nodes in that list until the plugin is closed,
+// where the main slot's layers are back on the canvas. The search has the live
+// ones in the same order, so each stands in for the removed one at its place. It
+// gives added layers other IDs than the list does, so IDs can't match the two up.
+// If the counts differ, which one belongs where isn't known, and none is added.
 function liveChildren(node) {
-  return (node.children || []).filter(isThere);
+  var children = node.children || [];
+  var live = children.filter(isThere);
+  if (live.length === children.length || typeof node.findAllWithCriteria !== 'function') return live;
+  var found = node.findAllWithCriteria({ types: SLOT_CONTENT_TYPES }).filter(function(layer) {
+    return isThere(layer) && layer.parent && layer.parent.id === node.id;
+  });
+  if (found.length !== children.length) return live;
+  return children.map(function(child, i) { return isThere(child) ? child : found[i]; });
 }
 
 // "Content" for "Content#12:34". A variant property's key is its name.
@@ -551,8 +574,9 @@ async function resolveSlotNode(params) {
     if (!slotById) {
       throw new Error('Slot node not found: ' + params.slotId);
     }
-    if (!isSlotNode(slotById)) throw notASlotError(slotById);
-    return slotById;
+    var foundSlot = asSlot(slotById);
+    if (!foundSlot) throw notASlotError(slotById);
+    return foundSlot;
   }
 
   if (params.instanceId && params.slotName) {

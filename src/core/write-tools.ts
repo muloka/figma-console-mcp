@@ -2157,7 +2157,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_delete_component_property",
 		{
-			description: "Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). Deleting a SLOT property turns its slots into plain frames, and the reply lists them. This is a destructive operation.",
+			description: "Delete a component property. Works with BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT properties (not VARIANT). Deleting a SLOT property turns its slots into plain frames and drops what instances had put in them. The reply lists the slots. This is a destructive operation.",
 			inputSchema: z.object({
 				nodeId: z.string().describe("The component or component set node ID"),
 				propertyName: z
@@ -2191,7 +2191,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									// Only for a SLOT property, and only from a plugin that looks.
 									noLongerSlots: result.data?.noLongerSlots,
 									note: result.data?.noLongerSlots?.length
-										? "These layers are plain frames now, and kept their own content. Content that instances had added there may be gone."
+										? "These layers are plain frames now, and kept their own content. In instances, whatever was added or changed there is gone, and the component's own content shows instead."
 										: undefined,
 									warning: result.data?.warning,
 								},

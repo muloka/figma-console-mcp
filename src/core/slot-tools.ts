@@ -424,7 +424,7 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_add_slot_property",
 		{
-			description: `Turn an existing frame into a slot (alternative to figma_create_slot): add a SLOT component property and bind the frame to it, or give propertyKey to join a property the component already has, as each variant's frame should. The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. A new property supports description and preferredValues.`,
+			description: `Turn an existing frame into a slot (alternative to figma_create_slot): add a SLOT component property and bind the frame to it, or give propertyKey to join a property the component already has, as each variant's frame should. The frame must be a direct child of the component, must not use GRID layout, must not be nested inside another slot, and must not hold a layer that's linked to a component property, since the link would be cut. A new property supports description and preferredValues.`,
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				nodeId: z.string().describe("COMPONENT or COMPONENT_SET node ID"),
@@ -490,6 +490,24 @@ if (!directChild && !variantChild) {
 }
 if (frame.layoutMode === 'GRID') {
   throw new Error('GRID layoutMode is not allowed on slot frames');
+}
+// Figma cuts the links of every layer in a frame that becomes a slot, and
+// doesn't say so. The frame's own links stay. So do those inside an instance,
+// which belong to that instance's component. A slot in the frame is refused by
+// Figma itself.
+const linkedLayerIn = (node) => {
+  if (node.type === 'INSTANCE') return null;
+  for (const child of node.children || []) {
+    const links = child.componentPropertyReferences || {};
+    if (Object.keys(links).some((field) => field !== 'slotContentId' && links[field])) return child;
+    const deeper = linkedLayerIn(child);
+    if (deeper) return deeper;
+  }
+  return null;
+};
+const linked = linkedLayerIn(frame);
+if (linked) {
+  throw new Error('"' + linked.name + '" (' + linked.id + '), in this frame, is linked to a component property. Making the frame a slot would cut that link, and instances would lose what they set there. Move the layer out of the frame first, or remove its link if nothing needs it.');
 }
 // A set holds its variants' properties.
 const owner = component.parent && component.parent.type === 'COMPONENT_SET' ? component.parent : component;
