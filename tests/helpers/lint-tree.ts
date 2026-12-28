@@ -109,7 +109,7 @@ export async function lint(
 	const { tokenRoles, ...rest } = msg;
 	const fullMsg: Record<string, unknown> = { nodeId: root.id, rules: ["wcag"], ...rest };
 	if (tokenRoles !== null) fullMsg.tokenRoles = tokenRoles === undefined ? DEFAULT_TOKEN_ROLES : tokenRoles;
-	const sent = await runHandler("LINT_DESIGN", { msg: fullMsg, figma, sections: ["token-roles"] });
+	const sent = await runHandler("LINT_DESIGN", { msg: fullMsg, figma, sections: ["token-roles", "live-node", "slot-nodes", "component-sets"] });
 	const reply = sent[sent.length - 1];
 	if (!reply?.success) throw new Error(reply?.error ?? "lint failed");
 	const by: Record<string, any[]> = {};

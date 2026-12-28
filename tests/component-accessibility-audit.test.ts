@@ -225,58 +225,6 @@ describe('figma_audit_component_accessibility', () => {
 			expect(100).toBe(100);
 		});
 
-		it('should calculate weighted overall score for interactive components', () => {
-			const scores = {
-				variantCoverage: 71,
-				focusIndicator: 100,
-				colorDifferentiation: 100,
-				targetSize: 100,
-				annotations: 50,
-				colorBlindSafety: 67,
-			};
-
-			const overall = Math.round(
-				scores.variantCoverage * 0.20 +
-				scores.focusIndicator * 0.20 +
-				scores.colorDifferentiation * 0.15 +
-				scores.targetSize * 0.15 +
-				scores.annotations * 0.10 +
-				scores.colorBlindSafety * 0.20,
-			);
-
-			expect(overall).toBeGreaterThanOrEqual(0);
-			expect(overall).toBeLessThanOrEqual(100);
-			expect(overall).toBe(83);
-		});
-
-		it('should calculate weighted overall score for presentational components', () => {
-			const scores = {
-				variantCoverage: 100, // All axis combinations present
-				colorDifferentiation: 100,
-				annotations: 0,
-				colorBlindSafety: 100,
-				targetSize: 100,
-			};
-
-			const overall = Math.round(
-				scores.variantCoverage * 0.25 +
-				scores.colorDifferentiation * 0.25 +
-				scores.annotations * 0.15 +
-				scores.colorBlindSafety * 0.25 +
-				scores.targetSize * 0.10,
-			);
-
-			// 100*0.25 + 100*0.25 + 0*0.15 + 100*0.25 + 100*0.10 = 85
-			expect(overall).toBe(85);
-		});
-
-		it('should give color differentiation 100 when no states checked', () => {
-			const checked = 0;
-			const issues = 0;
-			const score = checked === 0 ? 100 : Math.max(0, Math.round(((checked - issues) / checked) * 100));
-			expect(score).toBe(100);
-		});
-
 		it('should calculate target size score based on passing variants', () => {
 			const totalVariants = 8;
 			const failingVariants = 2;

@@ -4,6 +4,8 @@
  */
 import { fakeSlots } from "./helpers/fake-slots";
 import { joinedTools } from "./helpers/joined-tools";
+import { runHandler } from "./helpers/plugin-handlers";
+import { lint, node as box, solid } from "./helpers/lint-tree";
 
 async function start() {
 	const file = fakeSlots();
@@ -584,3 +586,120 @@ describe("figma_instantiate_component", () => {
 	});
 });
 
+describe("the accessibility checks compare with a neutral variant", () => {
+	const RED = "#FF0000";
+	const GREY = "#CCCCCC";
+	/** A set of 100×40 variants, [name, fill], the first at the top left. */
+	const setOf = (name: string, variants: Array<[string, string]>, standard = 0) => {
+		const children = variants.map(([variant, fill], i) => box(variant, { type: "COMPONENT", y: i * 100, fills: solid(fill) }));
+		const set = box(name, { type: "COMPONENT_SET", children });
+		set.defaultVariant = children[standard];
+		return set;
+	};
+	const colorOnly = async (variants: Array<[string, string]>) => {
+		const { data, by } = await lint(setOf("Button", variants), { rules: ["wcag-color-only"] });
+		return { found: (by["wcag-color-only"] ?? []).map((f) => [f.name, f.comparedWith]), skipped: data.skippedRules };
+	};
+	const audit = async (variants: Array<[string, string]>, name = "Button", standard = 0) => {
+		const set = setOf(name, variants, standard);
+		set.parent = { type: "PAGE", parent: null };
+		const [reply] = await runHandler("AUDIT_COMPONENT_ACCESSIBILITY", { msg: { nodeId: set.id }, figma: { getNodeByIdAsync: async () => set } });
+		if (!reply.success) throw new Error(reply.error);
+		return reply.data;
+	};
+	const TOP_LEFT_ERROR: Array<[string, string]> = [["State=Error", RED], ["State=Rest", GREY]];
+
+	it("lint: Error at the top left is compared with Rest", async () => {
+		expect((await colorOnly(TOP_LEFT_ERROR)).found).toEqual([["Button / State=Error", "State=Rest"]]);
+	});
+	it("audit: the same", async () => {
+		const data = await audit(TOP_LEFT_ERROR);
+		expect(data.colorDifferentiation).toMatchObject({ checked: 1, issues: [{ variant: "State=Error", comparedWith: "State=Rest", defaultColor: GREY }] });
+		expect(data.scores.colorDifferentiation).toBe(0);
+	});
+	it("audit: the colour-blind check reads the default variant, not the first layer or the neutral one", async () => {
+		// This red on white loses contrast for tritanopia; black doesn't.
+		const seen = async (standard: number) => (await audit([["State=Rest", "#000000"], ["State=Error", "#CC0000"]], "Button", standard)).colorBlindSimulation.simulations[2];
+		expect(await seen(1)).toMatchObject({ type: "tritanopia", issues: 1, details: [{ nodeName: "State=Error (fill)", originalFg: "#CC0000" }] });
+		expect(await seen(0)).toMatchObject({ issues: 0 });
+	});
+	it("audit: every variant that shows a state is compared, not only the first", async () => {
+		const data = await audit([["Size=S, State=Rest", GREY], ["Size=L, State=Rest", GREY], ["Size=S, State=Error", GREY], ["Size=L, State=Error", RED]]);
+		expect(data.colorDifferentiation).toMatchObject({ checked: 2, issues: [{ variant: "Size=L, State=Error", comparedWith: "Size=L, State=Rest" }] });
+		expect(data.scores.colorDifferentiation).toBe(50);
+	});
+	it("audit: Warning and Success are compared too", async () => {
+		const data = await audit([["State=Rest", GREY], ["State=Warning", RED], ["State=Success", RED]]);
+		expect(data.colorDifferentiation).toMatchObject({ checked: 2, issues: [{ state: "warning" }, { state: "success" }] });
+	});
+	it.each<[string, Array<[string, string]>, string]>([
+		["the same size", [["Size=S, State=Default", RED], ["Size=L, State=Default", GREY], ["Size=L, State=Error", RED]], "Size=L, State=Default"],
+		["Size=Default says nothing about the state", [["Size=Default, State=Error", RED], ["Size=Default, State=Rest", GREY]], "Size=Default, State=Rest"],
+		["Error=False", [["Error=True", RED], ["Error=False", GREY]], "Error=False"],
+		["no neutral word: the default variant", [["Type=Info", GREY], ["Type=Error", RED]], "Type=Info"],
+	])("lint: %s", async (_name, variants, expected) => {
+		const { found, skipped } = await colorOnly(variants);
+		expect(found).toEqual([[expect.any(String), expected]]);
+		expect(skipped).toBeUndefined();
+	});
+	it("lint: with nothing to compare with, it says so", async () => {
+		const { found, skipped } = await colorOnly([["State=Error", RED], ["State=Success", GREY]]);
+		expect(found).toEqual([]);
+		expect(skipped).toEqual([{ rule: "wcag-color-only", reason: expect.stringMatching(/Nothing to compare.*Button \/ State=Error.*Button \/ State=Success/) }]);
+	});
+	it("lint: a set with one variant, and that one an error", async () => {
+		expect((await colorOnly([["State=Error", RED]])).skipped).toEqual([{ rule: "wcag-color-only", reason: expect.stringContaining("Button / State=Error") }]);
+	});
+	it("audit: with nothing to compare with, there's no score, and the others share its weight", async () => {
+		const data = await audit([["State=Error", RED], ["State=Disabled", GREY]]);
+		expect(data.colorDifferentiation).toMatchObject({ checked: 0, notCompared: ["State=Error", "State=Disabled"] });
+		expect(data.scores.colorDifferentiation).toBeNull();
+		const { variantCoverage, focusIndicator, targetSize, annotations, colorBlindSafety } = data.scores;
+		expect(data.overallScore).toBe(Math.round((variantCoverage * 20 + focusIndicator * 20 + targetSize * 15 + annotations * 10 + colorBlindSafety * 20) / 85));
+	});
+	it("audit: a presentational set's colors aren't compared, and that isn't a pass", async () => {
+		const data = await audit([["Type=Info", GREY], ["Type=Error", RED], ["Type=Warning", RED]], "Badge");
+		expect(data.colorDifferentiation).toMatchObject({ checked: 0, notCompared: ["Type=Error", "Type=Warning"], note: expect.stringContaining("text") });
+		const { variantCoverage, colorDifferentiation, targetSize, annotations, colorBlindSafety } = data.scores;
+		expect(colorDifferentiation).toBeNull();
+		expect(data.overallScore).toBe(Math.round((variantCoverage * 25 + annotations * 15 + colorBlindSafety * 25 + targetSize * 10) / 75));
+	});
+	it("audit: a presentational set without such states keeps its 100", async () => {
+		const { scores, overallScore } = await audit([["Size=S", GREY], ["Size=L", GREY]], "Badge");
+		expect(scores.colorDifferentiation).toBe(100);
+		expect(overallScore).toBe(Math.round((scores.variantCoverage * 25 + 100 * 25 + scores.annotations * 15 + scores.colorBlindSafety * 25 + scores.targetSize * 10) / 100));
+	});
+	it("audit: no states to check still scores 100", async () => {
+		expect((await audit([["State=Rest", GREY], ["State=Hover", RED]])).scores.colorDifferentiation).toBe(100);
+	});
+	it("audit: Inactive isn't active", async () => {
+		expect((await audit([["State=Rest", GREY], ["State=Inactive", RED]])).colorDifferentiation).toMatchObject({ checked: 1, issues: [{ state: "disabled" }] });
+	});
+	it("audit: a component on its own", async () => {
+		const component = box("Button", { type: "COMPONENT", fills: solid(GREY) });
+		component.parent = { type: "PAGE", parent: null };
+		const [reply] = await runHandler("AUDIT_COMPONENT_ACCESSIBILITY", { msg: { nodeId: component.id }, figma: { getNodeByIdAsync: async () => component } });
+		expect(reply).toMatchObject({ success: true });
+	});
+	describe("in the tools' own replies", () => {
+		const onCanvas = async (variants: Array<[string, string]>) => {
+			const t = await start();
+			const set = t.set("Button", variants.map(([variant]) => variant));
+			set.children.forEach((variant: any, i: number) => Object.assign(variant, { y: i * 200, fills: solid(variants[i][1]) }));
+			return {
+				lint: await t.call("figma_lint_design", { nodeId: set.id, rules: ["wcag-color-only"] }),
+				audit: await t.call("figma_audit_component_accessibility", { nodeId: set.id }),
+			};
+		};
+		it("what each variant was compared with", async () => {
+			const { lint, audit } = await onCanvas(TOP_LEFT_ERROR);
+			expect(lint).toMatchObject({ isError: false, categories: [{ rule: "wcag-color-only", nodes: [{ name: "Button / State=Error", comparedWith: "State=Rest" }] }] });
+			expect(audit).toMatchObject({ isError: false, colorDifferentiation: { issues: [{ variant: "State=Error", comparedWith: "State=Rest" }] } });
+		});
+		it("what couldn't be compared", async () => {
+			const { lint, audit } = await onCanvas([["State=Error", RED], ["State=Disabled", GREY]]);
+			expect(lint.skippedRules).toEqual([{ rule: "wcag-color-only", reason: expect.stringContaining("Button / State=Error") }]);
+			expect(audit).toMatchObject({ scores: { colorDifferentiation: null }, colorDifferentiation: { notCompared: ["State=Error", "State=Disabled"] } });
+		});
+	});
+});

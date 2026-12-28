@@ -633,6 +633,72 @@ function variantWith(set, wanted) {
   return bestOf(matches, function(variant) { return sharedValues(standard, variantValues(variant.name)); });
 }
 
+// The states a word can stand for, by how it starts: "Errors" is an error, and
+// "Inactive" is disabled, not active.
+var STATE_WORDS = {
+  error: /^(error|invalid|danger)/,
+  warning: /^(warning|alert)/,
+  success: /^success/,
+  disabled: /^(disabled|inactive)/,
+  active: /^(active|pressed|selected)/,
+  hover: /^hover/,
+  focus: /^focus/,
+  loading: /^(loading|spinner)/
+};
+var NEUTRAL_WORD = /^(default|rest|idle|normal|base)$/;
+
+// The words in a property or a value, in lower case: "isErrorState" has three.
+function wordsIn(text) {
+  return text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
+}
+
+function statesIn(text) {
+  var words = wordsIn(text);
+  return Object.keys(STATE_WORDS).filter(function(state) {
+    return words.some(function(word) { return STATE_WORDS[state].test(word); });
+  });
+}
+
+// The states a variant's values show, in STATE_WORDS' order. For Error=True, the
+// property is the state.
+function statesOf(variant) {
+  var shown = [];
+  (variantValues(variant.name) || new Map()).forEach(function(value, property) {
+    shown = shown.concat(statesIn(/^(true|yes|on)$/i.test(value) ? property : value));
+  });
+  return Object.keys(STATE_WORDS).filter(function(state) { return shown.indexOf(state) !== -1; });
+}
+
+// Whether one of a variant's values says that it's the plain one, as in State=Rest
+// or Error=False.
+function saysNeutral(variant) {
+  var says = false;
+  (variantValues(variant.name) || new Map()).forEach(function(value, property) {
+    if (/^(false|no|off)$/i.test(value) ? statesIn(property).length > 0 : wordsIn(value).some(function(word) { return NEUTRAL_WORD.test(word); })) says = true;
+  });
+  return says;
+}
+
+// Gives a function that finds what to compare a variant with when it shows a state:
+// the neutral variant that's closest to it, such as the one of the same size. When
+// none says it's neutral, the default variant, unless that shows a state too. Then
+// there's nothing to compare with, and it gives null.
+function neutralFinder(set) {
+  var standard = set.defaultVariant;
+  var neutral = set.children
+    .filter(function(variant) { return statesOf(variant).length === 0 && saysNeutral(variant); })
+    .map(function(variant) { return { variant: variant, values: variantValues(variant.name) }; });
+  var otherwise = statesOf(standard).length === 0 ? standard : null;
+  return function(variant) {
+    var values = variantValues(variant.name) || new Map();
+    // On a tie, the default one: half a value more
+    var closest = bestOf(neutral, function(other) {
+      return sharedValues(values, other.values) + (other.variant.id === standard.id ? 0.5 : 0);
+    });
+    return closest ? closest.variant : otherwise;
+  };
+}
+
 // The name for a copy of variant in set, from the one that was asked for, in the
 // original's order of properties. Throws when that isn't a new variant of the set.
 function newVariantName(variant, set, asked) {
@@ -5182,6 +5248,7 @@ function tokenRoleOf(name, roles) {
       var totalFindings = 0;
       var nodesScanned = 0;
       var truncated = false;
+      var notCompared = []; // wcag-color-only: variants that had nothing to be compared with
 
       // ---- token-misuse judging: a finding for one layer and variable name, or null ----
       function tmFinding(id, name, type, variableName) {
@@ -5379,44 +5446,33 @@ function tokenRoleOf(name, roles) {
         if (activeRuleSet['wcag-color-only'] && nodeType === 'COMPONENT_SET' && !truncated) {
           try {
             var variants = node.children;
-            if (variants && variants.length >= 2) {
-              // Compare each variant pair for color-only differentiation
-              for (var vi = 0; vi < variants.length && !truncated; vi++) {
-                var variant = variants[vi];
-                try {
-                  var vName = variant.name.toLowerCase();
-                  // Only check state-related variants (error, warning, success, disabled)
-                  if (/(error|warning|danger|success|invalid|alert)/.test(vName)) {
-                    if (!lintHasNonColorIndicator(variant)) {
-                      // Check if this variant's fill differs from default
-                      var defaultVariant = null;
-                      for (var dvi = 0; dvi < variants.length; dvi++) {
-                        var dvName = variants[dvi].name.toLowerCase();
-                        if (/(default|rest|idle|normal|base)/.test(dvName) || dvi === 0) {
-                          defaultVariant = variants[dvi];
-                          break;
-                        }
-                      }
-                      if (defaultVariant) {
-                        var varFill = lintGetNodeFillColor(variant);
-                        var defFill = lintGetNodeFillColor(defaultVariant);
-                        if (varFill && defFill && (varFill.r !== defFill.r || varFill.g !== defFill.g || varFill.b !== defFill.b)) {
-                          if (totalFindings < maxFindings) {
-                            findings['wcag-color-only'].push({
-                              id: variant.id,
-                              name: nodeName + ' / ' + variant.name,
-                              variantColor: lintRgbToHex(varFill.r, varFill.g, varFill.b),
-                              defaultColor: lintRgbToHex(defFill.r, defFill.g, defFill.b),
-                              suggestion: 'Add an icon, text label, or border to differentiate this state beyond color alone'
-                            });
-                            totalFindings++;
-                          } else { truncated = true; }
-                        }
-                      }
-                    }
-                  }
-                } catch (e) { /* skip variant */ }
-              }
+            var neutralFor = neutralFinder(node);
+            for (var vi = 0; vi < variants.length && !truncated; vi++) {
+              var variant = variants[vi];
+              try {
+                var showsStatus = statesOf(variant).some(function(state) { return state === 'error' || state === 'warning' || state === 'success'; });
+                if (!showsStatus || lintHasNonColorIndicator(variant)) continue;
+                var neutralVariant = neutralFor(variant);
+                if (!neutralVariant) {
+                  notCompared.push('"' + nodeName + ' / ' + variant.name + '" (' + variant.id + ')');
+                  continue;
+                }
+                var varFill = lintGetNodeFillColor(variant);
+                var defFill = lintGetNodeFillColor(neutralVariant);
+                if (varFill && defFill && (varFill.r !== defFill.r || varFill.g !== defFill.g || varFill.b !== defFill.b)) {
+                  if (totalFindings < maxFindings) {
+                    findings['wcag-color-only'].push({
+                      id: variant.id,
+                      name: nodeName + ' / ' + variant.name,
+                      comparedWith: neutralVariant.name,
+                      variantColor: lintRgbToHex(varFill.r, varFill.g, varFill.b),
+                      defaultColor: lintRgbToHex(defFill.r, defFill.g, defFill.b),
+                      suggestion: 'Add an icon, text label, or border to differentiate this state beyond color alone'
+                    });
+                    totalFindings++;
+                  } else { truncated = true; }
+                }
+              } catch (e) { /* skip variant */ }
             }
           } catch (e) { /* slot sublayer */ }
         }
@@ -6090,6 +6146,13 @@ function tokenRoleOf(name, roles) {
         summary: summaryObj
       };
 
+      if (notCompared.length > 0) {
+        skippedRules.push({
+          rule: 'wcag-color-only',
+          reason: 'Nothing to compare these variants with: their set has no neutral variant, such as State=Rest, and its default one shows a state too. Not checked: ' +
+            notCompared.slice(0, 10).join(', ') + (notCompared.length > 10 ? ' and ' + (notCompared.length - 10) + ' more' : '') + '.'
+        });
+      }
       if (skippedRules.length > 0) {
         responseData.skippedRules = skippedRules;
       }
@@ -6474,42 +6537,42 @@ function tokenRoleOf(name, roles) {
         focusAnalysis.details = 'No focus/focused variant found';
       }
 
-      // 3. Non-color differentiation for status states
+      // 3. Non-color differentiation: each variant that shows a state, compared with a neutral one
       var colorDifferentiation = { issues: [], checked: 0 };
       if (isComponentSet) {
-        var statusStates = ['error', 'disabled', 'active'];
-        var defaultVariant = null;
-        for (var dvi = 0; dvi < variants.length; dvi++) {
-          if (/(default|rest|idle|normal|base)/i.test(variants[dvi].name) || dvi === 0) {
-            defaultVariant = variants[dvi];
-            break;
+        var comparedStates = ['error', 'warning', 'success', 'disabled', 'active'];
+        var neutralFor = neutralFinder(componentSet);
+        var notCompared = [];
+        variants.forEach(function(variant) {
+          var state = statesOf(variant).find(function(shown) { return comparedStates.indexOf(shown) !== -1; });
+          if (!state) return;
+          var neutralVariant = isInteractive ? neutralFor(variant) : null;
+          if (!neutralVariant) {
+            notCompared.push(variant.name);
+            return;
           }
-        }
-        for (var ssi = 0; ssi < statusStates.length; ssi++) {
-          var stateName = statusStates[ssi];
-          if (statesCovered[stateName]) {
-            colorDifferentiation.checked++;
-            for (var svi = 0; svi < variants.length; svi++) {
-              if (stateKeywords[stateName].test(variants[svi].name)) {
-                var stateVariant = variants[svi];
-                var stateFill = auditGetFillColor(stateVariant);
-                var defaultFill = defaultVariant ? auditGetFillColor(defaultVariant) : null;
-                var hasIcon = auditHasChildOfType(stateVariant, ['VECTOR', 'BOOLEAN_OPERATION', 'INSTANCE']);
-                var hasStroke = auditGetStrokeColor(stateVariant) !== null;
-                var colorDiffers = stateFill && defaultFill && (stateFill.r !== defaultFill.r || stateFill.g !== defaultFill.g || stateFill.b !== defaultFill.b);
-                if (colorDiffers && !hasIcon && !hasStroke) {
-                  colorDifferentiation.issues.push({
-                    variant: stateVariant.name,
-                    state: stateName,
-                    variantColor: stateFill ? auditRgbToHex(stateFill.r, stateFill.g, stateFill.b) : null,
-                    defaultColor: defaultFill ? auditRgbToHex(defaultFill.r, defaultFill.g, defaultFill.b) : null,
-                    suggestion: 'Add icon, border, or text indicator beyond color'
-                  });
-                }
-                break;
-              }
-            }
+          colorDifferentiation.checked++;
+          var stateFill = auditGetFillColor(variant);
+          var neutralFill = auditGetFillColor(neutralVariant);
+          var hasIcon = auditHasChildOfType(variant, ['VECTOR', 'BOOLEAN_OPERATION', 'INSTANCE']);
+          var hasStroke = auditGetStrokeColor(variant) !== null;
+          var colorDiffers = stateFill && neutralFill && (stateFill.r !== neutralFill.r || stateFill.g !== neutralFill.g || stateFill.b !== neutralFill.b);
+          if (colorDiffers && !hasIcon && !hasStroke) {
+            colorDifferentiation.issues.push({
+              variant: variant.name,
+              state: state,
+              comparedWith: neutralVariant.name,
+              variantColor: auditRgbToHex(stateFill.r, stateFill.g, stateFill.b),
+              defaultColor: auditRgbToHex(neutralFill.r, neutralFill.g, neutralFill.b),
+              suggestion: 'Add icon, border, or text indicator beyond color'
+            });
           }
+        });
+        if (notCompared.length > 0) {
+          colorDifferentiation.notCompared = notCompared;
+          colorDifferentiation.note = isInteractive
+            ? 'Nothing to compare these variants with, so color has no score: the set has no neutral variant, such as State=Rest, and its default one shows a state too.'
+            : "These variants weren't compared, so color has no score. In a component people don't interact with, such variants often differ in their text, and this check doesn't see that.";
         }
       }
 
@@ -6566,8 +6629,8 @@ function tokenRoleOf(name, roles) {
 
       // 6. Color-blind simulation
       var colorBlindAnalysis = { simulations: [], issues: [] };
-      // Collect all text/bg color pairs from the default variant (or first variant)
-      var sampleVariant = defaultVariant || variants[0];
+      // Collect all text/bg color pairs from the default variant, or the component itself
+      var sampleVariant = isComponentSet ? componentSet.defaultVariant : componentSet;
       var colorPairs = [];
       auditCollectColorPairs(sampleVariant, colorPairs, 0);
 
@@ -6629,8 +6692,9 @@ function tokenRoleOf(name, roles) {
       // Focus indicator: 0 (missing), 50 (exists but no indicator), 100 (good indicator)
       // For presentational: N/A → score 100 (don't penalize)
       scores.focusIndicator = isPresentational ? 100 : (!focusAnalysis.hasVariant ? 0 : (!focusAnalysis.hasVisibleIndicator ? 50 : 100));
-      // Color differentiation: 100 if no issues, decremented per issue
-      scores.colorDifferentiation = colorDifferentiation.checked === 0 ? 100 : Math.max(0, Math.round(((colorDifferentiation.checked - colorDifferentiation.issues.length) / colorDifferentiation.checked) * 100));
+      // Color differentiation: 100 if no issues, decremented per issue. No score when
+      // there were variants to compare and nothing to compare them with: that's no pass.
+      scores.colorDifferentiation = colorDifferentiation.checked === 0 ? (colorDifferentiation.notCompared ? null : 100) : Math.max(0, Math.round(((colorDifferentiation.checked - colorDifferentiation.issues.length) / colorDifferentiation.checked) * 100));
       // Target size: N/A for presentational (not tap targets), scored for interactive
       scores.targetSize = isPresentational ? 100 : (targetSizeAnalysis.issues.length === 0 ? 100 : Math.max(0, Math.round(((targetSizeAnalysis.variants.length - targetSizeAnalysis.issues.length) / Math.max(1, targetSizeAnalysis.variants.length)) * 100)));
       // Annotations: 0 (nothing), 50 (description only), 100 (has a11y notes)
@@ -6643,27 +6707,17 @@ function tokenRoleOf(name, roles) {
       scores.colorBlindSafety = colorBlindAnalysis.simulations.length > 0 ? Math.round((cbPassCount / colorBlindAnalysis.simulations.length) * 100) : 100;
 
       // Overall weighted score — weights differ by component classification
-      var overall;
-      if (isInteractive) {
+      var weights = isInteractive
         // Interactive: focus and states matter most
-        overall = Math.round(
-          scores.variantCoverage * 0.20 +
-          scores.focusIndicator * 0.20 +
-          scores.colorDifferentiation * 0.15 +
-          scores.targetSize * 0.15 +
-          scores.annotations * 0.10 +
-          scores.colorBlindSafety * 0.20
-        );
-      } else {
+        ? { variantCoverage: 20, focusIndicator: 20, colorDifferentiation: 15, targetSize: 15, annotations: 10, colorBlindSafety: 20 }
         // Presentational: variant completeness and color safety matter most, focus is N/A
-        overall = Math.round(
-          scores.variantCoverage * 0.25 +
-          scores.colorDifferentiation * 0.25 +
-          scores.annotations * 0.15 +
-          scores.colorBlindSafety * 0.25 +
-          scores.targetSize * 0.10
-        );
-      }
+        : { variantCoverage: 25, colorDifferentiation: 25, annotations: 15, colorBlindSafety: 25, targetSize: 10 };
+      // A category without a score leaves its weight to the others.
+      var scored = Object.keys(weights).filter(function(category) { return scores[category] !== null; });
+      var overall = Math.round(
+        scored.reduce(function(sum, category) { return sum + scores[category] * weights[category]; }, 0) /
+        scored.reduce(function(sum, category) { return sum + weights[category]; }, 0)
+      );
 
       // ---- Build response ----
       var coverageSection;

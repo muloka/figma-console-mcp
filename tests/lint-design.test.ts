@@ -596,44 +596,6 @@ describe('figma_lint_design', () => {
 		});
 	});
 
-	describe('wcag-color-only (WCAG 1.4.1)', () => {
-		it('should flag state variants that differ only by color', () => {
-			// Simulate: error variant has red fill, default has gray fill, no icon in error
-			const errorVariant = { name: 'State=Error', fillColor: '#FF0000', hasIcon: false };
-			const defaultVariant = { name: 'State=Default', fillColor: '#CCCCCC', hasIcon: false };
-
-			const colorsDiffer = errorVariant.fillColor !== defaultVariant.fillColor;
-			const hasNonColorIndicator = errorVariant.hasIcon;
-
-			expect(colorsDiffer).toBe(true);
-			expect(hasNonColorIndicator).toBe(false);
-			// This combination should trigger a finding
-		});
-
-		it('should NOT flag variants with icon indicators', () => {
-			const errorVariant = { name: 'State=Error', fillColor: '#FF0000', hasIcon: true };
-			expect(errorVariant.hasIcon).toBe(true);
-			// Should NOT trigger — has non-color differentiation
-		});
-
-		it('should detect state-related variant names', () => {
-			const statePattern = /(error|warning|danger|success|invalid|alert)/i;
-			expect('State=Error').toMatch(statePattern);
-			expect('State=Warning').toMatch(statePattern);
-			expect('State=Success').toMatch(statePattern);
-			expect('State=Default').not.toMatch(statePattern);
-			expect('State=Hover').not.toMatch(statePattern);
-		});
-
-		it('should identify default variant for comparison', () => {
-			const defaultPattern = /(default|rest|idle|normal|base)/i;
-			expect('State=Default').toMatch(defaultPattern);
-			expect('State=Rest').toMatch(defaultPattern);
-			expect('State=Normal').toMatch(defaultPattern);
-			expect('State=Error').not.toMatch(defaultPattern);
-		});
-	});
-
 	describe('wcag-focus-indicator (WCAG 2.4.7)', () => {
 		it('should detect missing focus variant in component set', () => {
 			const variants = [
