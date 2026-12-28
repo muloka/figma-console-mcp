@@ -93,6 +93,14 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		what: "Setting a font or a size needs",
 		when: (params) => params.fontFamily !== undefined || params.fontStyle !== undefined || params.fontSize !== undefined,
 	},
+	{
+		method: "RESIZE_NODE",
+		needs: 5,
+		// An older one passes the missing height on, and Figma's error about it
+		// doesn't say what to do.
+		what: "Resizing without a height needs",
+		when: (params) => params.height === undefined,
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */

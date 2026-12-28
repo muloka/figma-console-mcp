@@ -99,7 +99,7 @@ export interface IFigmaConnector {
   resetSlot(params: { slotId?: string; instanceId?: string; slotName?: string }): Promise<any>;
 
   // Node manipulation
-  resizeNode(nodeId: string, width: number, height: number, withConstraints?: boolean): Promise<any>;
+  resizeNode(nodeId: string, width: number, height?: number, withConstraints?: boolean): Promise<any>;
   moveNode(nodeId: string, x: number, y: number): Promise<any>;
   setNodeOpacity(nodeId: string, opacity: number): Promise<any>;
   setNodeCornerRadius(nodeId: string, radius: number): Promise<any>;

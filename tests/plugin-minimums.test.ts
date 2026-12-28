@@ -113,6 +113,7 @@ const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
 	["SET_TEXT_CONTENT with fontStyle", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x", fontStyle: "Bold" }, 5],
 	["SET_TEXT_CONTENT with fontFamily", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x", fontFamily: "Inter" }, 5],
 	["SET_TEXT_CONTENT with fontSize", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x", fontSize: 12 }, 5],
+	["RESIZE_NODE without a height", "RESIZE_NODE", { nodeId: "1:2", width: 10, withConstraints: true }, 5],
 ];
 const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
@@ -125,6 +126,7 @@ const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["DELETE_COMPONENT_PROPERTY", "DELETE_COMPONENT_PROPERTY", { nodeId: "1:2", propertyName: "Content#1:3" }],
 	["CLONE_NODE", "CLONE_NODE", { nodeId: "1:2" }],
 	["SET_TEXT_CONTENT", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x" }],
+	["RESIZE_NODE", "RESIZE_NODE", { nodeId: "1:2", width: 10, height: 0, withConstraints: true }],
 	["INSTANTIATE_COMPONENT", "INSTANTIATE_COMPONENT", { nodeId: "1:2", variant: { State: "a" } }],
 ];
 
@@ -207,12 +209,13 @@ describe("the real path", () => {
 	});
 });
 
-describe("the component and text tools on revision 4", () => {
+describe("the component, text and resize tools on revision 4", () => {
 	it.each([
 		["figma_create_component_set", { componentIds: ["1:2", "1:3"] }, /^Making a component set needs revision 5 of the /],
 		["figma_delete_node", { nodeId: "1:2" }, /^Deleting a node needs revision 5 of the /],
 		["figma_clone_node", { nodeId: "1:2", variantName: "State=a" }, /^Copying a variant into its set \(variantName\) needs revision 5 of the /],
 		["figma_set_text", { nodeId: "1:2", text: "x", fontStyle: "Bold" }, /^Setting a font or a size needs revision 5 of the /],
+		["figma_resize_node", { nodeId: "1:2", width: 10 }, /^Resizing without a height needs revision 5 of the /],
 	])("%s says so, and gives no other advice", async (tool, args, start) => {
 		const s = serverWith({ A: { revision: 4 } });
 		const server = new McpServer({ name: "t", version: "0" });

@@ -375,7 +375,7 @@ export class WebSocketConnector implements IFigmaConnector {
   // Node manipulation
   // ============================================================================
 
-  async resizeNode(nodeId: string, width: number, height: number, withConstraints = true): Promise<any> {
+  async resizeNode(nodeId: string, width: number, height?: number, withConstraints = true): Promise<any> {
     return this.wsServer.sendCommand('RESIZE_NODE', { nodeId, width, height, withConstraints });
   }
 

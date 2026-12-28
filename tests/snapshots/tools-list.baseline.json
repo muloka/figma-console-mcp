@@ -1709,7 +1709,7 @@
   },
   {
     "name": "figma_resize_node",
-    "description": "Resize a node to specific dimensions. By default respects child constraints; use withConstraints=false to ignore them.",
+    "description": "Resize a node. Without a height it keeps the one it has, and text that sets its own height goes on doing so. By default respects child constraints; use withConstraints=false to ignore them. The reply gives the size the node ended up with, and sizingChanged when the resize changed how it sizes itself, such as from FILL to FIXED.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1720,11 +1720,12 @@
         },
         "width": {
           "type": "number",
+          "minimum": 0.01,
           "description": "New width in pixels"
         },
         "height": {
-          "type": "number",
-          "description": "New height in pixels"
+          "description": "New height in pixels. Leave it out to change only the width.",
+          "type": "number"
         },
         "withConstraints": {
           "default": true,
@@ -1738,8 +1739,7 @@
       },
       "required": [
         "nodeId",
-        "width",
-        "height"
+        "width"
       ]
     },
     "annotations": {
@@ -2132,11 +2132,11 @@
               "type": "number"
             },
             "width": {
-              "description": "Width (default: 100)",
+              "description": "Width (default: 100, or as wide as the text)",
               "type": "number"
             },
             "height": {
-              "description": "Height (default: 100)",
+              "description": "Height (default: 100). For TEXT, leave it out and the layer is as tall as its text; with one, it's a fixed box.",
               "type": "number"
             },
             "fills": {

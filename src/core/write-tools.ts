@@ -2228,11 +2228,12 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_resize_node",
 		{
-			description: "Resize a node to specific dimensions. By default respects child constraints; use withConstraints=false to ignore them.",
+			description: "Resize a node. Without a height it keeps the one it has, and text that sets its own height goes on doing so. By default respects child constraints; use withConstraints=false to ignore them. " +
+				"The reply gives the size the node ended up with, and sizingChanged when the resize changed how it sizes itself, such as from FILL to FIXED.",
 			inputSchema: z.object({
 				nodeId: z.string().describe("The node ID to resize"),
-				width: z.number().describe("New width in pixels"),
-				height: z.number().describe("New height in pixels"),
+				width: z.number().min(0.01).describe("New width in pixels"),
+				height: z.number().optional().describe("New height in pixels. Leave it out to change only the width."),
 				withConstraints: z
 					.boolean()
 					.optional()
@@ -2264,7 +2265,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 							text: JSON.stringify(
 								{
 									success: true,
-									message: `Node resized to ${width}x${height}`,
+									message: `Node resized to ${result.node?.width}x${result.node?.height}`,
 									node: result.node,
 								},
 							),
@@ -2818,8 +2819,8 @@ After instantiating components, use figma_take_screenshot to verify the result l
 						name: z.string().optional().describe("Name for the new node"),
 						x: z.number().optional().describe("X position within parent"),
 						y: z.number().optional().describe("Y position within parent"),
-						width: z.number().optional().describe("Width (default: 100)"),
-						height: z.number().optional().describe("Height (default: 100)"),
+						width: z.number().optional().describe("Width (default: 100, or as wide as the text)"),
+						height: z.number().optional().describe("Height (default: 100). For TEXT, leave it out and the layer is as tall as its text; with one, it's a fixed box."),
 						fills: z
 							.array(
 								z.object({

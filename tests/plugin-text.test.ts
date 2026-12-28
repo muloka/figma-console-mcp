@@ -427,3 +427,192 @@ describe("figma_set_text when something is missing or goes wrong", () => {
 		expect(reply.error).toBe("Node must be a TEXT node. Got: FRAME");
 	});
 });
+
+describe("a text child's size (#82)", () => {
+	const LONG = "x".repeat(60);
+	const child = async (t: Started, properties: Record<string, unknown>) => {
+		const reply = await t.call("figma_create_child", { parentId: t.frame().id, nodeType: "TEXT", properties: { text: LONG, ...properties } });
+		return { reply, layer: (await t.figma.getNodeByIdAsync(reply.node.id)) as any };
+	};
+
+	it("a width and no height: that width, as tall as the text needs", async () => {
+		const { reply, layer } = await child(await start(), { width: 120 });
+		expect(reply.node.width).toBe(120);
+		expect(reply.node.height).toBeGreaterThan(12);
+		expect(layer.textAutoResize).toBe("HEIGHT");
+		await layer.format(0, 1, { fontSize: 20 });
+		expect(layer.height).toBeGreaterThan(reply.node.height);
+	});
+
+	it("neither: it hugs its text, as before", async () => {
+		const { reply, layer } = await child(await start(), {});
+		expect(layer.textAutoResize).toBe("WIDTH_AND_HEIGHT");
+		expect(reply.node.height).toBe(12);
+	});
+
+	it.each([{ width: 120, height: 40 }, { width: 120, height: 12 }, { height: 40 }])("%j is a fixed box", async (size) => {
+		const { reply, layer } = await child(await start(), size);
+		expect(layer.textAutoResize).toBe("NONE");
+		expect(reply.node).toMatchObject(size);
+	});
+
+	it("an empty one with only a width is made, and grows once it has text", async () => {
+		const { reply, layer } = await child(await start(), { text: undefined, width: 120 });
+		expect(reply).toMatchObject({ success: true, node: { width: 120, height: 12 } });
+		expect(layer.textAutoResize).toBe("HEIGHT");
+	});
+
+	it("an empty one with only a height is made", async () => {
+		const { reply } = await child(await start(), { text: undefined, height: 40 });
+		expect(reply).toMatchObject({ success: true, node: { height: 40 } });
+	});
+
+	it("other layers keep the size rules they had", async () => {
+		const t = await start();
+		const reply = await t.call("figma_create_child", { parentId: t.frame().id, nodeType: "RECTANGLE", properties: { width: 30 } });
+		expect(reply.node).toMatchObject({ width: 30, height: 100 });
+	});
+});
+
+describe("figma_resize_node without a height (#82)", () => {
+	const LONG = "x".repeat(60);
+	const resize = (t: Started, layer: { id: string }, args: Record<string, unknown>) => t.call("figma_resize_node", { nodeId: layer.id, ...args });
+
+	it.each([true, false])("a layer keeps its height (withConstraints %s)", async (withConstraints) => {
+		const t = await start();
+		const layer = t.frame();
+		const reply = await resize(t, layer, { width: 250, withConstraints });
+		expect(layer.withConstraints).toBe(withConstraints);
+		expect(reply).toMatchObject({ message: "Node resized to 250x100", node: { width: 250, height: 100 } });
+		expect(reply.node.sizingChanged).toBeUndefined();
+	});
+
+	it("text that set its own height still does, and the reply has the real one", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		layer.auto = "HEIGHT";
+		layer.resize(300, 12);
+		const reply = await resize(t, layer, { width: 100 });
+		expect(layer.textAutoResize).toBe("HEIGHT");
+		expect(reply.node).toMatchObject({ width: 100, height: 36 });
+		expect(reply.message).toBe("Node resized to 100x36");
+	});
+
+	it("text that set both: the width is now fixed, the height still follows, and the reply says so", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		const reply = await resize(t, layer, { width: 100 });
+		expect(layer.textAutoResize).toBe("HEIGHT");
+		expect(reply.node).toMatchObject({ width: 100, height: 36 });
+		expect(reply.node.sizingChanged).toContainEqual({ mode: "textAutoResize", from: "WIDTH_AND_HEIGHT", to: "HEIGHT" });
+	});
+
+	it.each(["NONE", "TRUNCATE"])("text in a fixed box (%s) keeps its box", async (mode) => {
+		const t = await start();
+		const layer = t.text(LONG);
+		layer.auto = mode;
+		[layer.w, layer.h] = [300, 50];
+		const reply = await resize(t, layer, { width: 100 });
+		expect(layer.textAutoResize).toBe(mode);
+		expect(reply.node).toMatchObject({ width: 100, height: 50 });
+	});
+
+	it("text whose sizing Figma changes in the resize still sets its own height", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		layer.auto = "HEIGHT";
+		layer.resize(300, 12);
+		const real = layer.resize.bind(layer);
+		layer.resize = (w: number, h: number) => {
+			real(w, h);
+			layer.auto = "NONE";
+		};
+		expect((await resize(t, layer, { width: 100, withConstraints: false })).node).toMatchObject({ width: 100, height: 36 });
+		expect(layer.textAutoResize).toBe("HEIGHT");
+	});
+
+	it("an empty text takes a width", async () => {
+		const t = await start();
+		const layer = t.text("");
+		expect((await resize(t, layer, { width: 120 })).node).toMatchObject({ width: 120, height: 12 });
+		expect(layer.textAutoResize).toBe("HEIGHT");
+	});
+
+	it("someone gives the text a fixed box while its font loads: it keeps that box", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		const load = t.figma.loadFontAsync;
+		t.figma.loadFontAsync = async (font: unknown) => {
+			await load(font);
+			layer.auto = "NONE";
+			[layer.w, layer.h] = [55, 40];
+		};
+		expect((await resize(t, layer, { width: 100 })).node).toMatchObject({ width: 100, height: 40 });
+		expect(layer.textAutoResize).toBe("NONE");
+	});
+
+	it("the text is deleted while its font loads: that's the error", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		const load = t.figma.loadFontAsync;
+		t.figma.loadFontAsync = async (font: unknown) => {
+			await load(font);
+			layer.remove();
+		};
+		expect((await resize(t, layer, { width: 100 })).error).toContain(`Node ${layer.id} isn't on a page: it was deleted`);
+		expect(t.writes).toEqual([]);
+	});
+
+	it("a resize that Figma refuses leaves the text's sizing as it was", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		layer.resize = () => {
+			throw new Error("in resize: This property cannot be overridden in an instance");
+		};
+		expect((await resize(t, layer, { width: 100 })).error).toContain("cannot be overridden");
+		expect(layer.textAutoResize).toBe("WIDTH_AND_HEIGHT");
+	});
+
+	it.each(["WIDTH_AND_HEIGHT", "HEIGHT"])("text in a font this computer lacks (%s): refused before it changes", async (mode) => {
+		const t = await start();
+		const layer = t.text(LONG, { fontName: { family: "Gone Sans", style: "Regular" } });
+		layer.auto = mode;
+		const reply = await resize(t, layer, { width: 100 });
+		expect(reply.error).toContain('"Gone Sans Regular" can\'t be loaded, so nothing was changed');
+		expect(t.writes).toEqual([]);
+	});
+
+	it("Fill that became Fixed is in the reply", async () => {
+		const t = await start();
+		const layer = t.frame();
+		layer.sizing.horizontal = "FILL";
+		const reply = await resize(t, layer, { width: 250, height: 100 });
+		expect(reply.node.sizingChanged).toEqual([{ mode: "layoutSizingHorizontal", from: "FILL", to: "FIXED" }]);
+	});
+
+	it("Hug that became Fixed on the other axis is in it too", async () => {
+		const t = await start();
+		const layer = t.frame();
+		layer.sizing.vertical = "HUG";
+		const reply = await resize(t, layer, { width: 100, height: 250 });
+		expect(reply.node.sizingChanged).toEqual([{ mode: "layoutSizingVertical", from: "HUG", to: "FIXED" }]);
+	});
+
+	it.each([{ width: 250 }, { width: 250, height: 0 }])("a line, which is 0 high and has to stay so: %j", async (size) => {
+		const t = await start();
+		const line = t.frame();
+		line.h = 0;
+		line.resize = (w: number, h: number) => {
+			if (h !== 0) throw new Error("in resize: A line's height must be 0");
+			line.w = w;
+		};
+		expect((await resize(t, line, size)).node).toMatchObject({ width: 250, height: 0 });
+	});
+
+	it("a height of 0 on another layer isn't taken as no height", async () => {
+		const t = await start();
+		const reply = await resize(t, t.frame(), { width: 250, height: 0 });
+		expect(reply.error).toContain('Property "height" failed validation');
+		expect(t.writes).toEqual([]);
+	});
+});

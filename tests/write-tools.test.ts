@@ -1193,14 +1193,13 @@ describe("Write Tools", () => {
 	// ========================================================================
 
 	describe("response shapes", () => {
-		it("figma_resize_node includes dimensions in success message", async () => {
+		it("figma_resize_node's message has the size the node ended up with, not the one asked for", async () => {
 			const tool = server._getTool("figma_resize_node");
 			const result = await tool.handler({ nodeId: "1:1", width: 300, height: 150 });
 			const parsed = parseResult(result);
 
 			expect(parsed.success).toBe(true);
-			expect(parsed.message).toContain("300");
-			expect(parsed.message).toContain("150");
+			expect(parsed.message).toBe("Node resized to 200x100");
 		});
 
 		it("figma_move_node includes coordinates in success message", async () => {

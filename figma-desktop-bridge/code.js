@@ -3846,19 +3846,38 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node type ' + node.type + ' does not support resize');
       }
 
-      if (msg.withConstraints) {
-        node.resize(msg.width, msg.height);
-      } else {
-        node.resizeWithoutConstraints(msg.width, msg.height);
+      // Without a height, a layer keeps its own, and text that set its own
+      // height goes on doing so (#82). For that its fonts have to be loaded.
+      var setsOwnHeight = function() {
+        return msg.height === undefined && (node.textAutoResize === 'WIDTH_AND_HEIGHT' || node.textAutoResize === 'HEIGHT');
+      };
+      if (setsOwnHeight()) {
+        await loadTextFonts(node, undefined, undefined, []);
+        if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
       }
 
-      console.log('🌉 [Desktop Bridge] Node resized to:', msg.width, 'x', msg.height);
+      // Nothing is awaited from here on: this goes by the sizing the layer has now.
+      var grows = setsOwnHeight();
+      var modes = ['layoutSizingHorizontal', 'layoutSizingVertical', 'textAutoResize'].filter(function(mode) { return mode in node; });
+      var modesBefore = modes.map(function(mode) { return node[mode]; });
+      var height = msg.height === undefined ? node.height : msg.height;
+      if (msg.withConstraints) {
+        node.resize(msg.width, height);
+      } else {
+        node.resizeWithoutConstraints(msg.width, height);
+      }
+      if (grows && node.textAutoResize !== 'HEIGHT') node.textAutoResize = 'HEIGHT';
+      var sizingChanged = modes.map(function(mode, i) {
+        return { mode: mode, from: modesBefore[i], to: node[mode] };
+      }).filter(function(change) { return change.from !== change.to; });
+
+      console.log('🌉 [Desktop Bridge] Node resized to:', node.width, 'x', node.height);
 
       figma.ui.postMessage({
         type: 'RESIZE_NODE_RESULT',
         requestId: msg.requestId,
         success: true,
-        node: { id: node.id, name: node.name, width: node.width, height: node.height }
+        node: { id: node.id, name: node.name, width: node.width, height: node.height, sizingChanged: sizingChanged.length ? sizingChanged : undefined }
       });
 
     } catch (error) {
@@ -4441,9 +4460,12 @@ function tokenRoleOf(name, roles) {
       if (props.x !== undefined) newNode.x = props.x;
       if (props.y !== undefined) newNode.y = props.y;
       if (props.width !== undefined || props.height !== undefined) {
-        var resizeWidth = props.width !== undefined ? props.width : newNode.width;
+        // An empty text is 0 wide, which resize() refuses.
+        var resizeWidth = props.width !== undefined ? props.width : Math.max(newNode.width, 0.01);
         var resizeHeight = props.height !== undefined ? props.height : newNode.height;
         newNode.resize(resizeWidth, resizeHeight);
+        // Text given only a width grows with what's in it. With a height, it's a fixed box.
+        if (msg.nodeType === 'TEXT') newNode.textAutoResize = props.height === undefined ? 'HEIGHT' : 'NONE';
       }
 
       // Apply fills if specified
