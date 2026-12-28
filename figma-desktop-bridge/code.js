@@ -428,6 +428,14 @@ async function getLiveNodeAsync(id) {
 function deletedNodeError(id) {
   return new Error('Node ' + id + " isn't on a page: it was deleted, or it's inside a component that was deleted.");
 }
+
+// The page a node is on, itself included, or null.
+function pageOf(node) {
+  for (var n = node; n; n = n.parent) {
+    if (n.type === 'PAGE') return n;
+  }
+  return null;
+}
 // live-node:end
 
 // slot-nodes:begin
@@ -564,6 +572,43 @@ function linkedLayer(node) {
   return null;
 }
 // slot-nodes:end
+
+// component-sets:begin
+// What a variant's name says is read here and nowhere else. Its values are
+// compared whole: "S" is in the text of "Size=Small, State=Hover" three times,
+// and isn't one of its values.
+
+function isVariant(node) {
+  return node.type === 'COMPONENT' && !!node.parent && node.parent.type === 'COMPONENT_SET';
+}
+
+// The properties a variant's name gives, as a Map from property to value in the
+// name's order. Null for a name Figma can't read: it splits on every "," and each
+// part needs one "=", with a property that isn't there yet before it and a value
+// after it.
+function variantValues(name) {
+  var values = new Map();
+  var parts = name.split(',');
+  for (var i = 0; i < parts.length; i++) {
+    var sides = parts[i].split('=').map(function(side) { return side.trim(); });
+    if (sides.length !== 2 || !sides[0] || !sides[1] || values.has(sides[0])) return null;
+    values.set(sides[0], sides[1]);
+  }
+  return values;
+}
+
+// How many of a's values b has too.
+function sharedValues(a, b) {
+  var count = 0;
+  a.forEach(function(value, property) { if (b.get(property) === value) count++; });
+  return count;
+}
+
+// Whether they're the same combination, in whatever order.
+function sameValues(a, b) {
+  return a.size === b.size && sharedValues(a, b) === a.size;
+}
+// component-sets:end
 
 // resolve-slot-node:begin
 async function resolveSlotNode(params) {
@@ -2446,194 +2491,146 @@ function tokenRoleOf(name, roles) {
   // without touching characters).
   // ============================================================================
   async function handleCreateComponentSet(msg) {
+    var MAX_VARIANTS = 100;
+    // What the clean-up in the catch needs.
+    var componentSet = null;
+    var clones = []; // [{ id, node }], each noted as soon as it exists
+    var originals = []; // [{ id, node, name }], noted before any change
+
     try {
       console.log('🌉 [Desktop Bridge] Creating component set:', msg.name || msg.baseComponentId || (msg.componentIds && msg.componentIds.length + ' components'));
 
-      var MAX_VARIANTS = 100;
       var setWarnings = [];
-      // Rollback state — if anything throws before combineAsVariants succeeds,
-      // remove Mode A clones, restore the base's name, AND restore every
-      // Mode B component the handler renamed, so no partial artifacts remain.
-      // (Previously only Mode A was rolled back: a throw from the
-      // duplicate-combo check or combineAsVariants left the user's standalone
-      // components permanently renamed with no set created.)
-      var createdClones = [];
-      var renamedBase = null;
-      var originalBaseName = null;
-      var renamedNodes = []; // Mode B: [{ node, originalName }]
-      var combineDone = false;
 
-      function rollbackComponentSetWork() {
-        for (var rc = 0; rc < createdClones.length; rc++) {
-          try { createdClones[rc].remove(); } catch (e) {}
+      // Figma parses variant names on "=" and ","
+      function checkPart(text, what) {
+        if (!text.trim()) throw new Error(what + ' is blank');
+        if (text.indexOf('=') !== -1 || text.indexOf(',') !== -1) {
+          throw new Error(what + ' must not contain "=" or "," — Figma parses variant names on those characters');
         }
-        createdClones = [];
-        if (renamedBase && originalBaseName !== null) {
-          try { renamedBase.name = originalBaseName; } catch (e) {}
-          renamedBase = null;
-        }
-        for (var rn = 0; rn < renamedNodes.length; rn++) {
-          try { renamedNodes[rn].node.name = renamedNodes[rn].originalName; } catch (e) {}
-        }
-        renamedNodes = [];
+      }
+      function nameFor(properties, values) {
+        return properties.map(function(property, i) { return property.trim() + '=' + values[i].trim(); }).join(', ');
       }
 
-      // Build "Prop=Value, Prop=Value" from an axis-ordered property map
-      function comboName(combo, axisOrder) {
-        var parts = [];
-        for (var a = 0; a < axisOrder.length; a++) {
-          parts.push(axisOrder[a] + '=' + combo[axisOrder[a]]);
-        }
-        return parts.join(', ');
-      }
-
-      var variantNodes = [];
-
-      if (msg.baseComponentId) {
-        // ---- Mode A: generate variants from a base component ----
+      // ---- 1. What the call says ----
+      var fromBase = !!msg.baseComponentId;
+      var ids; // the components to look up
+      var plannedNames = null; // one for each variant, or null to keep the names
+      if (fromBase) {
         if (!msg.properties || Object.keys(msg.properties).length === 0) {
           throw new Error('properties is required with baseComponentId. Example: { "State": ["default", "hover"], "Size": ["sm", "lg"] }');
         }
-
-        var baseLookup = await getLiveNodeAsync(msg.baseComponentId);
-        if (baseLookup.deleted) throw deletedNodeError(msg.baseComponentId);
-        var base = baseLookup.node;
-        if (!base) throw new Error('Base component not found: ' + msg.baseComponentId + '. NodeIds are session-specific — re-search components to get fresh IDs.');
-        if (base.type !== 'COMPONENT') {
-          throw new Error('baseComponentId must be a COMPONENT node, got ' + base.type + '. To convert a frame, use figma_execute with figma.createComponentFromNode(frame) first.');
+        var axes = Object.keys(msg.properties);
+        var count = 1;
+        var axisValues = axes.map(function(axis) {
+          checkPart(axis, 'Property name "' + axis + '"');
+          var given = msg.properties[axis];
+          if (!given || !given.length) throw new Error('Property axis "' + axis + '" has no values');
+          var values = [];
+          given.map(String).forEach(function(value) {
+            checkPart(value, 'Variant value "' + value + '" (axis "' + axis + '")');
+            if (values.indexOf(value.trim()) !== -1) throw new Error('Duplicate value "' + value + '" in axis "' + axis + '"');
+            values.push(value.trim());
+          });
+          count *= values.length;
+          return values;
+        });
+        // Counted before any are made: a few long axes give more than fit in memory.
+        if (count > MAX_VARIANTS) {
+          throw new Error('Requested ' + count + ' variants — capped at ' + MAX_VARIANTS + '. Split into multiple sets or reduce axis values.');
         }
-        if (base.parent && base.parent.type === 'COMPONENT_SET') {
-          throw new Error('Base component is already a variant inside component set "' + base.parent.name + '". Use a standalone component.');
-        }
-
-        // Validate axes and build the cartesian product (last axis varies fastest,
-        // matching Figma's convention of State as the final property)
-        var axisOrder = [];
-        var axisValues = {};
-        for (var axis in msg.properties) {
-          if (msg.properties.hasOwnProperty(axis)) {
-            var vals = msg.properties[axis];
-            if (!vals || !vals.length) throw new Error('Property axis "' + axis + '" has no values');
-            var uniq = {};
-            for (var vv = 0; vv < vals.length; vv++) {
-              var sval = String(vals[vv]);
-              if (sval.indexOf('=') !== -1 || sval.indexOf(',') !== -1) {
-                throw new Error('Variant value "' + sval + '" (axis "' + axis + '") must not contain "=" or "," — Figma parses variant names on those characters');
-              }
-              if (uniq[sval]) throw new Error('Duplicate value "' + sval + '" in axis "' + axis + '"');
-              uniq[sval] = true;
-            }
-            if (axis.indexOf('=') !== -1 || axis.indexOf(',') !== -1) {
-              throw new Error('Property name "' + axis + '" must not contain "=" or ","');
-            }
-            axisOrder.push(axis);
-            axisValues[axis] = vals.map(String);
-          }
-        }
-
-        var combos = [{}];
-        for (var ai = 0; ai < axisOrder.length; ai++) {
-          var nextCombos = [];
-          var axisName = axisOrder[ai];
-          for (var ci = 0; ci < combos.length; ci++) {
-            for (var vi2 = 0; vi2 < axisValues[axisName].length; vi2++) {
-              var extended = {};
-              for (var k in combos[ci]) { if (combos[ci].hasOwnProperty(k)) extended[k] = combos[ci][k]; }
-              extended[axisName] = axisValues[axisName][vi2];
-              nextCombos.push(extended);
-            }
-          }
-          combos = nextCombos;
-        }
-
-        if (combos.length > MAX_VARIANTS) {
-          throw new Error('Requested ' + combos.length + ' variants — capped at ' + MAX_VARIANTS + '. Split into multiple sets or reduce axis values.');
-        }
-
-        // Base becomes the first combination; clones fill in the rest.
-        // Stack clones vertically so nothing overlaps even without autoArrange.
-        var baseX = base.x;
-        var baseY = base.y;
-        var stepY = Math.ceil(base.height) + 40;
-        originalBaseName = base.name;
-        renamedBase = base;
-        base.name = comboName(combos[0], axisOrder);
-        variantNodes.push(base);
-        for (var ci2 = 1; ci2 < combos.length; ci2++) {
-          var clone = base.clone();
-          clone.name = comboName(combos[ci2], axisOrder);
-          clone.x = baseX;
-          clone.y = baseY + ci2 * stepY;
-          createdClones.push(clone);
-          variantNodes.push(clone);
-        }
+        // Every combination. The last axis varies fastest, matching Figma's
+        // convention of State as the final property.
+        var combos = axisValues.reduce(function(made, values) {
+          var next = [];
+          made.forEach(function(combo) {
+            values.forEach(function(value) { next.push(combo.concat(value)); });
+          });
+          return next;
+        }, [[]]);
+        plannedNames = combos.map(function(combo) { return nameFor(axes, combo); });
+        ids = [msg.baseComponentId];
       } else if (msg.componentIds && msg.componentIds.length) {
-        // ---- Mode B: combine existing components ----
-        if (msg.componentIds.length > MAX_VARIANTS) {
-          throw new Error('Requested ' + msg.componentIds.length + ' variants — capped at ' + MAX_VARIANTS + '.');
+        ids = msg.componentIds;
+        if (ids.length > MAX_VARIANTS) {
+          throw new Error('Requested ' + ids.length + ' variants — capped at ' + MAX_VARIANTS + '.');
         }
-        if (msg.variantProperties && msg.variantProperties.length !== msg.componentIds.length) {
-          throw new Error('variantProperties length (' + msg.variantProperties.length + ') must match componentIds length (' + msg.componentIds.length + ')');
-        }
-
-        for (var ni = 0; ni < msg.componentIds.length; ni++) {
-          var memberLookup = await getLiveNodeAsync(msg.componentIds[ni]);
-          if (memberLookup.deleted) throw deletedNodeError(msg.componentIds[ni]);
-          var node = memberLookup.node;
-          if (!node) throw new Error('Component not found: ' + msg.componentIds[ni] + '. NodeIds are session-specific — re-search components to get fresh IDs.');
-          if (node.type !== 'COMPONENT') {
-            throw new Error('Node ' + msg.componentIds[ni] + ' is a ' + node.type + ', not a COMPONENT. All componentIds must reference COMPONENT nodes.');
+        if (msg.variantProperties) {
+          if (msg.variantProperties.length !== ids.length) {
+            throw new Error('variantProperties length (' + msg.variantProperties.length + ') must match componentIds length (' + ids.length + ')');
           }
-          if (node.parent && node.parent.type === 'COMPONENT_SET') {
-            throw new Error('Component "' + node.name + '" (' + node.id + ') is already a variant in set "' + node.parent.name + '". Components can only belong to one set.');
-          }
-          if (msg.variantProperties) {
-            var props = msg.variantProperties[ni];
-            var propKeys = Object.keys(props);
-            if (!propKeys.length) throw new Error('variantProperties[' + ni + '] is empty — each entry needs at least one property (e.g. { "State": "hover" })');
-            // Same '='/',' validation as Mode A — a value like "hover,Size=lg"
-            // would silently create a bogus axis when Figma parses the name.
-            for (var pk = 0; pk < propKeys.length; pk++) {
-              var propName = propKeys[pk];
-              var propValue = String(props[propName]);
-              if (propName.indexOf('=') !== -1 || propName.indexOf(',') !== -1) {
-                throw new Error('Property name "' + propName + '" (variantProperties[' + ni + ']) must not contain "=" or "," — Figma parses variant names on those characters');
-              }
-              if (propValue.indexOf('=') !== -1 || propValue.indexOf(',') !== -1) {
-                throw new Error('Variant value "' + propValue + '" (property "' + propName + '", variantProperties[' + ni + ']) must not contain "=" or "," — Figma parses variant names on those characters');
-              }
-            }
-            // Record the rename so the rollback path can restore it.
-            renamedNodes.push({ node: node, originalName: node.name });
-            variantNodes.push(node);
-            node.name = comboName(props, propKeys);
-          } else {
-            variantNodes.push(node);
-            if (node.name.indexOf('=') === -1) {
-              setWarnings.push('Component "' + node.name + '" is not named "Prop=Value" — Figma will file it under "Property 1=' + node.name + '". Pass variantProperties to control naming.');
-            }
-          }
-        }
-
-        // Duplicate variant names create an invalid (conflicting) set — fail early
-        var nameSeen = {};
-        for (var dn = 0; dn < variantNodes.length; dn++) {
-          if (nameSeen[variantNodes[dn].name]) {
-            throw new Error('Two variants would have identical properties: "' + variantNodes[dn].name + '". Each variant needs a unique property combination.');
-          }
-          nameSeen[variantNodes[dn].name] = true;
+          plannedNames = msg.variantProperties.map(function(props, i) {
+            var properties = Object.keys(props);
+            if (!properties.length) throw new Error('variantProperties[' + i + '] is empty — each entry needs at least one property (e.g. { "State": "hover" })');
+            var values = properties.map(function(property) {
+              var value = String(props[property]);
+              checkPart(property, 'Property name "' + property + '" (variantProperties[' + i + '])');
+              checkPart(value, 'Variant value "' + value + '" (property "' + property + '", variantProperties[' + i + '])');
+              return value;
+            });
+            return nameFor(properties, values);
+          });
         }
       } else {
         throw new Error('Provide either baseComponentId + properties (generate variants) or componentIds (combine existing components).');
       }
 
-      // Resolve the parent — combineAsVariants REQUIRES a parent, and the set is
-      // created inside it. Fall back to the current page.
+      // ---- 2. The look-ups, the parent's too ----
+      var lookups = [];
+      for (var li = 0; li < ids.length; li++) lookups.push(await getLiveNodeAsync(ids[li]));
+      var parentLookup = msg.parentId ? await getLiveNodeAsync(msg.parentId) : null;
+
+      // ---- 3. Nothing waits from here until the set is made, so what's checked still holds ----
+      var components = lookups.map(function(lookup, i) {
+        var node = lookup.node;
+        // Again: it can have been deleted while a later look-up ran.
+        if (lookup.deleted || (node && isDeletedNode(node))) throw deletedNodeError(ids[i]);
+        if (!node) throw new Error((fromBase ? 'Base component not found: ' : 'Component not found: ') + ids[i] + '. NodeIds are session-specific — re-search components to get fresh IDs.');
+        if (node.type !== 'COMPONENT') {
+          throw new Error(fromBase
+            ? 'baseComponentId must be a COMPONENT node, got ' + node.type + '. To convert a frame, use figma_execute with figma.createComponentFromNode(frame) first.'
+            : 'Node ' + ids[i] + ' is a ' + node.type + ', not a COMPONENT. All componentIds must reference COMPONENT nodes.');
+        }
+        if (isVariant(node)) {
+          throw new Error(fromBase
+            ? 'Base component is already a variant inside component set "' + node.parent.name + '". Use a standalone component.'
+            : 'Component "' + node.name + '" (' + node.id + ') is already a variant in set "' + node.parent.name + '". Components can only belong to one set.');
+        }
+        return node;
+      });
+      components.forEach(function(node, i) {
+        var first = components.findIndex(function(other) { return other.id === node.id; });
+        if (first !== i) throw new Error('componentIds has "' + node.name + '" (' + node.id + ') twice. Each variant needs a component of its own.');
+      });
+
+      // Each name as Figma will read it. It files a name without "=" and "," under "Property 1".
+      var variantNames = plannedNames || components.map(function(node) { return node.name; });
+      var combinations = variantNames.map(function(name) {
+        var plain = name.indexOf('=') === -1 && name.indexOf(',') === -1;
+        var values = plain ? variantValues('Property 1=' + name) : variantValues(name);
+        if (!values) {
+          throw new Error('Figma can\'t read "' + name + '" as variant properties, so nothing was changed. It splits a name on ",", and each part needs one "=", with a name before it and a value after it, as in "Size=S, State=Hover". Pass variantProperties to name the variants.');
+        }
+        if (plain) {
+          setWarnings.push('Component "' + name + '" is not named "Prop=Value" — Figma will file it under "Property 1=' + name + '". Pass variantProperties to control naming.');
+        }
+        return values;
+      });
+      combinations.forEach(function(values, i) {
+        for (var other = 0; other < i; other++) {
+          if (sameValues(values, combinations[other])) {
+            throw new Error('Two variants would have identical properties: "' + variantNames[i] + '". Each variant needs a unique property combination.');
+          }
+        }
+      });
+
+      // combineAsVariants REQUIRES a parent, and the set is created inside it.
+      // Fall back to the current page.
       var setParent = figma.currentPage;
-      if (msg.parentId) {
-        var setParentLookup = await getLiveNodeAsync(msg.parentId);
-        var requestedParent = setParentLookup.node;
-        if (setParentLookup.deleted) {
+      if (parentLookup) {
+        var requestedParent = parentLookup.node;
+        if (parentLookup.deleted) {
           setWarnings.push('parentId "' + msg.parentId + '" was deleted; created on the current page instead');
         } else if (requestedParent && typeof requestedParent.appendChild === 'function' && requestedParent.type !== 'COMPONENT' && requestedParent.type !== 'COMPONENT_SET' && requestedParent.type !== 'INSTANCE') {
           setParent = requestedParent;
@@ -2642,45 +2639,59 @@ function tokenRoleOf(name, roles) {
         }
       }
 
-      // Housekeeping on failure happens in the outer catch (gated on
-      // !combineDone) — it restores Mode A clones/base AND Mode B renames.
-      var componentSet = figma.combineAsVariants(variantNodes, setParent);
-      combineDone = true;
+      // ---- 4. The changes ----
+      originals = components.map(function(node) { return { id: node.id, node: node, name: node.name }; });
+      var variantNodes = components.slice();
+      if (plannedNames) components.forEach(function(node, i) { node.name = plannedNames[i]; });
+      if (fromBase) {
+        // Base becomes the first combination; clones fill in the rest.
+        // Stack clones vertically so nothing overlaps even without autoArrange.
+        var base = components[0];
+        var stepY = Math.ceil(base.height) + 40;
+        for (var ci = 1; ci < plannedNames.length; ci++) {
+          var clone = base.clone();
+          clones.push({ id: clone.id, node: clone });
+          clone.name = plannedNames[ci];
+          clone.x = base.x;
+          clone.y = base.y + ci * stepY;
+          variantNodes.push(clone);
+        }
+      }
+      componentSet = figma.combineAsVariants(variantNodes, setParent);
+
+      // ---- 5. The set is there. Nothing is taken back any more ----
       if (msg.name) componentSet.name = msg.name;
       if (msg.position) {
         componentSet.x = msg.position.x || 0;
         componentSet.y = msg.position.y || 0;
       }
 
-      // componentPropertyDefinitions live on the SET (not the variants) —
-      // read them back so callers see the axes Figma actually derived.
+      // componentPropertyDefinitions live on the SET (not the variants) — read
+      // them back so callers see the axes Figma actually derived. Figma throws
+      // here for a set it finds errors in.
       var propertyDefinitions = {};
+      var defs = componentSet.componentPropertyDefinitions;
+      Object.keys(defs).forEach(function(key) {
+        propertyDefinitions[key] = {
+          type: defs[key].type,
+          defaultValue: defs[key].defaultValue,
+          variantOptions: defs[key].variantOptions || []
+        };
+      });
+
+      // Include each variant's key — instantiation uses VARIANT keys, not the set key
+      var variantSummaries = componentSet.children
+        .filter(function(child) { return child.type === 'COMPONENT'; })
+        .map(function(child) { return { id: child.id, name: child.name, key: child.key }; });
+
+      // Showing it isn't part of making it: the page in view can't select a set
+      // that was made on another page.
       try {
-        var defs = componentSet.componentPropertyDefinitions;
-        for (var defName in defs) {
-          if (defs.hasOwnProperty(defName)) {
-            propertyDefinitions[defName] = {
-              type: defs[defName].type,
-              defaultValue: defs[defName].defaultValue,
-              variantOptions: defs[defName].variantOptions || []
-            };
-          }
-        }
-      } catch (defError) {
-        setWarnings.push('Could not read componentPropertyDefinitions: ' + (defError && defError.message ? defError.message : String(defError)));
+        figma.currentPage.selection = [componentSet];
+        figma.viewport.scrollAndZoomIntoView([componentSet]);
+      } catch (e) {
+        console.warn('🌉 [Desktop Bridge] Could not select the new component set:', e && e.message ? e.message : String(e));
       }
-
-      var variantSummaries = [];
-      for (var vs = 0; vs < componentSet.children.length; vs++) {
-        var child = componentSet.children[vs];
-        if (child.type === 'COMPONENT') {
-          // Include each variant's key — instantiation uses VARIANT keys, not the set key
-          variantSummaries.push({ id: child.id, name: child.name, key: child.key });
-        }
-      }
-
-      figma.currentPage.selection = [componentSet];
-      figma.viewport.scrollAndZoomIntoView([componentSet]);
 
       console.log('🌉 [Desktop Bridge] Component set created:', componentSet.id, 'with', variantSummaries.length, 'variants');
 
@@ -2710,16 +2721,39 @@ function tokenRoleOf(name, roles) {
 
     } catch (error) {
       var csErrorMsg = error && error.message ? error.message : String(error);
+      var made = null;
+      if (componentSet) {
+        // The clones and the new names are the set's now, so they stay.
+        made = { componentSet: { id: componentSet.id, name: componentSet.name } };
+        csErrorMsg = 'The component set "' + componentSet.name + '" (' + componentSet.id + ') was made, but then this failed: ' + csErrorMsg;
+      } else {
+        // Each step on its own, so that one failure doesn't stop the rest.
+        var leftBehind = [];
+        var undo = function(step, whatIsLeft) {
+          try {
+            step();
+          } catch (e) {
+            console.error('🌉 [Desktop Bridge] Clean-up failed:', whatIsLeft, e && e.message ? e.message : String(e));
+            leftBehind.push(whatIsLeft);
+          }
+        };
+        clones.forEach(function(clone) {
+          undo(function() { clone.node.remove(); }, 'the copy ' + clone.id + ' is still there');
+        });
+        originals.forEach(function(original) {
+          undo(function() {
+            if (original.node.name !== original.name) original.node.name = original.name;
+          }, '"' + original.name + '" (' + original.id + ") didn't get its name back");
+        });
+        if (leftBehind.length) csErrorMsg += ' (cleaning up failed too: ' + leftBehind.join(', ') + ')';
+      }
       console.error('🌉 [Desktop Bridge] Create component set error:', csErrorMsg);
-      // Undo partial work unless the set was actually created (after
-      // combineAsVariants succeeds the clones/renames live inside the set —
-      // never touch them then).
-      try { if (!combineDone) rollbackComponentSetWork(); } catch (e) {}
       figma.ui.postMessage({
         type: 'CREATE_COMPONENT_SET_RESULT',
         requestId: msg.requestId,
         success: false,
-        error: csErrorMsg
+        error: csErrorMsg,
+        data: made || undefined
       });
     }
   }

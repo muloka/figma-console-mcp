@@ -2061,7 +2061,7 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 			"figma",
 			"msg",
 			"console",
-			`"use strict";\n${sliceSection(codeJsSource, "live-node")}\nreturn (async () => { ${handlerSource("CREATE_COMPONENT_SET")} })();`,
+			`"use strict";\n${["live-node", "component-sets"].map((name) => sliceSection(codeJsSource, name)).join("\n")}\nreturn (async () => { ${handlerSource("CREATE_COMPONENT_SET")} })();`,
 		);
 	}
 
@@ -2174,7 +2174,7 @@ describe("code.js CREATE_COMPONENT_SET Mode B hardening", () => {
 		expect(names[1]).toBe("Btn B");
 	});
 
-	it.failing.each(Object.keys(FAILURES) as Array<keyof typeof FAILURES>)(
+	it.each(Object.keys(FAILURES) as Array<keyof typeof FAILURES>)(
 		"restores Mode B renames after %s (#129)",
 		async (name) => {
 			const { names } = await runFailure(name);

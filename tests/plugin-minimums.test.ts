@@ -105,6 +105,7 @@ const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
 	["APPEND_TO_SLOT", "APPEND_TO_SLOT", { slotId: "1:2", nodeType: "RECTANGLE" }, 5],
 	["APPEND_TO_SLOT with clearExisting", "APPEND_TO_SLOT", { slotId: "1:2", nodeType: "RECTANGLE", clearExisting: true }, 5],
 	["RESET_SLOT by name", "RESET_SLOT", { instanceId: "1:2", slotName: "Content" }, 5],
+	["CREATE_COMPONENT_SET", "CREATE_COMPONENT_SET", { componentIds: ["1:2", "1:3"] }, 5],
 ];
 const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
@@ -193,6 +194,20 @@ describe("the real path", () => {
 		const calls = source.match(/new FigmaWebSocketServer\([^;]*\);/g) ?? [];
 		expect(calls).toHaveLength(2);
 		for (const call of calls) expect(call).toContain("getManifestPath: () => this.getPluginPath()");
+	});
+});
+
+describe("the component tools on revision 4", () => {
+	it.each([
+		["figma_create_component_set", { componentIds: ["1:2", "1:3"] }, /^Making a component set needs revision 5 of the /],
+	])("%s says so, and gives no other advice", async (tool, args, start) => {
+		const s = serverWith({ A: { revision: 4 } });
+		const server = new McpServer({ name: "t", version: "0" });
+		registerWriteTools(server, async (fileKey?: string) => new WebSocketConnector(s.server, fileKey));
+		const reply = await (server as any)._registeredTools[tool].handler(args);
+		expect(reply.isError).toBe(true);
+		expect(JSON.parse(reply.content[0].text)).toEqual({ error: expect.stringMatching(start) });
+		expect(s.sent).toEqual([]);
 	});
 });
 

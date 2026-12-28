@@ -1,5 +1,6 @@
 /** The real tools over both plugin files: a call goes tool → connector → window → code.js and back. */
 import { McpServer } from "@modelcontextprotocol/server";
+import { registerAnnotationTools } from "../../src/core/annotation-tools";
 import { registerSlotTools } from "../../src/core/slot-tools";
 import { WebSocketConnector } from "../../src/core/websocket-connector";
 import { registerWriteTools } from "../../src/core/write-tools";
@@ -23,12 +24,14 @@ export async function joinedTools(figma: Record<string, unknown>) {
 	registerWriteTools(server, get);
 	registerFigmaAPITools(server, async () => ({}) as any, () => "https://www.figma.com/design/KA/Test", new Map(), undefined, get);
 	registerDeepComponentTools(server, get);
+	registerAnnotationTools(server, get);
 	const tools = (server as any)._registeredTools;
 	return {
 		plugin,
 		window,
 		call: async (name: string, args: Record<string, unknown>) => {
-			const reply = await tools[name].handler(args);
+			// Read as a client's call is: the schema can change what the tool gets.
+			const reply = await tools[name].handler(tools[name].inputSchema.parse(args));
 			return { isError: reply.isError === true, ...JSON.parse(reply.content[0].text) };
 		},
 	};

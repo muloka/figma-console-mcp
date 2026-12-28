@@ -63,6 +63,13 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		what: "Resetting a slot by its name, not its slotId, needs",
 		when: (params) => !params.slotId,
 	},
+	{
+		method: "CREATE_COMPONENT_SET",
+		needs: 5,
+		// When it fails, an older one leaves components renamed and copies on the
+		// page. It also calls a set with names Figma can't read a success.
+		what: "Making a component set needs",
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */

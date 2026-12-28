@@ -280,7 +280,7 @@ describe("every ID a handler resolves", () => {
 		expect(figma.combineAsVariants).not.toHaveBeenCalled();
 	});
 
-	it.failing("CREATE_COMPONENT_SET restores the renames before a deleted entry of componentIds (#129)", async () => {
+	it("CREATE_COMPONENT_SET restores the renames before a deleted entry of componentIds (#129)", async () => {
 		const { first } = await combineWithDeleted();
 		expect(first.name).toBe("Node");
 	});

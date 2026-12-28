@@ -22,16 +22,18 @@
  *   instance outside its slots;
  * - moving into a slot cuts every kind of property link (measured for text).
  */
-type Kind = "PAGE" | "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "RECTANGLE" | "TEXT";
+type Kind = "PAGE" | "FRAME" | "GROUP" | "SECTION" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "RECTANGLE" | "TEXT";
 type Definition = { type: string; description?: string | null; preferredValues?: unknown[]; slotSettings?: Record<string, unknown>; defaultValue?: unknown };
 
 /** What a search takes in a design file, of the types a layer can have. It refuses any other. */
 const SEARCHABLE = new Set("SLICE FRAME GROUP COMPONENT COMPONENT_SET INSTANCE BOOLEAN_OPERATION VECTOR RECTANGLE LINE ELLIPSE POLYGON STAR TEXT SECTION SLOT".split(" "));
-const HOLDS_CHILDREN = new Set<Kind>(["PAGE", "FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE"]);
+const HOLDS_CHILDREN = new Set<Kind>(["PAGE", "FRAME", "GROUP", "SECTION", "COMPONENT", "COMPONENT_SET", "INSTANCE"]);
 
 export function fakeSlots() {
 	const nodes = new Map<string, FakeNode>();
 	let lastId = 0;
+	/** Every rename, move, removal, resize and new link, also one that's put back. */
+	let changes = 0;
 	const document = { id: "0:0", type: "DOCUMENT", removed: false, parent: null };
 
 	class FakeNode {
@@ -85,6 +87,7 @@ export function fakeSlots() {
 			return this.label;
 		}
 		set name(value: string) {
+			changes++;
 			this.label = value;
 			if (this.slot && !this.instance()) renameProperty(this.owner()!, this.refs.slotContentId, value);
 		}
@@ -109,7 +112,24 @@ export function fakeSlots() {
 			if (this.kind === "COMPONENT" && this.parent?.kind === "COMPONENT_SET") {
 				throw new Error("in get_componentPropertyDefinitions: Can only get component property definitions of a component set or non-variant component");
 			}
-			return structuredClone(this.definitions);
+			return { ...(this.kind === "COMPONENT_SET" ? this.axes() : {}), ...structuredClone(this.definitions) };
+		}
+		/** A set's VARIANT properties, which Figma reads out of its variants' names. */
+		axes(): Record<string, Definition> {
+			const variants = this.kids.map((variant) => new Map(variant.name.split(",").map((part) => part.split("=").map((side) => side.trim()) as [string, string])));
+			const broken = this.kids.some((variant) => variant.name.split(",").some((part) => part.split("=").length !== 2));
+			const names = variants.map((values) => [...values].map((v) => v.join("=")).sort().join());
+			if (broken || new Set(names).size < names.length || variants.some((values) => values.size !== variants[0].size)) {
+				throw new Error("in get_componentPropertyDefinitions: Component set has existing errors");
+			}
+			const standard = variants[this.kids.indexOf(this.defaultVariant!)];
+			return Object.fromEntries([...standard].map(([property, value]) => [property, { type: "VARIANT", defaultValue: value, variantOptions: [...new Set(variants.map((v) => v.get(property)))] }]));
+		}
+		/** The top-left variant. Of those level with the topmost one, the leftmost (assumed: how level is measured). */
+		get defaultVariant(): FakeNode | undefined {
+			if (this.kind !== "COMPONENT_SET") return undefined;
+			const top = this.kids.reduce((a, b) => (b.y < a.y ? b : a));
+			return this.kids.filter((k) => k === top || k.y < top.y + top.height).reduce((a, b) => (b.x < a.x ? b : a));
 		}
 		addComponentProperty(name: string, type: string, defaultValue: unknown, options: Partial<Definition> = {}) {
 			const key = `${name}#${++lastId}:0`;
@@ -135,6 +155,9 @@ export function fakeSlots() {
 				if (!this.component() || this.instance() || this.ancestors().some((n) => n.slot) || this.all().some((n) => n.slot)) refuse("Slot property cannot be applied to this frame node");
 				if (this.owner()!.definitions[key]?.type !== "SLOT") refuse(`Could not find a component property with name: '${key}'`);
 			}
+			if (this.ancestors().some((n) => n.slot)) refuse("Cannot set component property references on slot sublayer");
+			for (const linked of Object.values(value)) if (!this.owner()?.definitions[linked]) refuse(`Could not find a component property with name: '${linked}'`);
+			changes++;
 			if (key === undefined) this.unbind();
 			this.refs = { ...value };
 			if (key !== undefined) {
@@ -197,9 +220,12 @@ export function fakeSlots() {
 		}
 		resize(width: number, height: number) {
 			if (!(width >= 0.01) || !(height >= 0.01)) throw new Error("in resize: Expected number to be at least 0.01");
+			changes++;
 			this.width = width;
 			this.height = height;
 		}
+
+		resizeWithoutConstraints(width: number, height: number) { this.resize(width, height); }
 
 		createSlot() {
 			if (this.kind !== "COMPONENT") throw new Error("createSlot is not a function");
@@ -216,10 +242,17 @@ export function fakeSlots() {
 		}
 
 		put(parent: FakeNode) {
-			if (this.parent) this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
+			changes++;
+			this.leave();
 			this.parent = parent;
 			parent.kids.push(this);
 			if (!this.origin && parent.slot && parent.instance()) parent.edited = true;
+		}
+		/** A group goes by itself with its last layer (live check 1). */
+		leave() {
+			if (!this.parent) return;
+			this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
+			if (this.parent.kind === "GROUP" && this.parent.kids.length === 0) this.parent.remove();
 		}
 		appendChild(child: FakeNode) {
 			if (child.removed) throw new Error("in appendChild: The node does not exist");
@@ -246,9 +279,20 @@ export function fakeSlots() {
 			// Assumed: like reading its name, measured on the removed child a reset leaves in the list.
 			if (this.removed) throw new Error(`in remove: The node (instance sublayer or table cell) with id "${this.id}" does not exist`);
 			if (this.origin && !this.ancestors().find((n) => n.slot)) throw new Error("in remove: Removing this node is not allowed");
-			this.parent.kids = this.parent.kids.filter((k: FakeNode) => k !== this);
+			changes++;
+			const holder = this.kind !== "COMPONENT" && this.kind !== "COMPONENT_SET";
+			const lost = this.all().filter((n) => n.kind === "COMPONENT");
+			if (this.kind === "PAGE") figma.root.children = figma.root.children.filter((p) => p !== this);
+			else this.leave();
 			if (this.parent.slot && this.parent.instance()) this.parent.edited = true;
 			this.vanish();
+			// Removed with what holds it, a component takes its instances along: each is a plain frame from then on.
+			if (holder) for (const n of nodes.values()) if (!n.removed && n.kind === "INSTANCE" && lost.includes(n.main!)) n.demote();
+		}
+		demote() {
+			(this as { kind: Kind }).kind = "FRAME";
+			this.seen = "FRAME";
+			this.main = null;
 		}
 		clone(): FakeNode {
 			const copy = new FakeNode(this.kind, this.name);
@@ -307,16 +351,19 @@ export function fakeSlots() {
 		async getMainComponentAsync() { return this.main; }
 		get componentProperties() {
 			const values = Object.fromEntries(this.main!.name.split(", ").filter((p) => p.includes("=")).map((p) => p.split("=")));
-			return Object.fromEntries(Object.entries(this.main!.owner()!.definitions).map(([key, d]) => [key, d.type === "SLOT" ? { type: "SLOT", preferredValues: [] } : { type: d.type, value: values[key] ?? d.defaultValue }]));
+			return Object.fromEntries(Object.entries(this.main!.owner()!.componentPropertyDefinitions).map(([key, d]) => [key, d.type === "SLOT" ? { type: "SLOT", preferredValues: [] } : { type: d.type, value: values[key] ?? d.defaultValue }]));
 		}
 		setProperties(properties: Record<string, unknown>) {
 			const owner = this.main!.owner()!;
 			if (Object.keys(properties).some((key) => owner.definitions[key]?.type === "SLOT")) throw new Error("in setProperties: Slot component property values cannot be edited");
-			const wanted = Object.entries(properties).map(([key, value]) => `${key}=${value}`).join(", ");
-			this.main = owner.kids.find((variant) => variant.name === wanted) ?? this.main;
+			if (owner.kind !== "COMPONENT_SET") return;
+			// Each value given takes the place of the instance's own (assumed: a combination that isn't there changes nothing).
+			const values = { ...valuesOf(this.main!), ...properties };
+			this.main = owner.kids.find((variant) => Object.entries(valuesOf(variant)).every(([property, value]) => values[property] === value)) ?? this.main;
 		}
 	}
 
+	const valuesOf = (variant: FakeNode): Record<string, unknown> => Object.fromEntries(variant.name.split(",").map((part) => part.split("=").map((side) => side.trim())));
 	const nameOf = (key: string) => key.replace(/#[^#]*$/, "");
 
 	/** The slots on this property: the owner's own and their copies in its instances. A cloned set's have the same key. */
@@ -360,10 +407,21 @@ export function fakeSlots() {
 		currentPage: page,
 		/** A deleted layer resolves to null. (A deleted component doesn't, which nothing here needs.) */
 		getNodeByIdAsync: async (id: string) => {
+			if (id === document.id) return figma.root;
 			const node = nodes.get(id);
 			return node?.deadEntry ?? (node?.removed ? null : (node ?? null));
 		},
 		loadFontAsync: async (_font: unknown) => {},
+		viewport: { scrollAndZoomIntoView: () => {} },
+		/** It takes any names, and says nothing about ones it can't read. */
+		combineAsVariants: (components: any[], parent: any) => {
+			const set = make("COMPONENT_SET")("Component 1", parent);
+			for (const component of components) {
+				if (!component.name.includes("=")) component.name = `Property 1=${component.name}`;
+				component.put(set);
+			}
+			return set;
+		},
 		createRectangle: () => make("RECTANGLE")("Rectangle 1"),
 		createFrame: () => make("FRAME")("Frame 1"),
 		createText: () => make("TEXT")("Text"),
@@ -375,10 +433,19 @@ export function fakeSlots() {
 		frame: make("FRAME"),
 		rect: make("RECTANGLE"),
 		text: make("TEXT"),
+		group: make("GROUP"),
+		section: make("SECTION"),
+		/** Another page. */
+		addPage(name: string): any {
+			const other = new FakeNode("PAGE", name) as any;
+			other.parent = document;
+			other.loadAsync = async () => {};
+			figma.root.children.push(other);
+			return other;
+		},
 		/** A component set with those variants, such as `State=rest`. */
 		set(name: string, variants: string[]): any {
 			const set = make("COMPONENT_SET")(name);
-			set.definitions.State = { type: "VARIANT", defaultValue: "rest" };
 			for (const variant of variants) make("COMPONENT")(variant, set);
 			return set;
 		},
@@ -391,6 +458,8 @@ export function fakeSlots() {
 				node.deadEntries.clear();
 			}
 		},
+		/** How many changes there have been. */
+		changes: () => changes,
 		/** The document as text: each layer's id, type, name, links, size, layout and text, and each component's properties. */
 		picture(): string {
 			const lines: string[] = [];
@@ -400,7 +469,7 @@ export function fakeSlots() {
 				lines.push("  ".repeat(depth) + JSON.stringify([id, kind, name, node.slot, refs, x, y, width, height, layout, characters, visible, definitions]));
 				for (const kid of node.kids) walk(kid, depth + 1);
 			};
-			walk(page, 0);
+			for (const each of figma.root.children) walk(each, 0);
 			return lines.join("\n");
 		},
 	};

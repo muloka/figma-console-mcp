@@ -84,7 +84,7 @@ export async function runHandler(type: string, options: RunOptions): Promise<any
 			},
 		},
 	};
-	const prelude = (options.sections ?? ["live-node", "slot-nodes"]).map((name) => sliceSection(codeJs, name, "code.js")).join("\n");
+	const prelude = (options.sections ?? ["live-node", "slot-nodes", "component-sets"]).map((name) => sliceSection(codeJs, name, "code.js")).join("\n");
 	const globals = options.globals ?? {};
 	const quiet = { log: () => {}, error: () => {}, warn: () => {} };
 	const run = new Function(

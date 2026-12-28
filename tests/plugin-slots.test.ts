@@ -889,7 +889,7 @@ describe("figma_add_slot_property", () => {
 			["a layer that isn't a frame", (t) => ({ frameNodeId: t.rect("Box", t.pressed).id, propertyKey: t.key }), () => "frameNodeId must be a FRAME node"],
 			["a linked layer in the frame, with a name", (t) => (link(t, t.area.children[0]), { frameNodeId: t.area.id, propertyName: "Body" }), (t) => cuts(t.area.children[0])],
 			["a linked layer deeper in it, with a key", (t) => (link(t, t.text("Title", t.frame("Row", t.area))), { frameNodeId: t.area.id, propertyKey: t.key }), (t) => cuts(t.area.children[1].children[0])],
-			["a linked instance in it", (t) => (link(t, t.component("Icon").createInstance(), "mainComponent").put(t.area), { frameNodeId: t.area.id, propertyName: "Body" }), (t) => cuts(t.area.children[1])],
+			["a linked instance in it", (t) => (t.component("Icon").createInstance().put(t.area), link(t, t.area.children[1], "mainComponent"), { frameNodeId: t.area.id, propertyName: "Body" }), (t) => cuts(t.area.children[1])],
 		];
 		it.each(REFUSED)("%s", async (_, args, message) => {
 			const t = await card();
@@ -1000,7 +1000,6 @@ describe("figma_append_to_slot", () => {
 			["a component set", (t) => ({ sourceNodeId: t.set.id }), "ComponentNodes cannot be appended directly to a slot"],
 			["a source that isn't there", () => ({ sourceNodeId: "9:9" }), "Source node not found: 9:9"],
 			["a width of 0", () => ({ nodeType: "RECTANGLE", properties: { width: 0 } }), "Expected number to be at least 0.01"],
-			["a type nobody knows", () => ({ nodeType: "WIDGET" }), "Unsupported node type for slot content: WIDGET"],
 			["an appendChild that throws", (t) => (Object.assign(t.body, { appendChild: boom }), { nodeType: "RECTANGLE" }), "Figma said no"],
 			["a font that doesn't load", (t) => (Object.assign(t.plugin.figma, { loadFontAsync: async () => boom() }), { nodeType: "TEXT" }), "Figma said no"],
 			["children that can't be read", (t) => (intercept(t.body, "children", { get: boom }), { nodeType: "RECTANGLE" }), "Figma said no"],
@@ -1010,6 +1009,15 @@ describe("figma_append_to_slot", () => {
 			const input = args(t);
 			const before = t.picture();
 			expect(await t.append(t.body, { clearExisting: true, ...input })).toMatchObject({ isError: true, error: expect.stringContaining(error) });
+			expect(t.picture()).toBe(before);
+		});
+
+		// The tool's schema refuses it, so only an older or another server sends it.
+		it("a type nobody knows", async () => {
+			const t = await card();
+			const before = t.picture();
+			const { result } = await t.window.command(9223, "APPEND_TO_SLOT", { slotId: t.body.id, nodeType: "WIDGET", clearExisting: true });
+			expect(result).toMatchObject({ success: false, error: expect.stringContaining("Unsupported node type for slot content: WIDGET") });
 			expect(t.picture()).toBe(before);
 		});
 

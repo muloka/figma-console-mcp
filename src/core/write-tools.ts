@@ -3689,6 +3689,8 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			arrangeOptions,
 			fileKey,
 		}) => {
+			/** The set, when the call failed after Figma had made it. */
+			let madeAnyway: { id: string; name: string } | undefined;
 			try {
 				if (!baseComponentId && (!componentIds || componentIds.length === 0)) {
 					throw new Error(
@@ -3735,6 +3737,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 				});
 
 				if (!result.success) {
+					madeAnyway = result.data?.componentSet;
 					throw new Error(result.error || "Failed to create component set");
 				}
 
@@ -3811,15 +3814,18 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to create component set");
+				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error:
-										error instanceof Error ? error.message : String(error),
-									hint: "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running. baseComponentId/componentIds must reference COMPONENT nodes that are not already inside a component set. Node IDs are session-specific — re-search components if they may be stale.",
+									error: errorText,
+									// The hint is about getting a set made, which it was.
+									...(madeAnyway
+										? { componentSet: madeAnyway }
+										: { hint: hintUnlessDeleted(errorText, "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running. baseComponentId/componentIds must reference COMPONENT nodes that are not already inside a component set. Node IDs are session-specific — re-search components if they may be stale.") }),
 								},
 							),
 						},

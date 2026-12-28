@@ -200,12 +200,11 @@ describe("each command is its own function", () => {
 			.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"))
 			.map((text) => /^(?:Cannot find name|No value exists in scope for the shorthand property) '([^']+)'/.exec(text)?.[1])
 			.filter((name) => name !== undefined);
-		// Figma gives code.js all of these but rollbackComponentSetWork: that's #129's bug, and it leaves this list with its fix.
+		// Figma gives code.js all of these.
 		expect([...new Set(undefinedNames)].sort()).toEqual([
 			"__html__",
 			"clearTimeout",
 			"console",
-			"rollbackComponentSetWork",
 			"setTimeout",
 		]);
 	});
