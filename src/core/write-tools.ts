@@ -2619,16 +2619,20 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_delete_node",
 		{
-			description: "Delete a node from the canvas. WARNING: This is a destructive operation (can be undone with Figma's undo).",
+			description: "Delete a node from the canvas. WARNING: This is a destructive operation. One undo in Figma brings everything back. A frame, group, section or page that holds main components or component sets, at any depth, isn't deleted unless deleteComponents is true, because that would turn their instances into plain frames, on every page. Deleting a component or a component set itself doesn't do that.",
 			inputSchema: z.object({
 				nodeId: z.string().describe("The node ID to delete"),
+				deleteComponents: z
+					.boolean()
+					.optional()
+					.describe("Also delete the main components and component sets inside the node. They're removed first, which keeps their instances instances. The reply lists them. Ask the person before you set it."),
 				fileKey: fileKeyArg,
 			}),
 		},
-		async ({ nodeId, fileKey }) => {
+		async ({ nodeId, deleteComponents, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector(fileKey);
-				const result = await connector.deleteNode(nodeId);
+				const result = await connector.deleteNode(nodeId, deleteComponents);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to delete node");

@@ -715,7 +715,8 @@ describe('WebSocketConnector', () => {
     server = new FigmaWebSocketServer({ port: TEST_PORT });
     await server.start();
 
-    client = await connectClient(server, TEST_PORT);
+    // The newest revision, so that no command is refused as too new for the plugin
+    client = await connectClient(server, TEST_PORT, { fileKey: 'test-file-key', fileName: 'Test File', currentPage: 'Page 1', forkPluginRevision: 5 });
 
     // Echo handler — reflects method and params back as result
     client.on('message', (data: Buffer) => {
@@ -872,9 +873,9 @@ describe('WebSocketConnector', () => {
     });
 
     test('deleteNode sends correct command', async () => {
-      const result = await connector.deleteNode('node1');
+      const result = await connector.deleteNode('node1', true);
       expect(result.method).toBe('DELETE_NODE');
-      expect(result.params.nodeId).toBe('node1');
+      expect(result.params).toEqual({ nodeId: 'node1', deleteComponents: true });
     });
 
     test('renameNode sends correct command', async () => {

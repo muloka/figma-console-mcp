@@ -70,6 +70,13 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		// page. It also calls a set with names Figma can't read a success.
 		what: "Making a component set needs",
 	},
+	{
+		method: "DELETE_NODE",
+		needs: 5,
+		// An older one turns the instances of a component inside into plain
+		// frames, without a word. The server can't tell which nodes hold one.
+		what: "Deleting a node needs",
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */

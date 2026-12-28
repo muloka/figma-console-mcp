@@ -179,3 +179,174 @@ describe("figma_create_component_set", () => {
 	});
 });
 
+describe("figma_delete_node", () => {
+	const remove = (t: Started, node: any, more = {}) => t.call("figma_delete_node", { nodeId: node.id, ...more });
+
+	/** Each kind of holder, with a component one level down, or two. */
+	const holders: Array<[string, (t: Started) => any]> = [
+		["a frame", (t) => t.frame("Holder")],
+		["a section", (t) => t.section("Holder")],
+		["a page", (t) => t.addPage("Holder")],
+	];
+	describe.each(holders)("%s that holds a component", (_name, holder) => {
+		const setUp = async () => {
+			const t = await start();
+			const outer = holder(t);
+			const button = t.component("Button", t.frame("Row", outer));
+			const set = t.set("Card", ["State=rest", "State=pressed"]);
+			set.put(outer);
+			return { ...t, outer, button, set, instances: [button.createInstance(), set.children[1].createInstance()] };
+		};
+		it("is refused, with the components named", async () => {
+			const t = await setUp();
+			const expectUntouched = untouched(t);
+			const reply = await remove(t, t.outer);
+			expect(reply).toMatchObject({ isError: true, error: expect.stringContaining(`"Button" (${t.button.id}), "Card" (${t.set.id}).`) });
+			expect(reply.error).toContain("holds 2 main components");
+			expectUntouched();
+		});
+		it("goes with deleteComponents, and the instances stay instances", async () => {
+			const t = await setUp();
+			const variants = t.set.children.map((v: any) => (v.remove = jest.fn()));
+			expect(await remove(t, t.outer, { deleteComponents: true })).toMatchObject({
+				isError: false,
+				deleted: { id: t.outer.id, name: "Holder", components: [{ id: t.button.id, name: "Button", type: "COMPONENT" }, { id: t.set.id, name: "Card", type: "COMPONENT_SET" }] },
+			});
+			for (const variant of variants) expect(variant).not.toHaveBeenCalled();
+			expect(t.outer.removed).toBe(true);
+			expect(t.instances.map((i) => i.type)).toEqual(["INSTANCE", "INSTANCE"]);
+		});
+	});
+
+	it("a group that goes with its last component is a success", async () => {
+		const t = await start();
+		const group = t.group("Group");
+		const button = t.component("Button", group);
+		expect(await remove(t, group, { deleteComponents: true })).toMatchObject({ isError: false, deleted: { name: "Group", components: [{ id: button.id }] } });
+		expect(group.removed).toBe(true);
+	});
+
+	it("the same when Figma still says that the group is there, and throws when it's removed", async () => {
+		// The field notes measured this lag on an instance that Figma replaced.
+		const t = await start();
+		const group = t.group("Group");
+		t.component("Button", group);
+		let removed = false;
+		Object.defineProperty(group, "removed", { get: () => removed, set: () => {} });
+		const real = group.remove.bind(group);
+		let calls = 0;
+		group.remove = () => {
+			if (++calls === 1) return real();
+			removed = true;
+			throw new Error(`in remove: The node with id "${group.id}" does not exist`);
+		};
+		expect(await remove(t, group, { deleteComponents: true })).toMatchObject({ isError: false, deleted: { name: "Group" } });
+		expect(calls).toBe(2);
+	});
+
+	it("a component, a set, a variant and a frame without one go as they are", async () => {
+		const t = await start();
+		const set = t.set("Card", ["State=rest", "State=pressed"]);
+		const frame = t.frame("Row");
+		t.component("Icon").createInstance().put(frame);
+		for (const node of [t.component("Button"), set.children[0], set, frame]) {
+			const reply = await remove(t, node);
+			expect(reply).toMatchObject({ isError: false, deleted: { id: node.id } });
+			expect(reply.deleted).not.toHaveProperty("components");
+		}
+	});
+
+	it("a page is loaded before it's searched, for a layer on it too", async () => {
+		const t = await start();
+		const other = t.addPage("Other");
+		const frame = t.frame("Holder", other);
+		t.component("Button", frame);
+		let loaded = false;
+		other.loadAsync = async () => void (loaded = true);
+		for (const node of [other, frame]) {
+			const search = node.findAllWithCriteria.bind(node);
+			node.findAllWithCriteria = (criteria: any) => (loaded ? search(criteria) : boom());
+			loaded = false;
+			expect(await remove(t, node)).toMatchObject({ isError: true, error: expect.stringContaining('holds a main component: "Button"') });
+		}
+	});
+
+	it.each(["findAllWithCriteria", "loadAsync"])("%s fails: nothing is deleted", async (method) => {
+		const t = await start();
+		const other = t.addPage("Other");
+		other[method] = boom;
+		expect(await remove(t, other, { deleteComponents: true })).toMatchObject({ isError: true, error: 'Nothing was deleted, because looking for main components in "Other" failed: Figma said no' });
+		expect(other.removed).toBe(false);
+	});
+
+	it("names fifty of them and counts the rest", async () => {
+		const t = await start();
+		const frame = t.frame("Holder");
+		for (let i = 1; i <= 52; i++) t.component(`C${i}`, frame);
+		const { error } = await remove(t, frame);
+		expect(error).toContain("holds 52 main components");
+		expect(error).toMatch(/"C50" \([\d:]+\) and 2 more\. Nothing was deleted/);
+	});
+
+	it("a page that takes too long to load: nothing is deleted, so a time-out is true", async () => {
+		const t = await start();
+		const frame = t.frame("Holder", t.addPage("Other"));
+		const now = jest.spyOn(Date, "now");
+		const started = Date.now();
+		frame.parent.loadAsync = async () => void now.mockReturnValue(started + 56_000);
+		try {
+			expect(await remove(t, frame)).toMatchObject({ isError: true, error: expect.stringMatching(/took too long to load, so nothing was deleted/) });
+			expect(frame.removed).toBe(false);
+		} finally {
+			now.mockRestore();
+		}
+		expect(await remove(t, frame)).toMatchObject({ isError: false });
+	});
+
+	it("a page divider can go, also beside the only page", async () => {
+		const t = await start();
+		const divider = t.addPage("---");
+		divider.isPageDivider = true;
+		expect(await remove(t, divider)).toMatchObject({ isError: false, deleted: { name: "---" } });
+		expect(divider.removed).toBe(true);
+	});
+
+	it.each([
+		["the components", (t: Started, frame: any) => t.component("Button", frame)],
+		["no component", () => null],
+	])("the holder itself can't be removed, after %s: the error says what's gone", async (_name, fill) => {
+		const t = await start();
+		const frame = t.frame("Holder");
+		const button = fill(t, frame);
+		frame.remove = boom;
+		const { error } = await remove(t, frame, { deleteComponents: true });
+		expect(error).toBe(button ? `Only partly deleted. These components are gone: "Button" (${button.id}). The rest is still there, because this failed: Figma said no. One undo in Figma brings them back.` : "Figma said no");
+	});
+
+	it("a failure partway says what's gone", async () => {
+		const t = await start();
+		const frame = t.frame("Holder");
+		const [one, two] = [t.component("One", frame), t.component("Two", frame)];
+		two.remove = boom;
+		const reply = await remove(t, frame, { deleteComponents: true });
+		expect(reply).toMatchObject({ isError: true, error: expect.stringContaining(`These components are gone: "One" (${one.id}).`) });
+		expect(reply.error).toContain("Figma said no");
+		expect(frame.removed).toBe(false);
+	});
+
+	it("the document is refused before its components go", async () => {
+		const t = await start();
+		const button = t.component("Button");
+		expect(await remove(t, t.figma.root, { deleteComponents: true })).toMatchObject({ isError: true, error: expect.stringContaining("whole document") });
+		expect(button.removed).toBe(false);
+	});
+
+	it("the file's only page is refused before its components go, whatever dividers there are", async () => {
+		const t = await start();
+		t.addPage("---").isPageDivider = true;
+		const button = t.component("Button");
+		expect(await remove(t, t.page, { deleteComponents: true })).toMatchObject({ isError: true, error: expect.stringContaining("only page") });
+		expect(button.removed).toBe(false);
+	});
+});
+

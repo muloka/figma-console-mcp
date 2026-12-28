@@ -106,6 +106,8 @@ const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
 	["APPEND_TO_SLOT with clearExisting", "APPEND_TO_SLOT", { slotId: "1:2", nodeType: "RECTANGLE", clearExisting: true }, 5],
 	["RESET_SLOT by name", "RESET_SLOT", { instanceId: "1:2", slotName: "Content" }, 5],
 	["CREATE_COMPONENT_SET", "CREATE_COMPONENT_SET", { componentIds: ["1:2", "1:3"] }, 5],
+	["DELETE_NODE", "DELETE_NODE", { nodeId: "1:2" }, 5],
+	["DELETE_NODE with deleteComponents", "DELETE_NODE", { nodeId: "1:2", deleteComponents: true }, 5],
 ];
 const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
@@ -200,6 +202,7 @@ describe("the real path", () => {
 describe("the component tools on revision 4", () => {
 	it.each([
 		["figma_create_component_set", { componentIds: ["1:2", "1:3"] }, /^Making a component set needs revision 5 of the /],
+		["figma_delete_node", { nodeId: "1:2" }, /^Deleting a node needs revision 5 of the /],
 	])("%s says so, and gives no other advice", async (tool, args, start) => {
 		const s = serverWith({ A: { revision: 4 } });
 		const server = new McpServer({ name: "t", version: "0" });

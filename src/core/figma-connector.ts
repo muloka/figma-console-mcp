@@ -97,7 +97,7 @@ export interface IFigmaConnector {
   setNodeOpacity(nodeId: string, opacity: number): Promise<any>;
   setNodeCornerRadius(nodeId: string, radius: number): Promise<any>;
   cloneNode(nodeId: string): Promise<any>;
-  deleteNode(nodeId: string): Promise<any>;
+  deleteNode(nodeId: string, deleteComponents?: boolean): Promise<any>;
   renameNode(nodeId: string, newName: string): Promise<any>;
   setTextContent(nodeId: string, characters: string, options?: any): Promise<any>;
   createChildNode(parentId: string, nodeType: string, properties?: any): Promise<any>;

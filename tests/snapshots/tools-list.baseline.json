@@ -1978,7 +1978,7 @@
   },
   {
     "name": "figma_delete_node",
-    "description": "Delete a node from the canvas. WARNING: This is a destructive operation (can be undone with Figma's undo).",
+    "description": "Delete a node from the canvas. WARNING: This is a destructive operation. One undo in Figma brings everything back. A frame, group, section or page that holds main components or component sets, at any depth, isn't deleted unless deleteComponents is true, because that would turn their instances into plain frames, on every page. Deleting a component or a component set itself doesn't do that.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1986,6 +1986,10 @@
         "nodeId": {
           "type": "string",
           "description": "The node ID to delete"
+        },
+        "deleteComponents": {
+          "description": "Also delete the main components and component sets inside the node. They're removed first, which keeps their instances instances. The reply lists them. Ask the person before you set it.",
+          "type": "boolean"
         },
         "fileKey": {
           "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",

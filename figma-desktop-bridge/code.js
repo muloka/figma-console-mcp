@@ -3890,6 +3890,8 @@ function tokenRoleOf(name, roles) {
   // DELETE_NODE - Delete a node
   // ============================================================================
   async function handleDeleteNode(msg) {
+    var started = Date.now();
+    var gone = []; // the components that were deleted, as the reply lists them
     try {
       console.log('🌉 [Desktop Bridge] Deleting node:', msg.nodeId);
 
@@ -3900,9 +3902,55 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
 
+      // Figma can't delete these two. Refused before any component goes for nothing.
+      if (node.type === 'DOCUMENT') throw new Error("The whole document can't be deleted, so nothing was.");
       var deletedInfo = { id: node.id, name: node.name };
 
-      node.remove();
+      // Deleting what holds a component turns its instances into plain frames, on
+      // every page. Deleting the component itself doesn't, so those go first (#76).
+      var held = [];
+      if (node.type !== 'COMPONENT' && node.type !== 'COMPONENT_SET' && typeof node.findAllWithCriteria === 'function') {
+        // Layers on a page that isn't loaded can't be searched.
+        var searchFailed = function(error) {
+          return new Error('Nothing was deleted, because looking for main components in "' + node.name + '" failed: ' + (error && error.message ? error.message : String(error)));
+        };
+        var page = pageOf(node);
+        try { if (page) await page.loadAsync(); } catch (loadError) { throw searchFailed(loadError); }
+        if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
+        if (node.type === 'PAGE' && !node.isPageDivider && figma.root.children.filter(function(p) { return !p.isPageDivider; }).length === 1) {
+          throw new Error('"' + node.name + '" is the only page in the file, and Figma needs one, so nothing was deleted.');
+        }
+        try {
+          held = node.findAllWithCriteria({ types: ['COMPONENT', 'COMPONENT_SET'] });
+        } catch (searchError) { throw searchFailed(searchError); }
+        // A set goes as a whole, so its variants aren't listed.
+        held = held.filter(function(found) { return !isVariant(found); });
+      }
+      if (held.length && msg.deleteComponents !== true) {
+        var MAX_NAMED = 50;
+        var named = held.slice(0, MAX_NAMED).map(function(component) { return '"' + component.name + '" (' + component.id + ')'; }).join(', ');
+        if (held.length > MAX_NAMED) named += ' and ' + (held.length - MAX_NAMED) + ' more';
+        throw new Error('"' + node.name + '" (' + node.type + ') holds ' + (held.length === 1 ? 'a main component' : held.length + ' main components') + ': ' + named +
+          '. Nothing was deleted, because deleting it with them inside turns their instances into plain frames, on every page. Move them out first, or pass deleteComponents: true to delete them too: they go first, so their instances stay instances.');
+      }
+      // The window gives up after 60 s and reports a failure, so nothing may go after that.
+      if (Date.now() - started > 55000) {
+        throw new Error('The page of "' + node.name + '" took too long to load, so nothing was deleted. Try again: it\'s loaded now.');
+      }
+
+      held.forEach(function(component) {
+        var info = { id: component.id, name: component.name, type: component.type };
+        component.remove();
+        gone.push(info);
+      });
+      // A group goes by itself with the last layer in it. Figma can go on saying
+      // that such a node is there until a call on it throws.
+      try {
+        if (!isDeletedNode(node)) node.remove();
+      } catch (removeError) {
+        if (!isDeletedNode(node)) throw removeError;
+      }
+      if (gone.length) deletedInfo.components = gone;
 
       console.log('🌉 [Desktop Bridge] Node deleted');
 
@@ -3915,6 +3963,11 @@ function tokenRoleOf(name, roles) {
 
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);
+      if (gone.length) {
+        errorMsg = 'Only partly deleted. These components are gone: ' +
+          gone.map(function(component) { return '"' + component.name + '" (' + component.id + ')'; }).join(', ') +
+          '. The rest is still there, because this failed: ' + errorMsg + '. One undo in Figma brings them back.';
+      }
       console.error('🌉 [Desktop Bridge] Delete node error:', errorMsg);
       figma.ui.postMessage({
         type: 'DELETE_NODE_RESULT',

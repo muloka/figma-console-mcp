@@ -119,6 +119,11 @@ describe("command time-out tables", () => {
 		expect(failures).toEqual([]);
 	});
 
+	it("code.js stops deleting at least 2 s before the window gives up", () => {
+		const cutoff = /Date\.now\(\) - started > (\d+)/.exec(read("figma-desktop-bridge/code.js"));
+		expect((plugin.get("DELETE_NODE") as number) - Number(cutoff?.[1])).toBeGreaterThanOrEqual(2000);
+	});
+
 	const NODE_LOOKUPS = [
 		"GET_ANNOTATIONS", "SET_ANNOTATIONS", "GET_COMPONENT", "INSTANTIATE_COMPONENT", "RESIZE_NODE", "MOVE_NODE",
 		"CLONE_NODE", "DELETE_NODE", "RENAME_NODE", "SET_TEXT_CONTENT", "CREATE_CHILD_NODE", "SET_NODE_DESCRIPTION",
