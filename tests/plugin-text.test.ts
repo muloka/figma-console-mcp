@@ -150,6 +150,21 @@ describe("figma_set_text and text in several fonts", () => {
 		expect(reply.warnings).toBeUndefined();
 	});
 
+	it("only a family, on new text that starts from a part that had Regular anyway: no warning", async () => {
+		const t = await start();
+		const layer = t.text("Big deal").format(4, 8, { fontName: inter("Semi Bold") });
+		const reply = await setText(t, layer, { text: "New", fontFamily: "Roboto" });
+		expect(reply.node.fonts).toEqual([{ family: "Roboto", style: "Regular" }]);
+		expect(reply.warnings).toBeUndefined();
+	});
+
+	it("only a family, on new text that starts from the part that got Regular: the reply says so", async () => {
+		const t = await start();
+		const layer = t.text("Big deal", { fontName: inter("Semi Bold") }).format(4, 8, { fontName: inter("Regular") });
+		const reply = await setText(t, layer, { text: "New", fontFamily: "Roboto" });
+		expect(reply.warnings).toEqual(['"Roboto" has no style "Semi Bold", so its Regular was used. Its styles: Regular, Bold.']);
+	});
+
 	it("two parts that get the same Regular: one warning", async () => {
 		const t = await start();
 		const layer = t.text("Big deal", { fontName: inter("Bold") }).format(4, 8, { fontName: { family: "Roboto", style: "Bold" } });
@@ -224,6 +239,16 @@ describe("figma_set_text leaves what already matches", () => {
 		expect(t.writes).toEqual(["fontSize 24 at 3-8"]);
 	});
 
+	it.each([[13.3, "the whole text"], [18.66, "a part"]])("a size of %s matches the 32-bit number that Figma keeps, on %s", async (fontSize, where) => {
+		const t = await start();
+		const { id } = t.style("Body");
+		const layer = where === "a part" ? t.text("Big deal").format(0, 3, { fontSize, textStyleId: id }) : t.text("Big deal", { fontSize, textStyleId: id });
+		expect((layer.getStyledTextSegments(["fontSize"])[0] as any).fontSize).not.toBe(fontSize);
+		const reply = await setText(t, layer, { text: "Big deal", fontSize });
+		expect(t.writes).toEqual(where === "a part" ? [`fontSize ${fontSize} at 3-8`] : []);
+		expect(reply.warnings).toBeUndefined();
+	});
+
 	it("emptying a text writes the empty text", async () => {
 		const t = await start();
 		const reply = await setText(t, t.text("Label"), { text: "" });
@@ -266,6 +291,32 @@ describe("figma_set_text names a text style that a write takes off", () => {
 		const reply = await setText(t, layer, { text: "Big deal", fontSize: 24 });
 		expect(reply.warnings).toEqual([expect.stringContaining(`"Body" (${lost.id})`)]);
 		expect(layer.getStyledTextSegments(["textStyleId"])[0].textStyleId).toBe(kept.id);
+	});
+
+	// Bold on top of a style: the part keeps the style's ID and has another font.
+	it.each([["Bold", "Big "], ["Regular", "deal"]])("off the part that wasn't %s yet, while the rest keeps it", async (fontStyle, written) => {
+		const t = await start();
+		const { id } = t.style("Body");
+		const layer = t.text("Big deal", { textStyleId: id }).format(4, 8, { fontName: inter("Bold") });
+		const reply = await setText(t, layer, { text: "Big deal", fontStyle });
+		const parts = layer.getStyledTextSegments(["textStyleId"]);
+		expect(parts.filter((part) => part.textStyleId === "").map((part) => part.characters)).toEqual([written]);
+		expect(reply.warnings).toEqual([`The text style "Body" (${id}) is gone from part of this text.`]);
+	});
+
+	it("off everything, when the parts had different fonts and the text is new", async () => {
+		const t = await start();
+		const { id } = t.style("Body");
+		const layer = t.text("Big deal", { textStyleId: id }).format(4, 8, { fontName: inter("Bold") });
+		const reply = await setText(t, layer, { text: "New", fontStyle: "Bold" });
+		expect(reply.warnings).toEqual([`This layer no longer uses the text style "Body" (${id}).`]);
+	});
+
+	it("off an empty text", async () => {
+		const t = await start();
+		const { id } = t.style("Body");
+		const reply = await setText(t, t.text("", { textStyleId: id }), { text: "", fontSize: 40 });
+		expect(reply.warnings).toEqual([`This layer no longer uses the text style "Body" (${id}).`]);
 	});
 
 	it("off a part that new text replaces", async () => {

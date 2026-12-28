@@ -7,6 +7,9 @@
 type Font = { family: string; style: string };
 type Format = { fontName: Font; fontSize: number; textStyleId: string; bold?: string };
 
+/** Assumed: a size is a 32-bit number, as measured for opacity, which reads 0.4 as 0.4000000059604645. */
+const stored = (format: Format): Format => ({ ...format, fontSize: Math.fround(format.fontSize) });
+
 export const INTER = ["Thin", "Regular", "Medium", "Semi Bold", "Bold", "Bold Italic"];
 
 export function fakeText() {
@@ -123,7 +126,7 @@ export function fakeText() {
 			this.needsFonts("set_fontSize");
 			if (!(value >= 1)) throw new Error('in set_fontSize: Property "fontSize" failed validation: Expected number to be at least 1');
 			writes.push(`fontSize ${value}`);
-			this.formats = this.formats.map((f) => ({ ...f, fontSize: value, textStyleId: "" }));
+			this.formats = this.formats.map((f) => ({ ...f, fontSize: Math.fround(value), textStyleId: "" }));
 			this.settle();
 		}
 		/** Measured: a range setter takes the style off its range, even when the value is the style's own. */
@@ -174,7 +177,7 @@ export function fakeText() {
 		}
 		/** For a test: gives some characters another format, or a style. */
 		format(start: number, end: number, change: Partial<Format>) {
-			this.formats = this.formats.map((f, i) => (i >= start && i < end ? { ...f, ...change } : f));
+			this.formats = this.formats.map((f, i) => (i >= start && i < end ? stored({ ...f, ...change }) : f));
 			this.settle();
 			return this;
 		}
@@ -221,7 +224,7 @@ export function fakeText() {
 		text: (characters: string, format: Partial<Format> = {}, parent = page) => {
 			const layer = new Text("Label");
 			layer.text = characters;
-			layer.formats = Array.from({ length: Math.max(1, characters.length) }, () => ({ ...layer.formats[0], ...format }));
+			layer.formats = Array.from({ length: Math.max(1, characters.length) }, () => stored({ ...layer.formats[0], ...format }));
 			layer.settle();
 			return put(layer, parent) as Text;
 		},

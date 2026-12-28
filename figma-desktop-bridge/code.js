@@ -284,6 +284,11 @@ function sameFont(a, b) {
   return a.family === b.family && a.style === b.style;
 }
 
+/** Figma keeps a size as a 32-bit number, so 13.3 reads back as 13.300000190734863. */
+function sameSize(a, b) {
+  return Math.fround(a) === Math.fround(b);
+}
+
 function looseFontName(name) {
   return name.toLowerCase().replace(/[\s_-]/g, '');
 }
@@ -292,7 +297,7 @@ function looseFontName(name) {
  * Loads `family` in `style` and returns its name as Figma has it. "Semibold"
  * finds "Semi Bold". A style the family lacks is refused, unless the caller
  * asked only for the family: then Regular does, and `fallbacks` gets
- * `{ font, text }`. `listFonts` gives the fonts this computer has.
+ * `{ text }`, the warning. `listFonts` gives the fonts this computer has.
  */
 async function loadNamedFont(family, style, styleGiven, fallbacks, listFonts) {
   try {
@@ -310,7 +315,7 @@ async function loadNamedFont(family, style, styleGiven, fallbacks, listFonts) {
     fonts.find(function(font) { return looseFontName(font.style) === looseFontName(style); });
   if (!found && !styleGiven) {
     found = fonts.find(function(font) { return font.style === 'Regular'; });
-    if (found) fallbacks.push({ font: found, text: '"' + wanted.family + '" has no style "' + style + '", so its Regular was used.' + styles });
+    if (found) fallbacks.push({ text: '"' + wanted.family + '" has no style "' + style + '", so its Regular was used.' + styles });
   }
   if (!found) throw new Error('"' + wanted.family + '" has no style "' + style + '", so nothing was changed.' + styles);
   await loadOwnFont(found);
@@ -329,7 +334,7 @@ async function loadOwnFont(font) {
 /**
  * Loads the fonts a text will have, and returns a function from a part to its
  * font: the one asked for, or the part's own where `family` and `style` are
- * undefined.
+ * undefined. Each fallback also gets `from`, the font of the part it's for.
  */
 async function loadTextFonts(node, family, style, fallbacks) {
   var now = [];
@@ -351,10 +356,12 @@ async function loadTextFonts(node, family, style, fallbacks) {
       await loadOwnFont(now[i]);
       next.push(now[i]);
     } else {
+      var known = fallbacks.length;
       next.push(await loadNamedFont(
         family === undefined ? now[i].family : family,
         style === undefined ? now[i].style : style,
         style !== undefined, fallbacks, listFonts));
+      if (fallbacks.length > known) fallbacks[known].from = now[i];
     }
   }
   return function(part) {
@@ -379,9 +386,18 @@ function formatParts(node, field, wanted, same, changed, name) {
   });
 }
 
-/** The text styles a text uses: `{ id, label, whole }`, with the style's name when it can be read. */
+/** How many characters of a text use a text style. */
+function styledLength(parts, styleId) {
+  return parts.reduce(function(sum, part) { return part.textStyleId === styleId ? sum + part.end - part.start : sum; }, 0);
+}
+
+/**
+ * The text styles a text uses: `{ id, label, whole, length, text }`, with the
+ * style's name in `label` when it can be read, and the whole text in `text`.
+ */
 async function textStylesOn(node) {
   var parts = textParts(node);
+  var text = node.characters;
   var ids = parts.map(function(part) { return part.textStyleId; }).filter(function(id, i, all) { return id && all.indexOf(id) === i; });
   var styles = [];
   for (var i = 0; i < ids.length; i++) {
@@ -390,23 +406,37 @@ async function textStylesOn(node) {
     styles.push({
       id: ids[i],
       label: style ? '"' + style.name + '" (' + ids[i] + ')' : ids[i],
-      whole: parts.every(function(part) { return part.textStyleId === ids[i]; })
+      whole: parts.every(function(part) { return part.textStyleId === ids[i]; }),
+      length: styledLength(parts, ids[i]),
+      text: text
     });
   }
   return styles;
 }
 
-/** One sentence for each of `stylesBefore` that no part of the text uses any more. */
+/**
+ * One sentence for each of `stylesBefore` that the text, or a part of it, no
+ * longer uses. A part can have a style and a font of its own, such as one bold
+ * word, so a write can take the style off some of its parts and not others.
+ */
 function lostStyles(node, stylesBefore) {
   var parts = textParts(node);
-  // All the parts that use one style have its font and size, so they lose it together.
-  return stylesBefore.filter(function(style) {
-    return !parts.some(function(part) { return part.textStyleId === style.id; });
-  }).map(function(style) {
-    return style.whole
-      ? 'This layer no longer uses the text style ' + style.label + '.'
-      : 'The text style ' + style.label + ' is gone from the part of this text that used it.';
+  var sentences = [];
+  stylesBefore.forEach(function(style) {
+    var using = parts.filter(function(part) { return part.textStyleId === style.id; });
+    if (!using.length) {
+      sentences.push(style.whole
+        ? 'This layer no longer uses the text style ' + style.label + '.'
+        : 'The text style ' + style.label + ' is gone from the part of this text that used it.');
+      return;
+    }
+    // New text has other lengths, so there only a style on all of it can be seen to go from a part.
+    var less = node.characters === style.text
+      ? styledLength(parts, style.id) < style.length
+      : style.whole && using.length < parts.length;
+    if (less) sentences.push('The text style ' + style.label + ' is gone from part of this text.');
   });
+  return sentences;
 }
 // text-format:end
 
@@ -4357,6 +4387,7 @@ function tokenRoleOf(name, roles) {
       if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
       if (textState(node) !== before) throw new Error('The text changed while this was getting ready, so nothing was changed. Try again.');
 
+      var firstFont = textParts(node)[0].fontName;
       // The font goes first: that way a text in a font this computer lacks can
       // be given another one.
       formatParts(node, 'fontName', fontOf, sameFont, changed, 'font');
@@ -4368,7 +4399,7 @@ function tokenRoleOf(name, roles) {
         }
         changed.push('text');
       }
-      if (msg.fontSize !== undefined) formatParts(node, 'fontSize', function() { return msg.fontSize; }, Object.is, changed, 'size');
+      if (msg.fontSize !== undefined) formatParts(node, 'fontSize', function() { return msg.fontSize; }, sameSize, changed, 'size');
 
       var fonts = [];
       var fontSizes = [];
@@ -4376,9 +4407,9 @@ function tokenRoleOf(name, roles) {
         if (!fonts.some(function(font) { return sameFont(font, part.fontName); })) fonts.push({ family: part.fontName.family, style: part.fontName.style });
         if (fontSizes.indexOf(part.fontSize) === -1) fontSizes.push(part.fontSize);
       });
-      // New text can drop the part that got Regular.
+      // New text looks like the first part of the old one, so the other parts' fonts are gone.
       var warnings = fallbacks.filter(function(fallback) {
-        return fonts.some(function(font) { return sameFont(font, fallback.font); });
+        return changed.indexOf('text') === -1 || sameFont(fallback.from, firstFont);
       }).map(function(fallback) { return fallback.text; }).filter(function(text, i, all) {
         return all.indexOf(text) === i;
       }).concat(lostStyles(node, stylesBefore));
@@ -5016,7 +5047,7 @@ function tokenRoleOf(name, roles) {
       function lintIsLargeText(fontSize, fontWeight) {
         if (fontSize >= 24) return true;
         // A mixed weight isn't a number, so it doesn't count as bold.
-        return fontSize >= 18.66 && typeof fontWeight === 'number' && fontWeight >= 700;
+        return fontSize >= Math.fround(18.66) && typeof fontWeight === 'number' && fontWeight >= 700;
       }
 
       // Line/paragraph SPACING only affects readability when text actually renders on

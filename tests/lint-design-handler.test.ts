@@ -85,7 +85,7 @@ describe("large text needs 3:1, and bold counts from weight 700 (#73)", () => {
 		return { found: by["wcag-contrast"] ?? [], data };
 	};
 
-	it.each([[20, 700], [18.66, 700], [20, 900], [24, 400]])("%s px at weight %s is large", async (size, weight) => {
+	it.each([[20, 700], [18.66, 700], [Math.fround(18.66), 700], [20, 900], [24, 400]])("%s px at weight %s is large", async (size, weight) => {
 		expect((await label(size, weight)).found).toEqual([]);
 	});
 

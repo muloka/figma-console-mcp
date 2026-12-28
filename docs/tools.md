@@ -270,14 +270,14 @@ Export an image of a layer or of the page. It uses the plugin when it's connecte
 ```javascript
 figma_take_screenshot({
   nodeId: '123:456',   // Optional: which layer
-  scale: 2,            // 0.01 to 4 (default: 2)
+  scale: 2,            // 0.5 to 4 through the plugin, 0.01 to 4 through the REST API (default: 2)
   format: 'png'        // 'png', 'jpg', 'svg' or 'pdf' (default: 'png')
 })
 ```
 
 **Parameters:**
-- `nodeId` (optional): The layer to export. Left out, it's the one the open file's URL points to, or else the page.
-- `scale` (optional): Image scale, 0.01 to 4 (default: 2)
+- `nodeId` (optional): The layer to export. Left out, it's the one the open file's URL points to, or else the page. The REST API can't export a page this way: it needs one of the first two.
+- `scale` (optional): Image scale (default: 2). Through the plugin, a scale below 0.5 is raised to 0.5, and a large layer gets a smaller scale, so that a PNG or JPG is at most 1568 px on its longest side. The REST API takes 0.01 to 4.
 - `format` (optional): `'png'` (default), `'jpg'`, `'svg'` or `'pdf'`. PDF always goes through the REST API.
 - `fileKey` (optional): Capture from this connected file instead of the active one. A node that isn't in the file gets a clear error, not a 10 s connection error. `figma_capture_screenshot` takes `fileKey` the same way. With a `fileKey`, `figma_take_screenshot` can still render that same file through the REST API when a token is set and the plugin fails (or for PDF); it never renders the active file.
 
