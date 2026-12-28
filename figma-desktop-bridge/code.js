@@ -609,6 +609,30 @@ function sameValues(a, b) {
   return a.size === b.size && sharedValues(a, b) === a.size;
 }
 
+// The first of these with the highest score, or null for none.
+function bestOf(items, score) {
+  var best = null;
+  var highest = -Infinity;
+  items.forEach(function(item) {
+    var its = score(item);
+    if (its > highest) { highest = its; best = item; }
+  });
+  return best;
+}
+
+// The variant that has every value asked for, or null. When several do, because only
+// some of the properties were given, it's the one closest to the default variant.
+function variantWith(set, wanted) {
+  var standard = variantValues(set.defaultVariant.name) || new Map();
+  var matches = set.children.filter(function(variant) {
+    var values = variantValues(variant.name);
+    return values !== null && Object.keys(wanted).every(function(property) {
+      return values.get(property.trim()) === String(wanted[property]).trim();
+    });
+  });
+  return bestOf(matches, function(variant) { return sharedValues(standard, variantValues(variant.name)); });
+}
+
 // The name for a copy of variant in set, from the one that was asked for, in the
 // original's order of properties. Throws when that isn't a new variant of the set.
 function newVariantName(variant, set, asked) {
@@ -2225,7 +2249,6 @@ function tokenRoleOf(name, roles) {
           description: node.description || null,
           variantAxes: axes,
           variants: variants,
-          defaultVariant: variants.length > 0 ? variants[0] : null,
           properties: setPropDefs ? Object.keys(setPropDefs).map(function(propName) {
             var propDef = setPropDefs[propName];
             return {
@@ -2299,6 +2322,20 @@ function tokenRoleOf(name, roles) {
       var component = null;
       var instance = null;
 
+      // Which variant of a set to place: the one asked for, or the default one.
+      var placedFromSet = false;
+      var missingVariant = null; // starts the warning, when the set doesn't have the one asked for
+      function variantToPlace(set) {
+        placedFromSet = true;
+        var asked = msg.variant || {};
+        if (Object.keys(asked).length === 0) return set.defaultVariant;
+        var match = variantWith(set, asked);
+        if (match) return match;
+        missingVariant = 'No variant of "' + set.name + '" has ' + Object.keys(asked).map(function(property) { return property + '=' + asked[property]; }).join(', ') +
+          '. Its default variant, "' + set.defaultVariant.name + '", was placed.';
+        return set.defaultVariant;
+      }
+
       // Try published library first (by key), then fall back to local component (by nodeId)
       if (msg.componentKey) {
         // Try importComponentByKeyAsync first (for COMPONENT nodes)
@@ -2317,6 +2354,7 @@ function tokenRoleOf(name, roles) {
 
         // If that failed, try importComponentSetByKeyAsync (for COMPONENT_SET nodes)
         if (!component) {
+          var importedSet = null;
           try {
             var setResult = await Promise.race([
               figma.importComponentSetByKeyAsync(msg.componentKey),
@@ -2324,15 +2362,15 @@ function tokenRoleOf(name, roles) {
                 setTimeout(function() { reject(new Error('ComponentSet import timed out after 15s')); }, 15000);
               })
             ]);
-            // Got the component set — use its default variant (first child)
             if (setResult && setResult.type === 'COMPONENT_SET') {
               console.log('🌉 [Desktop Bridge] Imported component set "' + setResult.name + '" with ' + setResult.children.length + ' variants');
-              component = setResult.defaultVariant || setResult.children[0];
+              importedSet = setResult;
             }
           } catch (setError) {
             var setErrMsg = setError && setError.message ? setError.message : String(setError);
             console.log('🌉 [Desktop Bridge] importComponentSetByKeyAsync also failed: ' + setErrMsg + ', trying local...');
           }
+          if (importedSet) component = variantToPlace(importedSet);
         }
       }
 
@@ -2348,58 +2386,7 @@ function tokenRoleOf(name, roles) {
           if (node.type === 'COMPONENT') {
             component = node;
           } else if (node.type === 'COMPONENT_SET') {
-            // For component sets, find the right variant or use default
-            if (msg.variant && node.children && node.children.length > 0) {
-              // Build variant name from properties (e.g., "Type=Simple, State=Default")
-              var variantParts = [];
-              for (var prop in msg.variant) {
-                if (msg.variant.hasOwnProperty(prop)) {
-                  variantParts.push(prop + '=' + msg.variant[prop]);
-                }
-              }
-              var targetVariantName = variantParts.join(', ');
-              console.log('🌉 [Desktop Bridge] Looking for variant:', targetVariantName);
-
-              // Find matching variant
-              for (var i = 0; i < node.children.length; i++) {
-                var child = node.children[i];
-                if (child.type === 'COMPONENT' && child.name === targetVariantName) {
-                  component = child;
-                  console.log('🌉 [Desktop Bridge] Found exact variant match');
-                  break;
-                }
-              }
-
-              // If no exact match, try partial match
-              if (!component) {
-                for (var i = 0; i < node.children.length; i++) {
-                  var child = node.children[i];
-                  if (child.type === 'COMPONENT') {
-                    var matches = true;
-                    for (var prop in msg.variant) {
-                      if (msg.variant.hasOwnProperty(prop)) {
-                        var expected = prop + '=' + msg.variant[prop];
-                        if (child.name.indexOf(expected) === -1) {
-                          matches = false;
-                          break;
-                        }
-                      }
-                    }
-                    if (matches) {
-                      component = child;
-                      console.log('🌉 [Desktop Bridge] Found partial variant match:', child.name);
-                      break;
-                    }
-                  }
-                }
-              }
-            }
-
-            // Default to first variant if no match
-            if (!component && node.children && node.children.length > 0) {
-              component = node.children[0];
-              console.log('🌉 [Desktop Bridge] Using default variant:', component.name);
-            }
+            component = variantToPlace(node);
           }
         }
       }
@@ -2468,8 +2455,19 @@ function tokenRoleOf(name, roles) {
         }
       }
 
-      // Apply variant selection if specified
-      if (msg.variant) {
+      if (missingVariant) {
+        // An override can be a variant property too, and switch it. Not being able to
+        // tell is no failure: the instance is there.
+        try {
+          var placed = await instance.getMainComponentAsync();
+          if (placed && placed.id !== component.id) missingVariant += ' The overrides switched it to "' + placed.name + '".';
+        } catch (e) { /* the default's name is all that's known */ }
+        overrideWarnings.push(missingVariant);
+      }
+
+      // An instance from a set is of the right variant already. Setting it again
+      // would undo an override that switched it.
+      if (msg.variant && !placedFromSet) {
         try {
           instance.setProperties(msg.variant);
         } catch (variantError) {

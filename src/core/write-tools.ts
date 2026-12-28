@@ -1790,7 +1790,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 					.record(z.string(), z.string())
 					.optional()
 					.describe(
-						"Variant properties to set (e.g., { Type: 'Simple', State: 'Active' })",
+						"Which variant to place, by its property values (e.g., { Type: 'Simple', State: 'Active' }). Values are compared whole. For a property you leave out, the default variant's value is preferred. When the set has no such variant, its default one is placed, and the reply says so.",
 					),
 				overrides: z
 					.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))

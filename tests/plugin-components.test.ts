@@ -500,3 +500,87 @@ describe("figma_clone_node", () => {
 	});
 });
 
+describe("figma_instantiate_component", () => {
+	/** "Button", whose default variant is its last layer. */
+	async function button() {
+		const t = await start();
+		const set = t.set("Button", ["Size=Small, State=Hover", "Size=S, State=Hover", "Size=S, State=Rest", "Size=Small, State=Rest"]);
+		set.children.forEach((variant: any, i: number) => (variant.y = (3 - i) * 200));
+		// The variants an instance was made from. Setting its properties can switch it afterwards.
+		const made: string[] = [];
+		for (const variant of set.children) {
+			const create = variant.createInstance.bind(variant);
+			variant.createInstance = () => {
+				made.push(variant.name);
+				return create();
+			};
+		}
+		const place = async (args: Record<string, unknown>) => {
+			const reply = await t.call("figma_instantiate_component", { nodeId: set.id, ...args });
+			const instance = t.page.children.at(-1);
+			return { reply, made, main: (await instance.getMainComponentAsync()).name };
+		};
+		return { ...t, set, place };
+	}
+	it.each([
+		[{ Size: "S", State: "Hover" }, "Size=S, State=Hover"],
+		[{ State: "Hover", Size: "S" }, "Size=S, State=Hover"],
+		[{ Size: "S" }, "Size=S, State=Rest"],
+		[{ State: "Rest" }, "Size=Small, State=Rest"],
+		[{}, "Size=Small, State=Rest"],
+		[undefined, "Size=Small, State=Rest"],
+	])("%j places %s", async (variant, name) => {
+		const { reply, made, main } = await (await button()).place({ variant });
+		expect([made, main]).toEqual([[name], name]);
+		expect(reply).not.toHaveProperty("warnings");
+	});
+	it("a variant the set doesn't have: the default, and one warning that names it", async () => {
+		const { reply, main } = await (await button()).place({ variant: { Size: "XL" } });
+		expect(main).toBe("Size=Small, State=Rest");
+		expect(reply.warnings).toEqual(['No variant of "Button" has Size=XL. Its default variant, "Size=Small, State=Rest", was placed.']);
+	});
+	it("an override on top of the variant that was asked for wins", async () => {
+		const { reply, main } = await (await button()).place({ variant: { Size: "S", State: "Rest" }, overrides: { State: "Hover" } });
+		expect(main).toBe("Size=S, State=Hover");
+		expect(reply).not.toHaveProperty("warnings");
+	});
+	it("a variant given by its own ID is still switched", async () => {
+		const t = await button();
+		expect((await t.place({ nodeId: t.set.children[0].id, variant: { Size: "S" } })).main).toBe("Size=S, State=Hover");
+	});
+	it("an override that switches the variant afterwards: the warning names that one", async () => {
+		const t = await button();
+		const { reply, main } = await t.place({ variant: { Size: "XL" }, overrides: { Size: "S" } });
+		expect(main).toBe("Size=S, State=Rest");
+		expect(reply.warnings).toEqual(['No variant of "Button" has Size=XL. Its default variant, "Size=Small, State=Rest", was placed. The overrides switched it to "Size=S, State=Rest".']);
+	});
+	it.each([
+		["gives nothing", async () => null],
+		["fails", async () => boom()],
+	])("when looking the placed variant up %s, it's still a success with the warning", async (_name, look) => {
+		const t = await button();
+		const standard = t.set.children[3];
+		const create = standard.createInstance;
+		standard.createInstance = () => Object.assign(create(), { getMainComponentAsync: look });
+		const reply = await t.call("figma_instantiate_component", { nodeId: t.set.id, variant: { Size: "XL" } });
+		expect(reply).toMatchObject({ isError: false, warnings: ['No variant of "Button" has Size=XL. Its default variant, "Size=Small, State=Rest", was placed.'] });
+	});
+	it.each([undefined, {}, { State: "a" }])("a set whose names Figma can't read, asked for %j: the default", async (variant) => {
+		const t = await start();
+		const set = t.set("Broken", ["Property 1=Size=a,b", "Property 1=Size=c"]);
+		const reply = await t.call("figma_instantiate_component", { nodeId: set.id, variant });
+		expect(reply).toMatchObject({ isError: false });
+		expect((await t.page.children.at(-1).getMainComponentAsync()).id).toBe(set.children[0].id);
+		expect(reply.warnings ?? []).toHaveLength(variant && "State" in variant ? 1 : 0);
+	});
+	it("a set from a library is searched the same way", async () => {
+		const t = await button();
+		Object.assign(t.figma, { importComponentByKeyAsync: boom, importComponentSetByKeyAsync: async () => t.set });
+		const library = { componentKey: "k", nodeId: undefined };
+		expect((await t.place({ ...library, variant: { Size: "S", State: "Hover" } })).main).toBe("Size=S, State=Hover");
+		const { reply, main } = await t.place({ ...library, variant: { Size: "XL" } });
+		expect(main).toBe("Size=Small, State=Rest");
+		expect(reply.warnings).toEqual([expect.stringContaining('No variant of "Button" has Size=XL')]);
+	});
+});
+

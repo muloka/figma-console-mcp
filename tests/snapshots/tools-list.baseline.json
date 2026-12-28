@@ -1434,7 +1434,7 @@
           "type": "string"
         },
         "variant": {
-          "description": "Variant properties to set (e.g., { Type: 'Simple', State: 'Active' })",
+          "description": "Which variant to place, by its property values (e.g., { Type: 'Simple', State: 'Active' }). Values are compared whole. For a property you leave out, the default variant's value is preferred. When the set has no such variant, its default one is placed, and the reply says so.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
