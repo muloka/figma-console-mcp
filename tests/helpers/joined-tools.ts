@@ -29,6 +29,7 @@ export async function joinedTools(figma: Record<string, unknown>) {
 	return {
 		plugin,
 		window,
+		connector,
 		call: async (name: string, args: Record<string, unknown>) => {
 			// Read as a client's call is: the schema can change what the tool gets.
 			const reply = await tools[name].handler(tools[name].inputSchema.parse(args));

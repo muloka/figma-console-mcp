@@ -142,7 +142,7 @@ describe("node handlers refuse a node that isn't in the document", () => {
 			msg: { ...ids, ...fields },
 			figma,
 			sections: options.sections,
-			globals: { loadFontsForNode: async () => {}, loadFontWithFallback: async () => ({}), ...options.globals },
+			globals: { loadFontsForNode: async () => {}, ...options.globals },
 		});
 		expect(sent).toHaveLength(1);
 		if (expected === "deleted") {

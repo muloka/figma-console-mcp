@@ -9,7 +9,7 @@
  */
 
 import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
-import type { IFigmaConnector, VariablesSnapshot } from './figma-connector.js';
+import type { IFigmaConnector, TextOptions, VariablesSnapshot } from './figma-connector.js';
 import type { FigmaWebSocketServer } from './websocket-server.js';
 import { createChildLogger } from './logger.js';
 import type { TokenRoles } from './token-roles.js';
@@ -403,15 +403,8 @@ export class WebSocketConnector implements IFigmaConnector {
     return this.wsServer.sendCommand('RENAME_NODE', { nodeId, newName });
   }
 
-  async setTextContent(nodeId: string, characters: string, options?: any): Promise<any> {
-    const params: any = { nodeId, text: characters };
-    if (options) {
-      if (options.fontSize) params.fontSize = options.fontSize;
-      if (options.fontWeight) params.fontWeight = options.fontWeight;
-      if (options.fontFamily) params.fontFamily = options.fontFamily;
-      if (options.fontStyle) params.fontStyle = options.fontStyle;
-    }
-    return this.wsServer.sendCommand('SET_TEXT_CONTENT', params);
+  async setTextContent(nodeId: string, characters: string, options?: TextOptions): Promise<any> {
+    return this.wsServer.sendCommand('SET_TEXT_CONTENT', { nodeId, text: characters, ...options });
   }
 
   async createChildNode(parentId: string, nodeType: string, properties?: any): Promise<any> {

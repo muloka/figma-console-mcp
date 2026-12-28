@@ -16,6 +16,13 @@ export interface VariablesSnapshot {
   variableCollections: any[];
 }
 
+/** What figma_set_text can change besides the text. Left out: it stays as it is. */
+export interface TextOptions {
+  fontSize?: number;
+  fontFamily?: string;
+  fontStyle?: string;
+}
+
 export interface IFigmaConnector {
   // Lifecycle
   initialize(): Promise<void>;
@@ -99,7 +106,7 @@ export interface IFigmaConnector {
   cloneNode(nodeId: string, variantName?: string): Promise<any>;
   deleteNode(nodeId: string, deleteComponents?: boolean): Promise<any>;
   renameNode(nodeId: string, newName: string): Promise<any>;
-  setTextContent(nodeId: string, characters: string, options?: any): Promise<any>;
+  setTextContent(nodeId: string, characters: string, options?: TextOptions): Promise<any>;
   createChildNode(parentId: string, nodeType: string, properties?: any): Promise<any>;
 
   // Screenshot & instance

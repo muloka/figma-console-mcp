@@ -51,7 +51,6 @@ const ROWS: Row[] = [
 	["figma_set_description", "setNodeDescription", { nodeId: "1:2", description: "x" }, "hint", "Make sure the node supports descriptions (components, component sets, styles)"],
 	["figma_add_component_property", "addComponentProperty", { nodeId: "1:2", propertyName: "P", type: "BOOLEAN", defaultValue: true }, "hint", "Cannot add properties to variant components. Add to the parent component set instead."],
 	["figma_delete_component_property", "deleteComponentProperty", { nodeId: "1:2", propertyName: "P#1:3" }, "hint", "Cannot delete VARIANT properties. BOOLEAN, TEXT, INSTANCE_SWAP, and SLOT can be deleted."],
-	["figma_set_text", "setTextContent", { nodeId: "1:2", text: "x" }, "hint", "Make sure the node is a TEXT node"],
 	["figma_create_child", "createChildNode", { parentId: "1:2", nodeType: "RECTANGLE" }, "hint", "Make sure the parent node supports children (frames, groups, etc.)"],
 	["figma_create_slot", "createSlot", { nodeId: "1:2" }, "hint", "Target a COMPONENT node (standalone or a variant inside a COMPONENT_SET). Ensure Figma Desktop supports Slots."],
 	["figma_append_to_slot", "appendToSlot", { slotId: "1:2", nodeType: "RECTANGLE" }, "hints", [

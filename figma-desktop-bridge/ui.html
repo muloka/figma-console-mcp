@@ -990,10 +990,9 @@
     window.setTextContent = (nodeId, text, options) => {
       var params = { nodeId: nodeId, text: text };
       if (options) {
-        if (options.fontSize) params.fontSize = options.fontSize;
-        if (options.fontWeight) params.fontWeight = options.fontWeight;
-        if (options.fontFamily) params.fontFamily = options.fontFamily;
-        if (options.fontStyle) params.fontStyle = options.fontStyle;
+        if (options.fontSize !== undefined) params.fontSize = options.fontSize;
+        if (options.fontFamily !== undefined) params.fontFamily = options.fontFamily;
+        if (options.fontStyle !== undefined) params.fontStyle = options.fontStyle;
       }
       return window.sendPluginCommand('SET_TEXT_CONTENT', params)
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });

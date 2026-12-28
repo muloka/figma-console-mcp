@@ -84,6 +84,15 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		what: "Copying a variant into its set (variantName) needs",
 		when: (params) => params.variantName !== undefined,
 	},
+	{
+		method: "SET_TEXT_CONTENT",
+		needs: 5,
+		// An older one writes the text first, also when it's the same, which
+		// takes the formatting off parts of it. It uses Regular for a style it
+		// can't find, and calls all of it a success.
+		what: "Setting a font or a size needs",
+		when: (params) => params.fontFamily !== undefined || params.fontStyle !== undefined || params.fontSize !== undefined,
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */

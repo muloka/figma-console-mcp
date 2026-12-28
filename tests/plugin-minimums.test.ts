@@ -110,6 +110,9 @@ const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
 	["DELETE_NODE with deleteComponents", "DELETE_NODE", { nodeId: "1:2", deleteComponents: true }, 5],
 	["CLONE_NODE with variantName", "CLONE_NODE", { nodeId: "1:2", variantName: "State=a" }, 5],
 	["CLONE_NODE with an empty variantName", "CLONE_NODE", { nodeId: "1:2", variantName: "" }, 5],
+	["SET_TEXT_CONTENT with fontStyle", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x", fontStyle: "Bold" }, 5],
+	["SET_TEXT_CONTENT with fontFamily", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x", fontFamily: "Inter" }, 5],
+	["SET_TEXT_CONTENT with fontSize", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x", fontSize: 12 }, 5],
 ];
 const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
@@ -121,6 +124,7 @@ const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["RESET_SLOT by ID, with a name beside it", "RESET_SLOT", { slotId: "1:2", instanceId: "1:3", slotName: "Content" }],
 	["DELETE_COMPONENT_PROPERTY", "DELETE_COMPONENT_PROPERTY", { nodeId: "1:2", propertyName: "Content#1:3" }],
 	["CLONE_NODE", "CLONE_NODE", { nodeId: "1:2" }],
+	["SET_TEXT_CONTENT", "SET_TEXT_CONTENT", { nodeId: "1:2", text: "x" }],
 	["INSTANTIATE_COMPONENT", "INSTANTIATE_COMPONENT", { nodeId: "1:2", variant: { State: "a" } }],
 ];
 
@@ -203,11 +207,12 @@ describe("the real path", () => {
 	});
 });
 
-describe("the component tools on revision 4", () => {
+describe("the component and text tools on revision 4", () => {
 	it.each([
 		["figma_create_component_set", { componentIds: ["1:2", "1:3"] }, /^Making a component set needs revision 5 of the /],
 		["figma_delete_node", { nodeId: "1:2" }, /^Deleting a node needs revision 5 of the /],
 		["figma_clone_node", { nodeId: "1:2", variantName: "State=a" }, /^Copying a variant into its set \(variantName\) needs revision 5 of the /],
+		["figma_set_text", { nodeId: "1:2", text: "x", fontStyle: "Bold" }, /^Setting a font or a size needs revision 5 of the /],
 	])("%s says so, and gives no other advice", async (tool, args, start) => {
 		const s = serverWith({ A: { revision: 4 } });
 		const server = new McpServer({ name: "t", version: "0" });
@@ -216,6 +221,17 @@ describe("the component tools on revision 4", () => {
 		expect(reply.isError).toBe(true);
 		expect(JSON.parse(reply.content[0].text)).toEqual({ error: expect.stringMatching(start) });
 		expect(s.sent).toEqual([]);
+	});
+
+	it("setting only the text is sent on revision 4, without the options it doesn't have", async () => {
+		const s = serverWith({ A: { revision: 4 } });
+		const server = new McpServer({ name: "t", version: "0" });
+		registerWriteTools(server, async (fileKey?: string) => new WebSocketConnector(s.server, fileKey));
+		const call = (server as any)._registeredTools.figma_set_text.handler({ nodeId: "1:2", text: "x" });
+		await new Promise((r) => setImmediate(r));
+		s.answer({ success: true, node: { id: "1:2" } });
+		expect(JSON.parse((await call).content[0].text)).toEqual({ success: true, message: "Text content updated", node: { id: "1:2" } });
+		expect(s.sent[0].params).toEqual({ nodeId: "1:2", text: "x" });
 	});
 
 	it("a plain copy is sent on revision 4", async () => {

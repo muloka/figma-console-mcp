@@ -262,44 +262,153 @@ function hexToFigmaRGB(hex) {
   return { r: r, g: g, b: b, a: a };
 }
 
-// Build the ordered list of font-style names to try for a requested style.
-// Figma style names are exact and space-sensitive: Inter's semibold is
-// "Semi Bold" (with a space), not "SemiBold". We try the value as-is first
-// (some families legitimately use no-space names), then a space-normalized
-// variant, then a space-collapsed variant.
-function normalizeFontStyleVariants(style) {
-  var variants = [];
-  function push(v) { if (v && variants.indexOf(v) === -1) variants.push(v); }
-  push(style);
-  push(String(style).replace(/([a-z])([A-Z])/g, '$1 $2')); // "SemiBold" -> "Semi Bold"
-  push(String(style).replace(/\s+/g, ''));                   // "Semi Bold" -> "SemiBold"
-  return variants;
+// text-format:begin
+// Fonts, sizes and text styles for setting text (#81). Everything that can be
+// refused is found out before the first write.
+
+/** The parts of a text that look the same throughout, in order. An empty text has one, and Figma's own list has none. */
+function textParts(node) {
+  if (node.characters === '') {
+    return [{ start: 0, end: 0, fontName: node.fontName, fontSize: node.fontSize, textStyleId: node.textStyleId }];
+  }
+  return node.getStyledTextSegments(['fontName', 'fontSize', 'textStyleId']);
 }
 
-// Load a font, tolerating common style-name variants. A wrong style name
-// otherwise fails (often silently), leaving wrong typography with no error.
-// Falls back to "Regular" so a bad weight degrades gracefully, and throws a
-// clear, actionable error only if nothing loads.
-async function loadFontWithFallback(family, requestedStyle) {
-  var style = requestedStyle || 'Regular';
-  var attempts = normalizeFontStyleVariants(style);
-  for (var i = 0; i < attempts.length; i++) {
-    try {
-      var fontName = { family: family, style: attempts[i] };
-      await figma.loadFontAsync(fontName);
-      return fontName;
-    } catch (e) { /* try next variant */ }
-  }
+/** What setting text can change or go by, to see whether an edit came in while the fonts loaded. */
+function textState(node) {
+  return JSON.stringify([node.characters, textParts(node)]);
+}
+
+/** True for the same family and style. A variable font's axis values don't count: a caller can't ask for them. */
+function sameFont(a, b) {
+  return a.family === b.family && a.style === b.style;
+}
+
+function looseFontName(name) {
+  return name.toLowerCase().replace(/[\s_-]/g, '');
+}
+
+/**
+ * Loads `family` in `style` and returns its name as Figma has it. "Semibold"
+ * finds "Semi Bold". A style the family lacks is refused, unless the caller
+ * asked only for the family: then Regular does, and `fallbacks` gets
+ * `{ font, text }`. `listFonts` gives the fonts this computer has.
+ */
+async function loadNamedFont(family, style, styleGiven, fallbacks, listFonts) {
   try {
-    var fallback = { family: family, style: 'Regular' };
-    await figma.loadFontAsync(fallback);
-    return fallback;
+    await figma.loadFontAsync({ family: family, style: style });
+    return { family: family, style: style };
+  } catch (e) { /* not a name Figma has: look for it below */ }
+
+  var all = await listFonts();
+  var wanted = all.find(function(font) { return font.family === family; }) ||
+    all.find(function(font) { return looseFontName(font.family) === looseFontName(family); });
+  if (!wanted) throw new Error('No font family is called "' + family + '" here, so nothing was changed.');
+  var fonts = all.filter(function(font) { return font.family === wanted.family; });
+  var styles = ' Its styles: ' + fonts.map(function(font) { return font.style; }).join(', ') + '.';
+  var found = fonts.find(function(font) { return font.style === style; }) ||
+    fonts.find(function(font) { return looseFontName(font.style) === looseFontName(style); });
+  if (!found && !styleGiven) {
+    found = fonts.find(function(font) { return font.style === 'Regular'; });
+    if (found) fallbacks.push({ font: found, text: '"' + wanted.family + '" has no style "' + style + '", so its Regular was used.' + styles });
+  }
+  if (!found) throw new Error('"' + wanted.family + '" has no style "' + style + '", so nothing was changed.' + styles);
+  await loadOwnFont(found);
+  return { family: found.family, style: found.style };
+}
+
+async function loadOwnFont(font) {
+  try {
+    await figma.loadFontAsync(font);
   } catch (e) {
-    throw new Error('Could not load font "' + family + ' ' + style + '". Tried: ' +
-      attempts.join(', ') + ', Regular. Check the family name and that the weight exists ' +
-      '(Figma styles are space-sensitive, e.g. "Semi Bold" not "SemiBold").');
+    throw new Error('"' + font.family + ' ' + font.style + '" can\'t be loaded, so nothing was changed: ' +
+      (e && e.message ? e.message : String(e)) + '. figma_set_text can give it another font, with fontFamily and fontStyle.');
   }
 }
+
+/**
+ * Loads the fonts a text will have, and returns a function from a part to its
+ * font: the one asked for, or the part's own where `family` and `style` are
+ * undefined.
+ */
+async function loadTextFonts(node, family, style, fallbacks) {
+  var now = [];
+  textParts(node).forEach(function(part) {
+    if (!now.some(function(font) { return sameFont(font, part.fontName); })) now.push(part.fontName);
+  });
+  var families = now.map(function(font) { return font.family; }).filter(function(name, i, all) { return all.indexOf(name) === i; });
+  if (style !== undefined && family === undefined && families.length > 1) {
+    throw new Error('This text uses several font families (' + families.join(', ') + '), so fontStyle needs a fontFamily with it. Nothing was changed.');
+  }
+  var listed = null;
+  var listFonts = async function() {
+    if (!listed) listed = (await figma.listAvailableFontsAsync()).map(function(font) { return font.fontName; });
+    return listed;
+  };
+  var next = [];
+  for (var i = 0; i < now.length; i++) {
+    if (family === undefined && style === undefined) {
+      await loadOwnFont(now[i]);
+      next.push(now[i]);
+    } else {
+      next.push(await loadNamedFont(
+        family === undefined ? now[i].family : family,
+        style === undefined ? now[i].style : style,
+        style !== undefined, fallbacks, listFonts));
+    }
+  }
+  return function(part) {
+    return next[now.findIndex(function(font) { return sameFont(font, part.fontName); })];
+  };
+}
+
+/**
+ * Gives each part of a text its font or size, and leaves a part that has it:
+ * writing the same value again still takes the text style off. Adds `name` to
+ * `changed` with the first write, so that a later one that fails can say so.
+ */
+function formatParts(node, field, wanted, same, changed, name) {
+  textParts(node).forEach(function(part) {
+    var value = wanted(part);
+    if (same(part[field], value)) return;
+    // An empty text has no range to set.
+    if (part.end === 0) node[field] = value;
+    else if (field === 'fontName') node.setRangeFontName(part.start, part.end, value);
+    else node.setRangeFontSize(part.start, part.end, value);
+    if (changed.indexOf(name) === -1) changed.push(name);
+  });
+}
+
+/** The text styles a text uses: `{ id, label, whole }`, with the style's name when it can be read. */
+async function textStylesOn(node) {
+  var parts = textParts(node);
+  var ids = parts.map(function(part) { return part.textStyleId; }).filter(function(id, i, all) { return id && all.indexOf(id) === i; });
+  var styles = [];
+  for (var i = 0; i < ids.length; i++) {
+    var style = null;
+    try { style = await figma.getStyleByIdAsync(ids[i]); } catch (e) { /* its ID will do */ }
+    styles.push({
+      id: ids[i],
+      label: style ? '"' + style.name + '" (' + ids[i] + ')' : ids[i],
+      whole: parts.every(function(part) { return part.textStyleId === ids[i]; })
+    });
+  }
+  return styles;
+}
+
+/** One sentence for each of `stylesBefore` that no part of the text uses any more. */
+function lostStyles(node, stylesBefore) {
+  var parts = textParts(node);
+  // All the parts that use one style have its font and size, so they lose it together.
+  return stylesBefore.filter(function(style) {
+    return !parts.some(function(part) { return part.textStyleId === style.id; });
+  }).map(function(style) {
+    return style.whole
+      ? 'This layer no longer uses the text style ' + style.label + '.'
+      : 'The text style ' + style.label + ' is gone from the part of this text that used it.';
+  });
+}
+// text-format:end
 
 // Pre-load every font used by a node's text descendants in ONE pass. Mutating
 // a text node in dynamic-page mode throws unless its font is loaded first;
@@ -4191,6 +4300,8 @@ function tokenRoleOf(name, roles) {
   // SET_TEXT_CONTENT - Set text on a text node
   // ============================================================================
   async function handleSetTextContent(msg) {
+    var changed = [];
+    var stylesBefore = [];
     try {
       console.log('🌉 [Desktop Bridge] Setting text content on node:', msg.nodeId);
 
@@ -4205,30 +4316,41 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node must be a TEXT node. Got: ' + node.type);
       }
 
-      // Load the font(s) first — mutating text in dynamic-page mode requires it.
-      // If the caller requested a new family/style, load that (tolerating
-      // "SemiBold" vs "Semi Bold"); otherwise load the node's existing font(s),
-      // which also handles mixed-font nodes that the old single loadFontAsync
-      // call would have crashed on.
-      if (msg.fontFamily || msg.fontStyle) {
-        var currentFont = (node.fontName && node.fontName !== figma.mixed)
-          ? node.fontName
-          : { family: 'Inter', style: 'Regular' };
-        var targetFamily = msg.fontFamily || currentFont.family;
-        var targetStyle = msg.fontStyle || currentFont.style;
-        await loadFontsForNode(node); // existing runs, so setting characters is safe
-        var loadedFont = await loadFontWithFallback(targetFamily, targetStyle);
-        node.characters = msg.text;
-        node.fontName = loadedFont;
-      } else {
-        await loadFontsForNode(node);
-        node.characters = msg.text;
-      }
+      var before = textState(node);
+      var fallbacks = [];
+      var fontOf = await loadTextFonts(node, msg.fontFamily, msg.fontStyle, fallbacks);
+      stylesBefore = await textStylesOn(node);
 
-      // Apply font properties if specified
-      if (msg.fontSize) {
-        node.fontSize = msg.fontSize;
+      // Nothing is awaited from here on, so no edit can come in between. One
+      // that came in until now stays.
+      if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
+      if (textState(node) !== before) throw new Error('The text changed while this was getting ready, so nothing was changed. Try again.');
+
+      // The font goes first: that way a text in a font this computer lacks can
+      // be given another one.
+      formatParts(node, 'fontName', fontOf, sameFont, changed, 'font');
+      if (node.characters !== msg.text) {
+        var textBefore = node.characters;
+        node.characters = msg.text;
+        if (node.characters === textBefore) {
+          throw new Error('Figma left the text as it was. When a property of an instance sets this text, use figma_set_instance_properties.');
+        }
+        changed.push('text');
       }
+      if (msg.fontSize !== undefined) formatParts(node, 'fontSize', function() { return msg.fontSize; }, Object.is, changed, 'size');
+
+      var fonts = [];
+      var fontSizes = [];
+      textParts(node).forEach(function(part) {
+        if (!fonts.some(function(font) { return sameFont(font, part.fontName); })) fonts.push({ family: part.fontName.family, style: part.fontName.style });
+        if (fontSizes.indexOf(part.fontSize) === -1) fontSizes.push(part.fontSize);
+      });
+      // New text can drop the part that got Regular.
+      var warnings = fallbacks.filter(function(fallback) {
+        return fonts.some(function(font) { return sameFont(font, fallback.font); });
+      }).map(function(fallback) { return fallback.text; }).filter(function(text, i, all) {
+        return all.indexOf(text) === i;
+      }).concat(lostStyles(node, stylesBefore));
 
       console.log('🌉 [Desktop Bridge] Text content set');
 
@@ -4236,11 +4358,18 @@ function tokenRoleOf(name, roles) {
         type: 'SET_TEXT_CONTENT_RESULT',
         requestId: msg.requestId,
         success: true,
-        node: { id: node.id, name: node.name, characters: node.characters }
+        node: { id: node.id, name: node.name, characters: node.characters, fonts: fonts, fontSizes: fontSizes, changed: changed },
+        warnings: warnings.length ? warnings : undefined
       });
 
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);
+      if (changed.length) {
+        var had = ['The ' + changed.join(' and ') + ' had already changed, at least in part.'];
+        // Reading the text can be what failed, and the reply has to go out.
+        try { had = had.concat(lostStyles(node, stylesBefore)); } catch (e) { /* the first sentence will do */ }
+        errorMsg += ' (' + had.join(' ') + ')';
+      }
       console.error('🌉 [Desktop Bridge] Set text content error:', errorMsg);
       figma.ui.postMessage({
         type: 'SET_TEXT_CONTENT_RESULT',

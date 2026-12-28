@@ -2735,20 +2735,25 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_set_text",
 		{
-			description: "Set the text content of a text node. Optionally adjust font size and the font family/style. Font style names are space-sensitive ('Semi Bold', not 'SemiBold'), but this tool auto-corrects common no-space variants and falls back gracefully — so you don't need raw figma_execute to change typography.",
+			description: "Set the text of a text node, and optionally its font size, family and style. " +
+				"What already matches is left alone, so pass the text it has to change only the font or size. New text drops formatting on parts of the old one. " +
+				"A font style the family doesn't have is refused before anything changes, and the error lists the ones it has. " +
+				"The reply gives the fonts and sizes the text now has (fonts, fontSizes), what was written (changed), and warnings: a text style this took off the layer, or a style the new family lacks.",
 			inputSchema: z.object({
 				nodeId: z.string().describe("The text node ID"),
 				text: z.string().describe("The new text content"),
-				fontSize: z.number().optional().describe("Optional font size to set"),
+				fontSize: z.number().min(1).optional().describe("Optional font size to set"),
 				fontFamily: z
 					.string()
+					.min(1)
 					.optional()
-					.describe("Optional font family to apply (e.g., 'Inter')"),
+					.describe("Optional font family to apply (e.g., 'Inter'). Without fontStyle, each part keeps its style, or gets Regular where the family lacks it, with a warning."),
 				fontStyle: z
 					.string()
+					.min(1)
 					.optional()
 					.describe(
-						"Optional font style/weight to apply (e.g., 'Bold', 'Semi Bold'). No-space variants like 'SemiBold' are auto-corrected.",
+						"Optional font style/weight to apply (e.g., 'Bold', 'Semi Bold'). Case, spaces and hyphens don't matter. Text in several families needs fontFamily too.",
 					),
 				fileKey: fileKeyArg,
 			}),
@@ -2756,13 +2761,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		async ({ nodeId, text, fontSize, fontFamily, fontStyle, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector(fileKey);
-				const result = await connector.setTextContent(
-					nodeId,
-					text,
-					fontSize || fontFamily || fontStyle
-						? { fontSize, fontFamily, fontStyle }
-						: undefined,
-				);
+				const result = await connector.setTextContent(nodeId, text, { fontSize, fontFamily, fontStyle });
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to set text");
@@ -2775,8 +2774,11 @@ After instantiating components, use figma_take_screenshot to verify the result l
 							text: JSON.stringify(
 								{
 									success: true,
-									message: "Text content updated",
+									message: result.node?.changed?.length === 0
+										? "Nothing to change: the text, font and size already match"
+										: "Text content updated",
 									node: result.node,
+									warnings: result.warnings,
 								},
 							),
 						},
@@ -2784,15 +2786,13 @@ After instantiating components, use figma_take_screenshot to verify the result l
 				};
 			} catch (error) {
 				logger.error({ error }, "Failed to set text content");
-				const errorText = error instanceof Error ? error.message : String(error);
 				return {
 					content: [
 						{
 							type: "text" as const,
 							text: JSON.stringify(
 								{
-									error: errorText,
-									hint: hintUnlessDeleted(errorText, "Make sure the node is a TEXT node"),
+									error: error instanceof Error ? error.message : String(error),
 								},
 							),
 						},
