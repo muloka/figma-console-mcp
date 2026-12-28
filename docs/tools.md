@@ -264,31 +264,28 @@ figma_clear_console()
 
 ### `figma_take_screenshot`
 
-Capture screenshots of Figma UI.
+Export an image of a layer or of the page. It uses the plugin when it's connected, and the REST API otherwise.
 
 **Usage:**
 ```javascript
 figma_take_screenshot({
-  target: 'plugin',           // 'plugin', 'full-page', or 'viewport'
-  format: 'png',              // 'png' or 'jpeg'
-  quality: 90,                // JPEG quality 0-100 (default: 90)
-  filename: 'my-screenshot'   // Optional filename
+  nodeId: '123:456',   // Optional: which layer
+  scale: 2,            // 0.01 to 4 (default: 2)
+  format: 'png'        // 'png', 'jpg', 'svg' or 'pdf' (default: 'png')
 })
 ```
 
 **Parameters:**
-- `target` (optional): What to screenshot
-  - `'plugin'`: Just the plugin UI (default)
-  - `'full-page'`: Entire scrollable page
-  - `'viewport'`: Current visible viewport
-- `format` (optional): Image format (default: 'png')
-- `quality` (optional): JPEG quality 0-100 (default: 90)
-- `filename` (optional): Custom filename
+- `nodeId` (optional): The layer to export. Left out, it's the one the open file's URL points to, or else the page.
+- `scale` (optional): Image scale, 0.01 to 4 (default: 2)
+- `format` (optional): `'png'` (default), `'jpg'`, `'svg'` or `'pdf'`. PDF always goes through the REST API.
 - `fileKey` (optional): Capture from this connected file instead of the active one. A node that isn't in the file gets a clear error, not a 10 s connection error. `figma_capture_screenshot` takes `fileKey` the same way. With a `fileKey`, `figma_take_screenshot` can still render that same file through the REST API when a token is set and the plugin fails (or for PDF); it never renders the active file.
 
 **Returns:**
-- Screenshot image
-- Metadata (dimensions, format, size)
+- The image, with its scale, format and size
+- `warnings`, when the layer isn't drawn
+
+**A blank image:** *Fork addition, from plugin revision 5.* Figma exports a layer that's hidden, or inside something hidden or at 0 opacity, as a blank image and calls that a success. The reply then has a warning that names what hides it: `"Badge" (1:2) is inside "Card" (1:1), which is hidden, so the image is blank.` When nothing above the layer explains why Figma draws nothing for it, the warning says the image may be blank. `figma_capture_screenshot` warns in the same way.
 
 ---
 
@@ -821,6 +818,8 @@ figma_rename_node({
 - `figma_create_component_set`, which needs revision 5. When it fails, an older plugin can leave components renamed and copies on the page.
 - `figma_delete_node`, which needs revision 5. An older plugin deletes a frame with main components in it, and their instances become plain frames, without a word.
 - `figma_clone_node` with `variantName`, which needs revision 5. An older plugin ignores the name and leaves the copy outside the set. Without `variantName` it runs as before.
+- `figma_set_text` with `fontFamily`, `fontStyle` or `fontSize`, which needs revision 5. An older plugin uses Regular for a style it can't find, and drops the formatting on parts of the text, without a word. With only `text` it runs as before.
+- `figma_resize_node` without `height`, which needs revision 5. An older plugin only passes on Figma's error about the missing height. With both sizes it runs as before.
 
 Every other command runs as before.
 
@@ -890,6 +889,7 @@ On a plugin older than revision 5, one undo can take back everything Toko Relay 
 - A reply with `scriptRan: true` means the script's changes are in the file, so don't run it again. `resultAnalysis.warning` flags values that came back as `{ id }` only.
 - A reply with `outcomeUnknown: true` means the connection to Toko Relay was replaced or lost while the script ran, so the script may have run. Check the file before running it again. See "Cancelled commands" in [Targeting a file](#targeting-a-file-filekey).
 - `await` everything the script starts, so the whole call is one undo step. See [Undo](#undo).
+- `figma.skipInvisibleInstanceChildren` lasts for one script: afterwards it goes back to what it was when the plugin started (*from plugin revision 5*). So set it in each script that wants it. While two scripts run at once, one can see the other's value, or lose its own when the other ends.
 
 **Usage:**
 ```javascript
@@ -1911,7 +1911,7 @@ When the component already has a slot property called `propertyName`, the frame 
 
 ### `figma_set_description`
 
-Add or update a description on a component, component set, or style.
+Add or update the description of a component or component set. Other layers and styles aren't supported.
 
 **When to Use:**
 - Documenting components for developers
@@ -1922,16 +1922,27 @@ Add or update a description on a component, component set, or style.
 ```javascript
 figma_set_description({
   nodeId: "123:456",
-  description: "Primary action button. Use for main CTAs.\n\n**Variants:**\n- Size: Small, Medium, Large\n- State: Default, Hover, Pressed, Disabled"
+  description: "Primary action button. Use for main CTAs."
+})
+
+// With formatting
+figma_set_description({
+  nodeId: "123:456",
+  description: "Primary action button",
+  descriptionMarkdown: "Primary action button.\n\n**Variants:**\n- Size\n    - Small\n    - Large"
 })
 ```
 
 **Parameters:**
-- `nodeId` (required): Node ID of component/style to document
-- `description` (required): Description text (supports markdown)
+- `nodeId` (required): The component or component set
+- `description` (required): Plain text
+- `descriptionMarkdown` (optional): Markdown, which takes the place of `description`: Figma keeps one text and makes the plain one from it. An empty one counts as left out.
+
+**What Figma changes:** *Fork addition, from plugin revision 5.* Figma flattens a list nested by 2 spaces, so nest by 4. It also escapes a `*` with a space on both sides. The reply has the markdown as Figma kept it, and a warning when that isn't what was sent.
 
 **Returns:**
-- Confirmation with updated node info
+- `node`: `id`, `name`, `description` and `descriptionMarkdown`, as Figma has them now
+- `warnings`, when Figma changed the markdown
 
 **Note:** Descriptions appear in Figma's Dev Mode for developers.
 
@@ -1941,7 +1952,7 @@ figma_set_description({
 
 ### `figma_resize_node`
 
-Resize a node to specific dimensions.
+Resize a node.
 
 **Usage:**
 ```javascript
@@ -1950,7 +1961,25 @@ figma_resize_node({
   width: 200,
   height: 100
 })
+
+// Only the width
+figma_resize_node({
+  nodeId: "123:456",
+  width: 200
+})
 ```
+
+**Parameters:**
+- `nodeId` (required): The node to resize
+- `width` (required): New width in pixels
+- `height` (optional): New height in pixels. Left out, the layer keeps the height it has.
+- `withConstraints` (optional): Whether the layers inside follow their constraints (default: `true`)
+
+**Text without a height:** *Fork addition, from plugin revision 5.* Text that sets its own height goes on doing so: it wraps at the new width, and its height follows. Text that also set its own width now has a fixed one. Text in a fixed box keeps its box. Wrapping needs the text's fonts, so when this computer lacks one, the resize is refused before anything changes.
+
+**Returns:**
+- `node`: `id` and `name`, and the `width` and `height` it ended up with. They can differ from what was asked for.
+- `node.sizingChanged`, when the resize changed how the layer sizes itself: a list of `{ mode, from, to }`, such as `{ mode: "layoutSizingHorizontal", from: "FILL", to: "FIXED" }`. Figma does this in a drag too. It isn't put back, because the call asked for a size.
 
 ---
 
@@ -2044,15 +2073,48 @@ Renaming a main component's slot also renames its `SLOT` property, in every vari
 
 ### `figma_set_text`
 
-Set the text content of a text node.
+Set the text of a text layer, and optionally its font and size.
 
 **Usage:**
 ```javascript
 figma_set_text({
   nodeId: "123:456",
-  characters: "Hello World"
+  text: "Hello World"
+})
+
+// Only the font and size: pass the text it has
+figma_set_text({
+  nodeId: "123:456",
+  text: "Hello World",
+  fontStyle: "Semi Bold",
+  fontSize: 24
 })
 ```
+
+**Parameters:**
+- `nodeId` (required): The text layer
+- `text` (required): Its text
+- `fontSize` (optional): 1 or more
+- `fontFamily` (optional): Such as `"Inter"`. Without `fontStyle`, each part of the text keeps its style. A part whose style the new family lacks gets Regular, with a warning.
+- `fontStyle` (optional): Such as `"Bold"`. Without `fontFamily`, the text keeps its family.
+
+**Finding the font:** *Fork behaviour, from plugin revision 5.* Case, spaces, hyphens and underscores don't matter, so `"Semibold"` finds Inter's `Semi Bold`. An exact name comes first. The font is found before anything changes, and the call is refused, with the text as it was, when:
+- the family isn't on this computer, or doesn't have the style. The error lists the styles it has;
+- the text uses several families and only `fontStyle` is given. Pass `fontFamily` too;
+- the text's own font isn't on this computer. Pass a `fontFamily` and `fontStyle` that are;
+- somebody edited the text while the fonts loaded. Try again.
+
+**What it changes:** only what differs. Text, a font or a size that already matches isn't written, because writing the same value again would still take a text style off. New text drops formatting on parts of the old one, such as a bold word or a link: that's how Figma does it.
+
+**Text styles:** a new font or size takes the text style off the parts it changes. New text on its own can take off a style that only a part of the old text had. The warning names each style that's gone, with its ID.
+
+**In an instance:** if Figma leaves a text as it was, which can happen when a component property sets it, the error says so. Use `figma_set_instance_properties` for that text.
+
+**Returns:**
+- `node`: `id`, `name`, `characters`, the `fonts` and `fontSizes` the text now has, and `changed`: which of `font`, `text` and `size` were written
+- `warnings`, for a text style that's gone, or a part that got Regular
+
+When a later step fails, the error says what had already changed. One undo takes it back.
 
 ---
 
@@ -2093,10 +2155,24 @@ Create a child node inside a parent.
 ```javascript
 figma_create_child({
   parentId: "123:456",
-  type: "FRAME",
-  name: "New Frame"
+  nodeType: "FRAME",
+  properties: { name: "New Frame", width: 320, height: 200 }
+})
+
+// Text that wraps at 240 px
+figma_create_child({
+  parentId: "123:456",
+  nodeType: "TEXT",
+  properties: { text: "A longer paragraph…", width: 240 }
 })
 ```
+
+**Parameters:**
+- `parentId` (required): The parent
+- `nodeType` (required): `RECTANGLE`, `ELLIPSE`, `FRAME`, `TEXT`, `LINE`, `POLYGON`, `STAR` or `VECTOR`
+- `properties` (optional): `name`, `x`, `y`, `width`, `height`, `fills` (solid colors as hex strings), and `text` for a `TEXT` node
+
+**How a text is sized:** *Fork behaviour, from plugin revision 5.* With only a `width`, it wraps at that width and is as tall as its text, also when the text changes later. With a `height`, it's a fixed box. With neither, it's as wide and as tall as its text.
 
 ---
 
@@ -2760,7 +2836,7 @@ figma_get_annotation_categories()
 
 ### `figma_set_image_fill`
 
-Set an image fill on one or more Figma nodes. Accepts base64-encoded image data or an absolute file path.
+Set an image fill on one or more Figma nodes, from base64-encoded image data.
 
 **Mode:** Local
 
@@ -2771,30 +2847,23 @@ Set an image fill on one or more Figma nodes. Accepts base64-encoded image data 
 
 **Usage:**
 ```javascript
-// Base64 image data
 figma_set_image_fill({
   nodeIds: ["123:456", "789:012"],
   imageData: "iVBORw0KGgo...",  // base64-encoded PNG or JPEG
   scaleMode: "FILL"
 })
-
-// File path
-figma_set_image_fill({
-  nodeIds: ["123:456"],
-  imageData: "/tmp/hero-image.jpg",
-  scaleMode: "FIT"
-})
 ```
 
 **Parameters:**
 - `nodeIds` (required): Array of node IDs to apply the image fill to
-- `imageData` (required): Base64-encoded image data (JPEG/PNG), or an absolute file path starting with `/`
+- `imageData` (required): Base64-encoded image data (JPEG/PNG), at most 4096 px wide and 4096 px tall. Figma takes no larger ones: the error says so, and nothing changes.
 - `scaleMode` (optional): How the image fills the node — `"FILL"` (default), `"FIT"`, `"CROP"`, or `"TILE"`
 
 **Returns:**
 - `imageHash`: Figma's internal hash for the created image
-- `updatedCount`: Number of nodes successfully updated
+- `message`: How many nodes have the image now
 - `nodes`: Array of updated node IDs and names
+- `warnings`: Nodes that were skipped, and why
 
 ---
 
@@ -2870,7 +2939,7 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 
 | Rule | Severity | Level | Description |
 |------|----------|-------|-------------|
-| `wcag-contrast` | critical | AA | Text contrast below 4.5:1 (3:1 for large text ≥24px or ≥18.5px bold) |
+| `wcag-contrast` | critical | AA | Text contrast below 4.5:1 (3:1 for large text ≥24px or ≥18.66px bold, which is weight 700 or more) |
 | `wcag-non-text-contrast` | critical | AA | UI component/graphical object below 3:1 against background. A control passes when either its fill or its border reaches 3:1 |
 | `wcag-color-only` | critical | A | Information conveyed only through color (no icon/border indicator). Compares each error, warning or success variant with the set's closest neutral one, named in `comparedWith` |
 | `wcag-target-size` | critical | AA | Interactive elements smaller than 24x24px. A small target passes when it is spaced at least 24px from other targets (WCAG 2.5.8's spacing exception); group containers aren't targets |

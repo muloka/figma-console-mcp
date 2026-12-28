@@ -2982,7 +2982,7 @@ function tokenRoleOf(name, roles) {
   }
 
   // ============================================================================
-  // SET_NODE_DESCRIPTION - Set description on component/style
+  // SET_NODE_DESCRIPTION - Set the description of a component or component set
   // ============================================================================
   async function handleSetNodeDescription(msg) {
     try {

@@ -161,10 +161,10 @@ figma_get_console_logs({ level: 'warn' })    // warnings only
 **Possible causes:**
 
 1. The node ID is out of date, for example because the node was deleted and recreated.
-2. The node is hidden or off the canvas.
+2. The node is hidden, or inside something hidden or at 0 opacity. The reply's `warnings` name what hides it (from plugin revision 5). Show that layer, then take the screenshot again.
 3. The plugin is connected to a different file.
 
-**Fix:** look the node up again before taking the screenshot:
+**Fix:** without a warning in the reply, look the node up again before taking the screenshot:
 
 ```
 figma_search_components({ query: 'YourComponent' })
