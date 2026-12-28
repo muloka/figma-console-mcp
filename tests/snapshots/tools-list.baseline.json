@@ -1951,7 +1951,7 @@
   },
   {
     "name": "figma_clone_node",
-    "description": "Duplicate a node. The clone is placed at a slight offset from the original.",
+    "description": "Duplicate a node. The copy goes on the page that's open in Figma, with the original's x and y; the reply has its parentId. A copy of a variant is a component of its own, outside the set, and its layers lose their links to the set's properties. To make a new variant, pass variantName: the copy then goes into the set, below the other variants, with its links and slots.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1959,6 +1959,10 @@
         "nodeId": {
           "type": "string",
           "description": "The node ID to clone"
+        },
+        "variantName": {
+          "description": "Only for a variant: makes the copy a new variant of the same set, with this name, such as 'Size=S, State=Pressed'. Give each of the set's properties a value; a new value is fine, but the combination can't be one the set has. figma_arrange_component_set lays the set out again afterwards.",
+          "type": "string"
         },
         "fileKey": {
           "description": "Run in this file (its fileKey, as figma_list_open_files reports it) instead of the active file. Fails if the Toko Relay plugin is not connected in that file; never falls back to the active file. Ignores the active file and the target lock. Leave it out to use the active file.",

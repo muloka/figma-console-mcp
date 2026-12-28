@@ -77,6 +77,13 @@ export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
 		// frames, without a word. The server can't tell which nodes hold one.
 		what: "Deleting a node needs",
 	},
+	{
+		method: "CLONE_NODE",
+		needs: 5,
+		// An older one ignores the name, and leaves a copy outside the set.
+		what: "Copying a variant into its set (variantName) needs",
+		when: (params) => params.variantName !== undefined,
+	},
 ];
 
 /** Every refusal has this just before the file's name, so nothing in the name can hide it. */

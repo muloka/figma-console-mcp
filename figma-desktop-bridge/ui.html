@@ -968,8 +968,8 @@
     };
 
     // Clone a node
-    window.cloneNode = (nodeId) => {
-      return window.sendPluginCommand('CLONE_NODE', { nodeId: nodeId })
+    window.cloneNode = (nodeId, variantName) => {
+      return window.sendPluginCommand('CLONE_NODE', { nodeId: nodeId, variantName: variantName })
         .catch(function(err) { return { success: false, error: err.message || String(err) }; });
     };
 
@@ -1162,7 +1162,7 @@
         'MOVE_NODE': function(params) { return window.moveNode(params.nodeId, params.x, params.y); },
         'SET_NODE_OPACITY': function(params) { return window.setNodeOpacity(params.nodeId, params.opacity); },
         'SET_NODE_CORNER_RADIUS': function(params) { return window.setNodeCornerRadius(params.nodeId, params.radius); },
-        'CLONE_NODE': function(params) { return window.cloneNode(params.nodeId); },
+        'CLONE_NODE': function(params) { return window.cloneNode(params.nodeId, params.variantName); },
         'DELETE_NODE': function(params) { return window.deleteNode(params.nodeId, params.deleteComponents); },
         'RENAME_NODE': function(params) { return window.renameNode(params.nodeId, params.newName); },
         'SET_TEXT_CONTENT': function(params) { return window.setTextContent(params.nodeId, params.text, params); },

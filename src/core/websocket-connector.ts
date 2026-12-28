@@ -391,8 +391,8 @@ export class WebSocketConnector implements IFigmaConnector {
     return this.wsServer.sendCommand('SET_NODE_CORNER_RADIUS', { nodeId, radius });
   }
 
-  async cloneNode(nodeId: string): Promise<any> {
-    return this.wsServer.sendCommand('CLONE_NODE', { nodeId });
+  async cloneNode(nodeId: string, variantName?: string): Promise<any> {
+    return this.wsServer.sendCommand('CLONE_NODE', { nodeId, variantName });
   }
 
   async deleteNode(nodeId: string, deleteComponents?: boolean): Promise<any> {

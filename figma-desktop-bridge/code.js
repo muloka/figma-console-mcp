@@ -608,6 +608,52 @@ function sharedValues(a, b) {
 function sameValues(a, b) {
   return a.size === b.size && sharedValues(a, b) === a.size;
 }
+
+// The name for a copy of variant in set, from the one that was asked for, in the
+// original's order of properties. Throws when that isn't a new variant of the set.
+function newVariantName(variant, set, asked) {
+  var properties;
+  try {
+    var definitions = set.componentPropertyDefinitions;
+    properties = Object.keys(definitions).filter(function(key) { return definitions[key].type === 'VARIANT'; });
+  } catch (e) {
+    throw new Error('Figma finds errors in "' + set.name + '" (' + (e && e.message ? e.message : String(e)) + '), so nothing was copied.');
+  }
+  var own = Array.from((variantValues(variant.name) || new Map()).keys());
+  properties = own.filter(function(property) { return properties.indexOf(property) !== -1; })
+    .concat(properties.filter(function(property) { return own.indexOf(property) === -1; }));
+  var values = variantValues(asked);
+  if (!values || values.size !== properties.length || !properties.every(function(property) { return values.has(property); })) {
+    throw new Error('variantName "' + asked + '" has to give each property of "' + set.name + '" one value, as in "' +
+      properties.map(function(property) { return property + '=…'; }).join(', ') + '", so nothing was copied.');
+  }
+  var taken = set.children.find(function(other) {
+    var theirs = variantValues(other.name);
+    return theirs !== null && sameValues(theirs, values);
+  });
+  if (taken) throw new Error('"' + set.name + '" already has the variant "' + taken.name + '" (' + taken.id + '), so nothing was copied.');
+  return properties.map(function(property) { return property + '=' + values.get(property); }).join(', ');
+}
+
+// Links the layers in to, a copy of from, to the component properties that the
+// original's are linked to. Layers are matched by their place, since names can
+// repeat. A slot's own link makes the copy's frame a slot again. Figma refuses links
+// on what's inside a slot, and what's inside an instance is linked to that
+// instance's own component, so neither is gone into.
+function copyPropertyLinks(from, to, slotIds) {
+  var originals = from.children || [];
+  var copies = to.children || [];
+  if (originals.length !== copies.length) {
+    throw new Error('"' + from.name + '" has ' + originals.length + ' layers, and its copy ' + copies.length);
+  }
+  originals.forEach(function(original, i) {
+    var references = original.componentPropertyReferences || {};
+    if (Object.keys(references).some(function(field) { return references[field]; })) {
+      copies[i].componentPropertyReferences = references;
+    }
+    if (original.type !== 'INSTANCE' && slotIds.indexOf(original.id) === -1) copyPropertyLinks(original, copies[i], slotIds);
+  });
+}
 // component-sets:end
 
 // resolve-slot-node:begin
@@ -3849,6 +3895,7 @@ function tokenRoleOf(name, roles) {
   // CLONE_NODE - Clone/duplicate a node
   // ============================================================================
   async function handleCloneNode(msg) {
+    var unfinished = null; // { id, node }: a new variant that isn't complete yet
     try {
       console.log('🌉 [Desktop Bridge] Cloning node:', msg.nodeId);
 
@@ -3863,7 +3910,46 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node type ' + node.type + ' does not support cloning');
       }
 
-      var clonedNode = node.clone();
+      var set = isVariant(node) ? node.parent : null;
+      var warnings = [];
+      var clonedNode;
+      if (msg.variantName === undefined || msg.variantName === null) {
+        clonedNode = node.clone();
+        if (set) {
+          warnings.push('"' + node.name + '" is a variant, and its copy isn\'t: it\'s a component of its own, outside "' + set.name +
+            '", and its layers lost their links to the set\'s properties. For a new variant, delete the copy and call figma_clone_node again with variantName.');
+        }
+      } else {
+        // Everything that can refuse comes before the copy.
+        if (!set) throw new Error('variantName is for a copy of a variant, and "' + node.name + '" (' + node.type + ") isn't one, so nothing was copied.");
+        var newName = newVariantName(node, set, msg.variantName);
+        var defaultBefore = set.defaultVariant;
+        var slotIds = slotsIn(node).map(function(slot) { return slot.id; });
+        var bottom = Math.max.apply(null, set.children.map(function(variant) { return variant.y + variant.height; }));
+        var margin = Math.max(0, set.height - bottom);
+
+        // clone() puts the copy on the page and drops its links. They come back once
+        // it's in the set: outside it, a component doesn't have the set's properties.
+        clonedNode = node.clone();
+        unfinished = { id: clonedNode.id, node: clonedNode };
+        set.appendChild(clonedNode);
+        clonedNode.name = newName;
+        copyPropertyLinks(node, clonedNode, slotIds);
+        set.componentPropertyDefinitions; // throws when Figma finds errors in the set now
+        // Below every other variant, so that the default one stays the default. In a
+        // set with auto layout, Figma places it. The set grows last, so that a failure
+        // doesn't leave it taller.
+        if (set.layoutMode === 'NONE') {
+          clonedNode.x = node.x;
+          clonedNode.y = bottom + 20;
+          set.resizeWithoutConstraints(set.width, Math.max(set.height, clonedNode.y + clonedNode.height + margin));
+        }
+        var defaultNow = set.defaultVariant;
+        if (defaultNow.id !== defaultBefore.id) {
+          warnings.push('The default variant of "' + set.name + '" is now "' + defaultNow.name + '" (' + defaultNow.id + '). It was "' + defaultBefore.name + '" (' + defaultBefore.id + '). Figma takes the top-left one.');
+        }
+        unfinished = null;
+      }
 
       console.log('🌉 [Desktop Bridge] Node cloned:', clonedNode.id);
 
@@ -3871,11 +3957,20 @@ function tokenRoleOf(name, roles) {
         type: 'CLONE_NODE_RESULT',
         requestId: msg.requestId,
         success: true,
-        node: { id: clonedNode.id, name: clonedNode.name, x: clonedNode.x, y: clonedNode.y }
+        node: { id: clonedNode.id, name: clonedNode.name, x: clonedNode.x, y: clonedNode.y, parentId: clonedNode.parent ? clonedNode.parent.id : null },
+        warnings: warnings.length ? warnings : undefined
       });
 
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);
+      if (unfinished) {
+        try {
+          unfinished.node.remove();
+          errorMsg += ' (the copy was removed again)';
+        } catch (removeError) {
+          errorMsg += ' (the unfinished copy, ' + unfinished.id + ", couldn't be removed)";
+        }
+      }
       console.error('🌉 [Desktop Bridge] Clone node error:', errorMsg);
       figma.ui.postMessage({
         type: 'CLONE_NODE_RESULT',

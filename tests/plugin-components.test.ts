@@ -350,3 +350,153 @@ describe("figma_delete_node", () => {
 	});
 });
 
+describe("figma_clone_node", () => {
+	const clone = (t: Started, node: any, more = {}) => t.call("figma_clone_node", { nodeId: node.id, ...more });
+
+	/** "Card": two variants, each with a linked label in a frame, two layers of one name, a linked icon and a slot with a layer in it. */
+	async function card() {
+		const t = await start();
+		const icon = t.component("Icon");
+		t.rect("Dot", icon).componentPropertyReferences = { visible: icon.addComponentProperty("Dot", "BOOLEAN", true) };
+		const set = t.set("Card", ["Size=S, State=Rest", "Size=S, State=Pressed"]);
+		const label = set.addComponentProperty("Label", "TEXT", "Hi");
+		const shown = set.addComponentProperty("Shown", "BOOLEAN", true);
+		const swap = set.addComponentProperty("Icon", "INSTANCE_SWAP", icon.id);
+		let slotKey = "";
+		set.children.forEach((variant: any, i: number) => {
+			variant.y = i * 200;
+			const row = t.frame("Row", variant);
+			t.text("Label", row).componentPropertyReferences = { characters: label };
+			t.text("Label", row).componentPropertyReferences = { visible: shown };
+			const badge = icon.createInstance();
+			badge.put(variant);
+			badge.componentPropertyReferences = { mainComponent: swap };
+			// Bound in this run, so its object still reads FRAME
+			const area = t.frame("Content", variant);
+			t.rect("Placeholder", area);
+			slotKey ||= set.addComponentProperty("Content", "SLOT", "");
+			area.componentPropertyReferences = { slotContentId: slotKey };
+		});
+		set.resize(400, 324);
+		return { ...t, set, slotKey };
+	}
+	/** Each layer's links, by its place. */
+	const links = (node: any): unknown[] => (node.children ? node.children.map((c: any) => [c.name, { ...c.componentPropertyReferences }, c.type === "INSTANCE" ? [] : links(c)]) : []);
+
+	it("with variantName, the copy is a variant with the original's links and slot", async () => {
+		const t = await card();
+		const [rest, pressed] = t.set.children;
+		const reply = await clone(t, pressed, { variantName: "State=Hover,Size=S" });
+		expect(reply).toMatchObject({ isError: false, clonedNode: { name: "Size=S, State=Hover", parentId: t.set.id, x: 0, y: 320 } });
+		expect(reply).not.toHaveProperty("warnings");
+		const copy = t.set.children[2];
+		expect(copy.id).toBe(reply.clonedNode.id);
+		expect(links(copy)).toEqual(links(pressed));
+		expect(copy.findAllWithCriteria({ types: ["SLOT"] })).toHaveLength(1);
+		expect(t.set.defaultVariant).toBe(rest);
+		expect(t.set.height).toBe(320 + 100 + 24);
+	});
+
+	it("the copy goes below the lowest variant, whatever the layer order", async () => {
+		const t = await card();
+		const [first, second] = t.set.children;
+		[first.y, second.y] = [200, 0];
+		const reply = await clone(t, second, { variantName: "Size=S, State=Hover" });
+		expect(reply).toMatchObject({ isError: false, clonedNode: { y: 320 } });
+		expect(reply).not.toHaveProperty("warnings");
+		expect(t.set.defaultVariant).toBe(second);
+	});
+
+	it("without it, the reply says where the copy is and what it lost", async () => {
+		const t = await card();
+		const reply = await clone(t, t.set.children[0]);
+		expect(reply).toMatchObject({ isError: false, clonedNode: { parentId: t.page.id }, warnings: [expect.stringContaining('outside "Card"')] });
+		expect(t.set.children).toHaveLength(2);
+	});
+
+	it("another layer's copy has a parentId and no warning", async () => {
+		const t = await start();
+		const reply = await clone(t, t.rect("Box", t.frame("F")));
+		expect(reply).toMatchObject({ isError: false, clonedNode: { parentId: t.page.id } });
+		expect(reply).not.toHaveProperty("warnings");
+	});
+
+	it.each([
+		["", /has to give each property/],
+		["Hover", /has to give each property/],
+		["State=Hover", /Size=…, State=…/],
+		["Size=S, State=Hover, Tone=Dark", /has to give each property/],
+		["Size=S, State=a,b", /has to give each property/],
+		["State=Pressed, Size=S", /already has the variant "Size=S, State=Pressed"/],
+	])("variantName %j is refused before anything is copied", async (variantName, message) => {
+		const t = await card();
+		const expectUntouched = untouched(t);
+		expect(await clone(t, t.set.children[0], { variantName })).toMatchObject({ isError: true, error: expect.stringMatching(message) });
+		expectUntouched();
+	});
+
+	it("a set Figma finds errors in is refused before anything is copied", async () => {
+		const t = await start();
+		const set = t.set("Broken", ["Size=S", "Size=S"]);
+		const expectUntouched = untouched(t);
+		expect(await clone(t, set.children[0], { variantName: "Size=L" })).toMatchObject({ isError: true, error: expect.stringMatching(/finds errors in "Broken".*so nothing was copied/) });
+		expectUntouched();
+	});
+
+	it("a link left on a layer inside a slot isn't copied, since Figma refuses it there", async () => {
+		const t = await card();
+		const [slot] = t.set.children[0].findAllWithCriteria({ types: ["SLOT"] });
+		slot.children[0].refs = { visible: Object.keys(t.set.definitions)[1] };
+		expect(await clone(t, t.set.children[0], { variantName: "Size=S, State=Hover" })).toMatchObject({ isError: false });
+	});
+
+	it("variantName on something that isn't a variant is refused", async () => {
+		const t = await start();
+		const button = t.component("Button");
+		const expectUntouched = untouched(t);
+		expect(await clone(t, button, { variantName: "State=a" })).toMatchObject({ isError: true, error: expect.stringContaining("isn't one") });
+		expectUntouched();
+	});
+
+	it("a set with auto layout keeps its size, and Figma places the copy", async () => {
+		const t = await card();
+		t.set.layoutMode = "VERTICAL";
+		const { clonedNode } = await clone(t, t.set.children[0], { variantName: "Size=S, State=Hover" });
+		expect(t.set.children[2].id).toBe(clonedNode.id);
+		expect(t.set.height).toBe(324);
+	});
+
+	it("a new default variant is reported", async () => {
+		const t = await card();
+		t.set.layoutMode = "VERTICAL";
+		for (const variant of t.set.children) variant.y = 500;
+		const append = t.set.appendChild.bind(t.set);
+		t.set.appendChild = (copy: any) => {
+			append(copy);
+			copy.y = 0;
+		};
+		const reply = await clone(t, t.set.children[0], { variantName: "Size=S, State=Hover" });
+		expect(reply.warnings).toEqual([expect.stringContaining('The default variant of "Card" is now "Size=S, State=Hover"')]);
+	});
+
+	it("when Figma finds errors in the set with the copy in it, the copy goes and the set keeps its size", async () => {
+		const t = await card();
+		const before = t.picture();
+		const definitions = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(t.set), "componentPropertyDefinitions")!.get!;
+		Object.defineProperty(t.set, "componentPropertyDefinitions", {
+			configurable: true,
+			get: () => (t.set.children.length > 2 ? boom() : definitions.call(t.set)),
+		});
+		expect(await clone(t, t.set.children[0], { variantName: "Size=S, State=Hover" })).toMatchObject({ isError: true, error: "Figma said no (the copy was removed again)" });
+		expect(t.picture()).toBe(before);
+	});
+
+	it.each(["appendChild", "resizeWithoutConstraints"])("when %s fails, the copy goes", async (method) => {
+		const t = await card();
+		const before = t.picture();
+		t.set[method] = boom;
+		expect(await clone(t, t.set.children[0], { variantName: "Size=S, State=Hover" })).toMatchObject({ isError: true, error: "Figma said no (the copy was removed again)" });
+		expect(t.picture()).toBe(before);
+	});
+});
+

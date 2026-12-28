@@ -2566,16 +2566,20 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_clone_node",
 		{
-			description: "Duplicate a node. The clone is placed at a slight offset from the original.",
+			description: "Duplicate a node. The copy goes on the page that's open in Figma, with the original's x and y; the reply has its parentId. A copy of a variant is a component of its own, outside the set, and its layers lose their links to the set's properties. To make a new variant, pass variantName: the copy then goes into the set, below the other variants, with its links and slots.",
 			inputSchema: z.object({
 				nodeId: z.string().describe("The node ID to clone"),
+				variantName: z
+					.string()
+					.optional()
+					.describe("Only for a variant: makes the copy a new variant of the same set, with this name, such as 'Size=S, State=Pressed'. Give each of the set's properties a value; a new value is fine, but the combination can't be one the set has. figma_arrange_component_set lays the set out again afterwards."),
 				fileKey: fileKeyArg,
 			}),
 		},
-		async ({ nodeId, fileKey }) => {
+		async ({ nodeId, variantName, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector(fileKey);
-				const result = await connector.cloneNode(nodeId);
+				const result = await connector.cloneNode(nodeId, variantName);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to clone node");
@@ -2590,6 +2594,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									success: true,
 									message: "Node cloned",
 									clonedNode: result.node,
+									...(result.warnings ? { warnings: result.warnings } : {}),
 								},
 							),
 						},

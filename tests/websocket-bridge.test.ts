@@ -867,9 +867,9 @@ describe('WebSocketConnector', () => {
     });
 
     test('cloneNode sends correct command', async () => {
-      const result = await connector.cloneNode('node1');
+      const result = await connector.cloneNode('node1', 'State=a');
       expect(result.method).toBe('CLONE_NODE');
-      expect(result.params.nodeId).toBe('node1');
+      expect(result.params).toEqual({ nodeId: 'node1', variantName: 'State=a' });
     });
 
     test('deleteNode sends correct command', async () => {
