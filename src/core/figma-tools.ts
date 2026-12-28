@@ -3741,6 +3741,7 @@ export function registerFigmaAPITools(
 									node: result.image.node,
 									bounds: result.image.bounds,
 								},
+								warnings: result.warnings,
 								metadata: {
 									source: "plugin_export_async",
 									note: "Screenshot captured successfully. The image is included below for visual analysis. This shows the CURRENT plugin runtime state (guaranteed to reflect recent changes).",

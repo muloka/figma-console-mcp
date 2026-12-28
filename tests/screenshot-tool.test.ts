@@ -1,17 +1,27 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { childEnv, testRunMarker } from "./helpers/raw-stdio";
+import { loadJoined } from "./helpers/whole-window";
+
+/** What both plugin files answer when a hidden layer is captured. */
+async function blankAnswer(): Promise<unknown> {
+	const badge = { id: "5:6", type: "FRAME", name: "Badge", visible: false, absoluteRenderBounds: null, children: [], fills: [], exportAsync: async () => new Uint8Array(149) };
+	const { window } = await loadJoined({ ports: [9223], figma: { getNodeByIdAsync: async () => badge, base64Encode: () => "aGk=" } });
+	return (await window.command(9223, "CAPTURE_SCREENSHOT", { nodeId: "5:6" })).result;
+}
 
 describe("figma_take_screenshot over a fake bridge with two connected files", () => {
-	const out = JSON.parse(
-		execFileSync(process.execPath, ["--import", "tsx", "tests/helpers/screenshot-tool.ts", testRunMarker()], {
+	let out: any;
+	beforeAll(async () => {
+		const run = execFileSync(process.execPath, ["--import", "tsx", "tests/helpers/screenshot-tool.ts", testRunMarker()], {
 			cwd: join(__dirname, ".."),
-			env: childEnv({ FIGMA_ACCESS_TOKEN: "" }),
+			env: childEnv({ FIGMA_ACCESS_TOKEN: "", BLANK_ANSWER: JSON.stringify(await blankAnswer()) }),
 			encoding: "utf8",
 			timeout: 30_000,
 			stdio: ["ignore", "pipe", "pipe"],
-		}),
-	);
+		});
+		out = JSON.parse(run);
+	}, 35_000);
 
 	it("fileKey of the non-active file sends CAPTURE_SCREENSHOT to that file only and returns the image", () => {
 		expect(out.nonActive).toEqual({
@@ -20,6 +30,10 @@ describe("figma_take_screenshot over a fake bridge with two connected files", ()
 			sent: [{ method: "CAPTURE_SCREENSHOT", targetFileKey: "B", nodeId: "5:6" }],
 			restCalls: 0,
 		});
+	});
+
+	it("a blank image keeps the plugin's warning, and doesn't go on to REST (#78)", () => {
+		expect(out.blank).toEqual({ warnings: ['"Badge" (5:6) is hidden, so the image is blank.'], hasImage: true, restCalls: 0 });
 	});
 
 	it("fileKey of a file that isn't connected is refused and nothing reaches any file", () => {

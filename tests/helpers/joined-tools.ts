@@ -17,6 +17,8 @@ export async function joinedTools(figma: Record<string, unknown>) {
 			if (answer.error) throw new Error(answer.error);
 			return answer.result;
 		},
+		getActiveFileKey: () => "KA",
+		getConnectedFiles: () => [{ fileKey: "KA", fileName: "Test file" }],
 	} as never);
 	const server = new McpServer({ name: "t", version: "0" });
 	const get = async () => connector as any;
@@ -33,7 +35,8 @@ export async function joinedTools(figma: Record<string, unknown>) {
 		call: async (name: string, args: Record<string, unknown>) => {
 			// Read as a client's call is: the schema can change what the tool gets.
 			const reply = await tools[name].handler(tools[name].inputSchema.parse(args));
-			return { isError: reply.isError === true, ...JSON.parse(reply.content[0].text) };
+			const image = reply.content.find((part: { type: string }) => part.type === "image");
+			return { isError: reply.isError === true, ...JSON.parse(reply.content[0].text), ...(image && { imageData: image.data }) };
 		},
 	};
 }

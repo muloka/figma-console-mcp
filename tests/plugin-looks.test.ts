@@ -1,6 +1,6 @@
 /**
- * Image fills and descriptions, from the real tools through both plugin files
- * (#82).
+ * Image fills, descriptions and screenshots, from the real tools through both
+ * plugin files (#82, #78).
  */
 import { joinedTools } from "./helpers/joined-tools";
 
@@ -132,5 +132,93 @@ describe("figma_set_description", () => {
 	it("an empty markdown counts as none: the plain text is what's written, or both are cleared", async () => {
 		expect((await describeIt(component(), { description: "plain", descriptionMarkdown: "" })).node.description).toBe("plain");
 		expect((await describeIt(component(), { description: "", descriptionMarkdown: "" })).node).toMatchObject({ description: "", descriptionMarkdown: "" });
+	});
+});
+
+describe("a screenshot of a layer that draws nothing (#78)", () => {
+	const bounds = { x: 0, y: 0, width: 10, height: 10 };
+	const layer = (name: string, extra: Record<string, unknown> = {}) => ({
+		type: "FRAME",
+		name,
+		visible: true,
+		opacity: 1,
+		width: 10,
+		height: 10,
+		children: [],
+		fills: [],
+		absoluteBoundingBox: bounds,
+		absoluteRenderBounds: bounds as unknown,
+		exportAsync: async () => new Uint8Array(149),
+		...extra,
+	});
+	const capture = async (layers: Record<string, any>, nodeId: string | undefined = "1:2") => {
+		const { call } = await joinedTools(board(layers));
+		return call("figma_capture_screenshot", { nodeId });
+	};
+	const nothing = { absoluteRenderBounds: null };
+
+	it("a hidden layer: the image and a warning that names it", async () => {
+		const reply = await capture({ "1:2": layer("Badge", { visible: false, ...nothing }) });
+		expect(reply).toMatchObject({ success: true, imageData: "aGk=", warnings: ['"Badge" (1:2) is hidden, so the image is blank.'] });
+	});
+
+	it("a layer at 0 opacity: what Figma says about its bounds decides", async () => {
+		expect((await capture({ "1:2": layer("Badge", { opacity: 0, ...nothing }) })).warnings).toEqual(['"Badge" (1:2) has 0 opacity, so the image is blank.']);
+		expect((await capture({ "1:2": layer("Badge", { opacity: 0 }) })).warnings).toBeUndefined();
+	});
+
+	it.each([
+		["in a hidden parent", { visible: false }, "is hidden"],
+		["under a parent at 0 opacity", { opacity: 0 }, "has 0 opacity"],
+	])("a visible layer %s: the warning names both", async (_where, parent, why) => {
+		const reply = await capture({ "1:1": layer("Card", { ...parent, ...nothing }), "1:2": layer("Badge", { parent: "1:1", ...nothing }) });
+		expect(reply.warnings).toEqual([`"Badge" (1:2) is inside "Card" (1:1), which ${why}, so the image is blank.`]);
+	});
+
+	it("a hidden layer further up is the one it names", async () => {
+		const reply = await capture({
+			"1:0": layer("Page area", { visible: false, ...nothing }),
+			"1:1": layer("Card", { parent: "1:0", ...nothing }),
+			"1:2": layer("Badge", { parent: "1:1", ...nothing }),
+		});
+		expect(reply.warnings).toEqual(['"Badge" (1:2) is inside "Page area" (1:0), which is hidden, so the image is blank.']);
+	});
+
+	it("a layer hidden while it's being exported was seen when that began, so no warning", async () => {
+		const badge: any = layer("Badge");
+		badge.exportAsync = async () => {
+			Object.assign(badge, { visible: false, ...nothing });
+			return new Uint8Array(149);
+		};
+		expect((await capture({ "1:2": badge })).warnings).toBeUndefined();
+	});
+
+	it("a hidden section, which has no render bounds to read", async () => {
+		const { absoluteRenderBounds, opacity, ...section } = layer("Screens", { type: "SECTION", visible: false });
+		expect((await capture({ "1:2": section })).warnings).toEqual(['"Screens" (1:2) is hidden, so the image is blank.']);
+	});
+
+	it("a layer Figma draws nothing for, for another reason", async () => {
+		const reply = await capture({ "1:2": layer("Empty group", nothing) });
+		expect(reply.warnings).toEqual(['Figma draws nothing for "Empty group" (1:2), so the image may be blank.']);
+	});
+
+	it("a visible layer, a slice and a page have no warning", async () => {
+		expect((await capture({ "1:2": layer("Card") })).warnings).toBeUndefined();
+		expect((await capture({ "1:2": layer("Area", { type: "SLICE", ...nothing }) })).warnings).toBeUndefined();
+		const figma = board({});
+		Object.assign(figma.currentPage, { exportAsync: async () => new Uint8Array(9) });
+		const { call } = await joinedTools(figma);
+		const reply = await call("figma_capture_screenshot", {});
+		expect(reply.success).toBe(true);
+		expect(reply.warnings).toBeUndefined();
+	});
+
+	it("an export that fails is still an error", async () => {
+		const exportAsync = async () => {
+			throw new Error("in exportAsync: failed");
+		};
+		const reply = await capture({ "1:2": layer("Badge", { visible: false, ...nothing, exportAsync }) });
+		expect(reply).toMatchObject({ isError: true, error: "in exportAsync: failed" });
 	});
 });

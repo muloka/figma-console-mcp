@@ -4659,6 +4659,27 @@ function tokenRoleOf(name, roles) {
         constraint: { type: 'SCALE', value: scale }
       };
 
+      // Figma exports a blank image, not an error, for a layer that isn't drawn
+      // (#78). Its render bounds say so, whatever hides it. A section has none
+      // to read, so there the walk up decides. A slice draws nothing itself,
+      // but exports what's behind it.
+      var hiddenBy = node;
+      while (hiddenBy && hiddenBy.visible !== false && hiddenBy.opacity !== 0) hiddenBy = hiddenBy.parent;
+      var isBlank = 'absoluteRenderBounds' in node
+        ? node.absoluteRenderBounds === null && node.type !== 'SLICE'
+        : !!hiddenBy;
+      var warnings;
+      if (isBlank) {
+        var label = '"' + node.name + '" (' + node.id + ')';
+        if (!hiddenBy) {
+          warnings = ['Figma draws nothing for ' + label + ', so the image may be blank.'];
+        } else {
+          var why = hiddenBy.visible === false ? 'is hidden' : 'has 0 opacity';
+          if (hiddenBy !== node) why = 'is inside "' + hiddenBy.name + '" (' + hiddenBy.id + '), which ' + why;
+          warnings = [label + ' ' + why + ', so the image is blank.'];
+        }
+      }
+
       // Export the node
       var bytes = await node.exportAsync(exportSettings);
 
@@ -4689,7 +4710,8 @@ function tokenRoleOf(name, roles) {
           },
           bounds: bounds,
           formatAdvice: formatAdvice
-        }
+        },
+        warnings: warnings
       });
 
     } catch (error) {

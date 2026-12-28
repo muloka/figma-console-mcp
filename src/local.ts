@@ -756,6 +756,7 @@ class LocalFigmaConsoleMCP {
 										format,
 										byteLength: result.image.byteLength,
 										source: "desktop_bridge",
+										warnings: result.warnings,
 										note: "Screenshot captured via the " + PLUGIN_NAME + " plugin (current runtime state, no REST token required). The image is included below for visual analysis.",
 									}),
 								},

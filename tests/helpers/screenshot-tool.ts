@@ -18,7 +18,7 @@ const files = [
 	{ fileKey: "B", fileName: "Other file" },
 ];
 
-type Opts = { error?: string; pageId?: string; withApi?: boolean; noUrl?: boolean; switchTo?: string };
+type Opts = { answer?: unknown; error?: string; pageId?: string; withApi?: boolean; noUrl?: boolean; switchTo?: string };
 
 function build(opts: Opts = {}) {
 	const nodeError = opts.error;
@@ -47,6 +47,7 @@ function build(opts: Opts = {}) {
 			sent.push({ method, targetFileKey: target, nodeId: params?.nodeId });
 			if (opts.switchTo) active = opts.switchTo;
 			if (nodeError) throw new Error(nodeError);
+			if (opts.answer) return opts.answer;
 			return {
 				success: true,
 				image: { base64: "aGk=", format: "PNG", scale: 1, byteLength: 2, node: { id: params?.nodeId || "0:1" } },
@@ -85,6 +86,11 @@ async function main(): Promise<void> {
 	const a = build();
 	const ra = await a.tool.executor({ fileKey: "B", nodeId: "5:6", format: "png", scale: 1 }, {});
 	out.nonActive = { isError: ra.isError === true, hasImage: ra.content.some((c) => c.type === "image"), sent: a.sent, restCalls: a.restCalls() };
+
+	// What the plugin and its window really answer for a hidden layer.
+	const a2 = build({ answer: JSON.parse(process.env.BLANK_ANSWER ?? "null") });
+	const ra2 = await a2.tool.executor({ nodeId: "5:6", format: "png", scale: 1 }, {});
+	out.blank = { warnings: JSON.parse(text(ra2)).warnings, hasImage: ra2.content.some((c) => c.type === "image"), restCalls: a2.restCalls() };
 
 	const b = build();
 	const rb = await b.tool.executor({ fileKey: "Z", nodeId: "5:6", format: "png", scale: 1 }, {});
