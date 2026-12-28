@@ -77,6 +77,29 @@ describe("paint alpha (WCAG 1.4.3)", () => {
 	});
 });
 
+describe("large text needs 3:1, and bold counts from weight 700 (#73)", () => {
+	// #888888 on white is 3.5:1, between the two limits.
+	const label = async (fontSize: number, fontWeight: number | symbol, color = "#888888") => {
+		const text = node("Label", { type: "TEXT", fills: solid(color), fontSize, fontWeight });
+		const { by, data } = await lint(node("Card", { fills: solid("#FFFFFF"), children: [text] }));
+		return { found: by["wcag-contrast"] ?? [], data };
+	};
+
+	it.each([[20, 700], [18.66, 700], [20, 900], [24, 400]])("%s px at weight %s is large", async (size, weight) => {
+		expect((await label(size, weight)).found).toEqual([]);
+	});
+
+	it.each([[20, 400], [16, 700], [18.65, 700], [20, 699], [20, Symbol("mixed")]] as const)("%s px at weight %s isn't", async (size, weight) => {
+		expect((await label(size, weight)).found).toEqual([expect.objectContaining({ ratio: "3.5:1", required: "4.5:1" })]);
+	});
+
+	it("large bold text under 3:1 is still reported, and the rule gives the size the code uses", async () => {
+		const { found, data } = await label(20, 700, "#CCCCCC");
+		expect(found).toEqual([expect.objectContaining({ required: "3.0:1" })]);
+		expect(data.categories.find((c: any) => c.rule === "wcag-contrast").description).toContain("≥18.66px bold");
+	});
+});
+
 describe("non-text contrast on either side (WCAG 1.4.11)", () => {
 	it("a field whose border reaches 3:1 passes", async () => {
 		const { by } = await lint(signUpForm("#7C7A70")); // 4.3:1 on #131311

@@ -1,9 +1,9 @@
 /**
  * Fake node trees and a `lint()` runner for LINT_DESIGN tests.
- * `lint` runs the real handler from code.js against a fake `figma`.
+ * `lint` runs the command through the whole of code.js, against a fake `figma`.
  */
 import { DEFAULT_TOKEN_ROLES } from "../../src/core/token-roles";
-import { runHandler } from "./plugin-handlers";
+import { loadWholePlugin } from "./whole-plugin";
 
 export const hex = (h: string) => {
 	const n = parseInt(h.slice(1), 16);
@@ -37,6 +37,8 @@ export interface NodeOptions {
 	effects?: any[];
 	visible?: boolean;
 	description?: string;
+	fontSize?: number;
+	fontWeight?: number | symbol;
 	componentProperties?: Record<string, unknown>;
 	children?: any[];
 }
@@ -62,7 +64,7 @@ export function node(name: string, o: NodeOptions = {}): any {
 		children: [],
 	};
 	if (o.strokeWeight !== undefined) n.strokeWeight = o.strokeWeight;
-	if (o.description !== undefined) n.description = o.description;
+	for (const field of ["description", "fontSize", "fontWeight"] as const) if (o[field] !== undefined) n[field] = o[field];
 	if (o.componentProperties !== undefined) n.componentProperties = o.componentProperties;
 	for (const c of o.children ?? []) {
 		c.parent = n;
@@ -104,15 +106,17 @@ export async function lint(
 			getLocalVariablesAsync: async () => [],
 			getVariableByIdAsync: async () => null,
 		},
-		...figmaExtra,
 	};
 	const { tokenRoles, ...rest } = msg;
 	const fullMsg: Record<string, unknown> = { nodeId: root.id, rules: ["wcag"], ...rest };
 	if (tokenRoles !== null) fullMsg.tokenRoles = tokenRoles === undefined ? DEFAULT_TOKEN_ROLES : tokenRoles;
-	const sent = await runHandler("LINT_DESIGN", { msg: fullMsg, figma, sections: ["token-roles", "live-node", "slot-nodes", "component-sets"] });
-	const reply = sent[sent.length - 1];
+	const plugin = await loadWholePlugin({ figma });
+	// The plugin reads the variables once as it starts. What a test passes counts the lint's own reads.
+	Object.assign(plugin.figma, figmaExtra);
+	await plugin.send({ type: "LINT_DESIGN", requestId: "r1", ...fullMsg });
+	const reply = plugin.posted.at(-1);
 	if (!reply?.success) throw new Error(reply?.error ?? "lint failed");
 	const by: Record<string, any[]> = {};
 	for (const c of reply.data.categories) by[c.rule] = c.nodes;
-	return { data: reply.data, by, figma };
+	return { data: reply.data, by, figma: plugin.figma };
 }

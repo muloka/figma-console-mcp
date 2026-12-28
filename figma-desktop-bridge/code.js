@@ -5015,8 +5015,8 @@ function tokenRoleOf(name, roles) {
       // Check if text qualifies as "large" per WCAG (18pt=24px regular, 14pt≈18.66px bold 700+)
       function lintIsLargeText(fontSize, fontWeight) {
         if (fontSize >= 24) return true;
-        if (fontSize >= 18.66 && fontWeight && (fontWeight === 'Bold' || fontWeight === 'Black' || fontWeight === 'ExtraBold')) return true;
-        return false;
+        // A mixed weight isn't a number, so it doesn't count as bold.
+        return fontSize >= 18.66 && typeof fontWeight === 'number' && fontWeight >= 700;
       }
 
       // Line/paragraph SPACING only affects readability when text actually renders on
@@ -5134,7 +5134,7 @@ function tokenRoleOf(name, roles) {
       };
 
       var ruleDescriptions = {
-        'wcag-contrast': 'Text does not meet WCAG AA contrast ratio (4.5:1 normal, 3:1 large text ≥24px or ≥18.5px bold). Best practice: always target 4.5:1, especially in dark mode.',
+        'wcag-contrast': 'Text does not meet WCAG AA contrast ratio (4.5:1 normal, 3:1 large text ≥24px or ≥18.66px bold). Best practice: always target 4.5:1, especially in dark mode.',
         'wcag-text-size': 'Text size is below 12px — readability best practice. Note: WCAG 1.4.4 requires supporting 200% text-only zoom (use rem/em units), not a specific minimum size.',
         'wcag-target-size': 'Interactive element is smaller than 24x24px minimum target size (WCAG 2.5.8)',
         'wcag-line-height': 'Multi-line body text has line height below 1.5x font size — a readability best practice (only flagged on text that wraps to 2+ lines; single-line labels, buttons and headings are exempt). NOT a WCAG failure: 1.4.12 requires content to survive a user overriding line height to 1.5x without loss of content, which is verified in code, not by the default value in the design.',
