@@ -431,4 +431,69 @@ describe("a script and its time limit", () => {
 		expect(plugin.posted.map((m) => m.requestId)).toEqual(["s1", "r1", "r2"]);
 		expect(commits(plugin)).toBe(3);
 	});
+
+	describe("figma.skipInvisibleInstanceChildren goes back to its value at the start (#137)", () => {
+		const HIDE = "figma.skipInvisibleInstanceChildren = true;";
+		const setting = (plugin: WholePlugin) => plugin.figma.skipInvisibleInstanceChildren;
+
+		it.each([
+			["returns", `${HIDE} return 1;`],
+			["throws", `${HIDE} throw new Error("no");`],
+			["throws after a wait", `${HIDE} await null; throw new Error("no");`],
+		])("when a script that set it %s", async (_how, code) => {
+			const { plugin, run } = await loadWithClock({ skipInvisibleInstanceChildren: false });
+			await run(code);
+			expect(plugin.posted).toHaveLength(1);
+			expect(setting(plugin)).toBe(false);
+		});
+
+		it("when that value was true, as in Dev Mode", async () => {
+			const { plugin, run } = await loadWithClock({ skipInvisibleInstanceChildren: true });
+			await run("figma.skipInvisibleInstanceChildren = false; return 1;");
+			expect(setting(plugin)).toBe(true);
+		});
+
+		it.each([
+			["returns", "return 1;", {}],
+			["throws", "throw new Error('late');", {}],
+			["returns, and was marked read-only", "return 1;", { readOnly: true }],
+			["throws, and was marked read-only", "throw new Error('late');", { readOnly: true }],
+		])("at the time limit, and again when the late script %s", async (_how, end, more) => {
+			const { plugin, fire, release, run } = await loadWithClock({ skipInvisibleInstanceChildren: false });
+			const sent = run(`${HIDE} await figma.held; ${HIDE} ${end}`, more);
+			expect(setting(plugin)).toBe(true);
+			fire();
+			await sent;
+			expect(setting(plugin)).toBe(false);
+			await release();
+			expect(setting(plugin)).toBe(false);
+		});
+
+		it("when two overlap: neither puts the other's value back", async () => {
+			const { plugin, release, run } = await loadWithClock({ skipInvisibleInstanceChildren: false });
+			const first = run(`${HIDE} await figma.held; return 1;`);
+			await run("return 2;");
+			expect(setting(plugin)).toBe(false);
+			await release();
+			await first;
+			expect(setting(plugin)).toBe(false);
+		});
+
+		it("when one starts while a late one still runs", async () => {
+			const { plugin, fire, release, run } = await loadWithClock({ skipInvisibleInstanceChildren: false });
+			const late = run(`await figma.held; ${HIDE} return 1;`);
+			fire();
+			await late;
+			await run(`${HIDE} return 2;`);
+			expect(setting(plugin)).toBe(false);
+			await release();
+			expect(setting(plugin)).toBe(false);
+		});
+
+		it("and a script can't replace what puts it back", async () => {
+			const { plugin, run } = await loadWithClock({ skipInvisibleInstanceChildren: false });
+			for (const name of ["SKIPPED_HIDDEN_AT_START", "resetSkipHidden"]) await run(`${name} = true;`);
+			expect(plugin.posted.map((m) => m.error)).toEqual(Array(2).fill(expect.stringMatching(/^TypeError: Assignment to constant variable/)));
+		});
+	});
 });

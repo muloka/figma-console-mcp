@@ -896,6 +896,8 @@ function tokenRoleOf(name, roles) {
       try {
         // eval returns the Promise from the async IIFE
         codePromise = evalScript(wrappedCode);
+        // Whenever the script ends, which can be long after the time limit
+        codePromise.then(resetSkipHidden, resetSkipHidden);
       } catch (syntaxError) {
         // Log the actual syntax error message
         var syntaxErrorMsg = syntaxError && syntaxError.message ? syntaxError.message : String(syntaxError);
@@ -993,13 +995,16 @@ function tokenRoleOf(name, roles) {
     } finally {
       // A script that ended in time leaves no timer behind
       if (timer !== undefined) clearTimeout(timer);
+      // Also here, for a script that has run past its time limit or never ends
+      resetSkipHidden();
     }
   }
 
   // A direct eval sees the variables around it. In here there are none, so a
   // script that forgets to declare `timer` or `msg` gets an error instead of
   // the command's variable. It still sees the names at the top of this file:
-  // the ones that undo steps depend on are `const`, so it can't replace them.
+  // the ones that undo steps and resetSkipHidden depend on are `const`, so it
+  // can't replace them.
   const evalScript = function () {
     return eval(arguments[0]);
   };
@@ -7570,6 +7575,18 @@ const commandWrites = function (msg) {
   if (msg.type === 'EXECUTE_CODE' && msg.readOnly === true) return false;
   var kind = COMMAND_KINDS.get(msg.type);
   return kind !== 'read' && kind !== 'window';
+};
+
+// Whether Figma leaves out hidden layers inside instances, as it was when the
+// plugin started: true in Dev Mode, false elsewhere. The setting belongs to the
+// whole plugin, so a script that turns it on would hide those layers from every
+// later command (#137). It goes back to this value and not to the one from just
+// before the script, which can be another running script's.
+const SKIPPED_HIDDEN_AT_START = figma.skipInvisibleInstanceChildren;
+const resetSkipHidden = function () {
+  if (figma.skipInvisibleInstanceChildren !== SKIPPED_HIDDEN_AT_START) {
+    figma.skipInvisibleInstanceChildren = SKIPPED_HIDDEN_AT_START;
+  }
 };
 
 // A write has ended: close its undo step, so one Ctrl+Z takes back one command
