@@ -162,6 +162,15 @@ describe("figma_create_component_set", () => {
 		expect(names(t.page)).toEqual(["Button"]);
 	});
 
+	it("such a failure still says what was noted before it", async () => {
+		const t = await start();
+		const ids = [t.component("Size=a").id, t.component("State=b, Size=c").id];
+		expect(await make(t, { componentIds: ids, parentId: "9:9" })).toMatchObject({ isError: true, warnings: [expect.stringContaining('parentId "9:9" not found')] });
+		const plain = [t.component("One").id, t.component("Two").id];
+		Object.defineProperty(t.figma, "combineAsVariants", { value: boom });
+		expect(await make(t, { componentIds: plain })).not.toHaveProperty("warnings");
+	});
+
 	it("on another page, or with a selection that fails, it's still a success", async () => {
 		const t = await start();
 		const other = t.addPage("Other");
@@ -297,12 +306,37 @@ describe("figma_delete_node", () => {
 		const started = Date.now();
 		frame.parent.loadAsync = async () => void now.mockReturnValue(started + 56_000);
 		try {
-			expect(await remove(t, frame)).toMatchObject({ isError: true, error: expect.stringMatching(/took too long to load, so nothing was deleted/) });
+			expect(await remove(t, frame)).toMatchObject({ isError: true, error: expect.stringMatching(/"Holder" wasn't deleted.*took too long/) });
 			expect(frame.removed).toBe(false);
 		} finally {
 			now.mockRestore();
 		}
 		expect(await remove(t, frame)).toMatchObject({ isError: false });
+	});
+
+	it("a delete that waited behind a long command: nothing is deleted either", async () => {
+		const t = await start();
+		const frame = t.frame("Holder");
+		const now = jest.spyOn(Date, "now");
+		const sent = Date.now();
+		const read = t.figma.ui.onmessage;
+		t.figma.ui.onmessage = (message: any) => {
+			now.mockReturnValue(sent + 56_000);
+			return read(message);
+		};
+		try {
+			expect(await remove(t, frame)).toMatchObject({ isError: true, error: expect.stringMatching(/"Holder" wasn't deleted.*took too long/) });
+			expect(frame.removed).toBe(false);
+		} finally {
+			now.mockRestore();
+		}
+	});
+
+	it("a node that someone deletes while its page loads is refused", async () => {
+		const t = await start();
+		const frame = t.frame("Holder", t.addPage("Other"));
+		frame.parent.loadAsync = async () => frame.remove();
+		expect(await remove(t, frame)).toMatchObject({ isError: true, error: expect.stringContaining("was deleted") });
 	});
 
 	it("a page divider can go, also beside the only page", async () => {
@@ -397,6 +431,27 @@ describe("figma_clone_node", () => {
 		expect(copy.findAllWithCriteria({ types: ["SLOT"] })).toHaveLength(1);
 		expect(t.set.defaultVariant).toBe(rest);
 		expect(t.set.height).toBe(320 + 100 + 24);
+	});
+
+	it("the copy's name has the original's order of properties, not the set's", async () => {
+		const t = await start();
+		const set = t.set("Card", ["Size=S, State=Rest", "State=Pressed, Size=S"]);
+		const { clonedNode } = await clone(t, set.children[1], { variantName: "Size=S, State=Hover" });
+		expect(clonedNode.name).toBe("State=Hover, Size=S");
+	});
+
+	it("a copy with other layers than the original's is removed again", async () => {
+		const t = await card();
+		const before = t.picture();
+		const [rest] = t.set.children;
+		const copyOf = rest.clone.bind(rest);
+		rest.clone = () => {
+			const copy = copyOf();
+			copy.children[0].remove();
+			return copy;
+		};
+		expect(await clone(t, rest, { variantName: "Size=S, State=Hover" })).toMatchObject({ isError: true, error: expect.stringMatching(/layers, and its copy \d+ \(the copy was removed again\)/) });
+		expect(t.picture()).toBe(before);
 	});
 
 	it("the copy goes below the lowest variant, whatever the layer order", async () => {
@@ -628,6 +683,20 @@ describe("the accessibility checks compare with a neutral variant", () => {
 		expect(data.colorDifferentiation).toMatchObject({ checked: 2, issues: [{ variant: "Size=L, State=Error", comparedWith: "Size=L, State=Rest" }] });
 		expect(data.scores.colorDifferentiation).toBe(50);
 	});
+	it("audit: Enabled is a neutral state, so each style is compared with its own", async () => {
+		const data = await audit([["Style=Filled, State=Enabled", RED], ["Style=Filled, State=Pressed", RED], ["Style=Tonal, State=Enabled", GREY], ["Style=Tonal, State=Pressed", GREY]]);
+		expect(data.colorDifferentiation).toMatchObject({ checked: 2, issues: [] });
+		expect(data.scores.colorDifferentiation).toBe(100);
+	});
+	it("audit: of two neutral variants that are equally close, it's the default one", async () => {
+		const data = await audit([["Tone=A, State=Rest", RED], ["Tone=B, State=Rest", GREY], ["Tone=C, State=Error", RED]], "Button", 1);
+		expect(data.colorDifferentiation.issues).toEqual([expect.objectContaining({ comparedWith: "Tone=B, State=Rest" })]);
+	});
+	it("audit: color counts for 15 of the 100 when it has a score", async () => {
+		const { scores, overallScore } = await audit(TOP_LEFT_ERROR);
+		expect(scores.colorDifferentiation).toBe(0);
+		expect(overallScore).toBe(Math.round((scores.variantCoverage * 20 + scores.focusIndicator * 20 + scores.targetSize * 15 + scores.annotations * 10 + scores.colorBlindSafety * 20) / 100));
+	});
 	it("audit: Warning and Success are compared too", async () => {
 		const data = await audit([["State=Rest", GREY], ["State=Warning", RED], ["State=Success", RED]]);
 		expect(data.colorDifferentiation).toMatchObject({ checked: 2, issues: [{ state: "warning" }, { state: "success" }] });
@@ -636,6 +705,9 @@ describe("the accessibility checks compare with a neutral variant", () => {
 		["the same size", [["Size=S, State=Default", RED], ["Size=L, State=Default", GREY], ["Size=L, State=Error", RED]], "Size=L, State=Default"],
 		["Size=Default says nothing about the state", [["Size=Default, State=Error", RED], ["Size=Default, State=Rest", GREY]], "Size=Default, State=Rest"],
 		["Error=False", [["Error=True", RED], ["Error=False", GREY]], "Error=False"],
+		["Error=Off and Error=On", [["Error=On", RED], ["Error=Off", GREY]], "Error=Off"],
+		["Error=No and Error=Yes", [["Error=Yes", RED], ["Error=No", GREY]], "Error=No"],
+		["State=Enabled", [["State=Error", RED], ["State=Enabled", GREY]], "State=Enabled"],
 		["no neutral word: the default variant", [["Type=Info", GREY], ["Type=Error", RED]], "Type=Info"],
 	])("lint: %s", async (_name, variants, expected) => {
 		const { found, skipped } = await colorOnly(variants);

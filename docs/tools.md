@@ -1732,7 +1732,7 @@ figma_create_component_set({
 - `baseComponentId` (optional): Node ID of an existing COMPONENT to use as the base. Mutually exclusive with `componentIds`.
 - `properties` (required with `baseComponentId`): Variant property axes — `{ State: ["default", "hover"], Size: ["sm", "lg"] }`. Max 100 combinations.
 - `componentIds` (optional): Node IDs of existing COMPONENT nodes to combine. Components already inside a component set are rejected.
-- `variantProperties` (optional, only with `componentIds`): One property map per component, aligned by index. Without it, existing names are kept (names lacking `=` become `Property 1=<name>`).
+- `variantProperties` (optional, only with `componentIds`): One property map per component, aligned by index. Without it, existing names are kept (one with neither `=` nor `,` becomes `Property 1=<name>`, and one that Figma can't read is refused).
 - `name` (optional): Name for the component set (defaults to Figma's derived name)
 - `parentId` (optional): Container frame/section to create the set in (defaults to current page)
 - `position` (optional): `{ x, y }` position within the parent
@@ -2017,7 +2017,7 @@ figma_delete_node({
 
 **Main components inside:** *Fork behaviour, from plugin revision 5.* Deleting a frame, group, section or page that holds a main component turns that component's instances into plain frames, on every page. So the tool refuses, and names the components with their IDs. Move them out first, or pass `deleteComponents: true`: the components then go first, which keeps their instances instances, and `deleted.components` lists them. Deleting a component or a component set itself doesn't have this effect.
 
-**Also refused:** the document, and the only page in the file. If a page takes too long to load, nothing is deleted.
+**Also refused:** the document, and the only page in the file. If a page takes too long to load, nothing is deleted, so a time-out never hides a delete.
 
 **Undo:** one undo in Figma brings everything back.
 
@@ -2922,7 +2922,7 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 - `token-misuse`, when no token role lists came with the call.
 - `wcag-color-only`, when a set has no neutral variant to compare with. The reason names the variants that weren't checked, up to ten of them.
 
-**What a state is compared with:** *Fork behaviour, from plugin revision 5.* A variant's state is read from its values, or from the property when the value is `True`, `Yes` or `On`, as in `Error=True`. It's compared with the neutral variant that shares most of its other values, so `Size=L, State=Error` goes with `Size=L, State=Rest`. A neutral variant is one that shows no state and has a value like `Default`, `Rest`, `Idle`, `Normal` or `Base`, or a state that's off, as in `Error=False`. Without one, it's the set's default variant, unless that shows a state too: then there's nothing to compare with, and the check says so instead of guessing. `figma_audit_component_accessibility` compares in the same way.
+**What a state is compared with:** *Fork behaviour, from plugin revision 5.* A variant's state is read from its values, or from the property when the value is `True`, `Yes` or `On`, as in `Error=True`. It's compared with the neutral variant that shares most of its other values, so `Size=L, State=Error` goes with `Size=L, State=Rest`. A neutral variant is one that shows no state and has a value like `Default`, `Rest`, `Enabled`, `Idle`, `Normal` or `Base`, or a state that's off, as in `Error=False`. Without one, it's the set's default variant, unless that shows a state too: then there's nothing to compare with, and the check says so instead of guessing. `figma_audit_component_accessibility` compares in the same way.
 
 **Natural language triggers:**
 - "Check my design for accessibility issues"

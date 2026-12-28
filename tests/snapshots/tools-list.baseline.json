@@ -2256,7 +2256,7 @@
           }
         },
         "variantProperties": {
-          "description": "Only with componentIds: one property map per component, aligned by index — e.g. [{ State: 'default' }, { State: 'hover' }]. Each component is renamed to 'Prop=Value, ...' before combining. Without this, existing names are kept (names lacking '=' become 'Property 1=<name>').",
+          "description": "Only with componentIds: one property map per component, aligned by index — e.g. [{ State: 'default' }, { State: 'hover' }]. Each component is renamed to 'Prop=Value, ...' before combining. Without this, existing names are kept: a name with neither '=' nor ',' becomes 'Property 1=<name>', and one that Figma can't read, such as 'Size=S, Hover', is refused.",
           "type": "array",
           "items": {
             "type": "object",

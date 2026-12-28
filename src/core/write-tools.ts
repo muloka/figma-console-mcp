@@ -3679,7 +3679,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 					.array(z.record(z.string(), z.string()))
 					.optional()
 					.describe(
-						"Only with componentIds: one property map per component, aligned by index — e.g. [{ State: 'default' }, { State: 'hover' }]. Each component is renamed to 'Prop=Value, ...' before combining. Without this, existing names are kept (names lacking '=' become 'Property 1=<name>').",
+						"Only with componentIds: one property map per component, aligned by index — e.g. [{ State: 'default' }, { State: 'hover' }]. Each component is renamed to 'Prop=Value, ...' before combining. Without this, existing names are kept: a name with neither '=' nor ',' becomes 'Property 1=<name>', and one that Figma can't read, such as 'Size=S, Hover', is refused.",
 					),
 				name: z
 					.string()
@@ -3726,7 +3726,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			fileKey,
 		}) => {
 			/** The set, when the call failed after Figma had made it. */
-			let madeAnyway: { id: string; name: string } | undefined;
+			let madeAnyway: { componentSet: { id: string; name: string }; warnings?: string[] } | undefined;
 			try {
 				if (!baseComponentId && (!componentIds || componentIds.length === 0)) {
 					throw new Error(
@@ -3773,7 +3773,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 				});
 
 				if (!result.success) {
-					madeAnyway = result.data?.componentSet;
+					madeAnyway = result.data?.componentSet ? result.data : undefined;
 					throw new Error(result.error || "Failed to create component set");
 				}
 
@@ -3862,7 +3862,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 									error: errorText,
 									// The hint is about getting a set made, which it was.
 									...(madeAnyway
-										? { componentSet: madeAnyway }
+										? { componentSet: madeAnyway.componentSet, warnings: madeAnyway.warnings }
 										: { hint: hintUnlessDeleted(errorText, "Make sure the " + PLUGIN_NAME_WITH_OLD + " plugin is running. baseComponentId/componentIds must reference COMPONENT nodes that are not already inside a component set. Node IDs are session-specific — re-search components if they may be stale.") }),
 								},
 							),

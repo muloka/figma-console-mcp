@@ -574,8 +574,8 @@ function linkedLayer(node) {
 // slot-nodes:end
 
 // component-sets:begin
-// What a variant's name says is read here and nowhere else. Its values are
-// compared whole: "S" is in the text of "Size=Small, State=Hover" three times,
+// Reads what a variant's name says. New code uses this; some older reads still
+// split names themselves. Values are compared whole: "S" is in the text of "Size=Small, State=Hover" three times,
 // and isn't one of its values.
 
 function isVariant(node) {
@@ -645,7 +645,7 @@ var STATE_WORDS = {
   focus: /^focus/,
   loading: /^(loading|spinner)/
 };
-var NEUTRAL_WORD = /^(default|rest|idle|normal|base)$/;
+var NEUTRAL_WORD = /^(default|rest|enabled|idle|normal|base)$/;
 
 // The words in a property or a value, in lower case: "isErrorState" has three.
 function wordsIn(text) {
@@ -2606,11 +2606,10 @@ function tokenRoleOf(name, roles) {
     var componentSet = null;
     var clones = []; // [{ id, node }], each noted as soon as it exists
     var originals = []; // [{ id, node, name }], noted before any change
+    var setWarnings = [];
 
     try {
       console.log('🌉 [Desktop Bridge] Creating component set:', msg.name || msg.baseComponentId || (msg.componentIds && msg.componentIds.length + ' components'));
-
-      var setWarnings = [];
 
       // Figma parses variant names on "=" and ","
       function checkPart(text, what) {
@@ -2834,7 +2833,7 @@ function tokenRoleOf(name, roles) {
       var made = null;
       if (componentSet) {
         // The clones and the new names are the set's now, so they stay.
-        made = { componentSet: { id: componentSet.id, name: componentSet.name } };
+        made = { componentSet: { id: componentSet.id, name: componentSet.name }, warnings: setWarnings.length ? setWarnings : undefined };
         csErrorMsg = 'The component set "' + componentSet.name + '" (' + componentSet.id + ') was made, but then this failed: ' + csErrorMsg;
       } else {
         // Each step on its own, so that one failure doesn't stop the rest.
@@ -4049,7 +4048,8 @@ function tokenRoleOf(name, roles) {
   // DELETE_NODE - Delete a node
   // ============================================================================
   async function handleDeleteNode(msg) {
-    var started = Date.now();
+    // From when the window sent it: it can have waited behind a long command.
+    var started = msg.sentAt || Date.now();
     var gone = []; // the components that were deleted, as the reply lists them
     try {
       console.log('🌉 [Desktop Bridge] Deleting node:', msg.nodeId);
@@ -4094,7 +4094,7 @@ function tokenRoleOf(name, roles) {
       }
       // The window gives up after 60 s and reports a failure, so nothing may go after that.
       if (Date.now() - started > 55000) {
-        throw new Error('The page of "' + node.name + '" took too long to load, so nothing was deleted. Try again: it\'s loaded now.');
+        throw new Error('"' + node.name + '" wasn\'t deleted: loading its page, or the command before this one, took too long. Try again.');
       }
 
       held.forEach(function(component) {
