@@ -2958,21 +2958,37 @@ if (componentSet.remote === true) {
 	return { error: "The component set is from a library, so it can't be arranged in this file." };
 }
 
-// The set's own page: by id the set can be on any page. The plugin runs with
-// documentAccess "dynamic-page", so the page is loaded before anything on it
-// changes.
-let page = componentSet.parent;
-while (page) {
-	if (page.removed) {
-		return { error: "The component set was deleted. Call figma_search_components for current IDs." };
+// The page a node is on. Null when it's on none: a deleted set still resolves by
+// ID, without a parent.
+const pageOf = (node) => {
+	for (let n = node; n && !n.removed; n = n.parent) {
+		if (n.type === "PAGE") return n;
 	}
-	if (page.type === "PAGE") break;
-	page = page.parent;
-}
+	return null;
+};
+
+// The set's own page: by id the set can be on any page.
+const page = pageOf(componentSet);
 if (!page) {
 	return { error: "The component set was deleted. Call figma_search_components for current IDs." };
 }
+
+// Everything that has to be waited for comes here, before anything is read or
+// changed: the labels' fonts, and the page, since the plugin runs with
+// documentAccess "dynamic-page". If one can't load, the document is left as it was.
+await figma.loadFontAsync({ family: "Inter", style: "Regular" });
+await figma.loadFontAsync({ family: "Inter", style: "Semi Bold" });
 await page.loadAsync();
+
+// People go on working in the meantime. From here to where the set has moved,
+// nothing waits, so what's read stays true.
+const pageNow = pageOf(componentSet);
+if (!pageNow) {
+	return { error: "The component set was deleted. Call figma_search_components for current IDs." };
+}
+if (pageNow.id !== page.id) {
+	return { error: "The component set was moved to another page in the meantime, so nothing was changed. Call this again." };
+}
 const onCurrentPage = page.id === figma.currentPage.id;
 
 // Absolute page coordinates — the set may be nested inside a previous
@@ -2990,7 +3006,7 @@ if (variants.length === 0) {
 // Parse variant properties from names
 const parseVariantName = (name) => {
 	const props = {};
-	const parts = name.split(", ");
+	const parts = name.split(",");
 	for (const part of parts) {
 		const [key, value] = part.split("=");
 		if (key && value) {
@@ -3013,8 +3029,13 @@ for (const variant of variants) {
 		propertyValues[key].add(value);
 	}
 }
+// Figma takes the top-left variant for the default one, so the default's values
+// come first: that puts it in the first row and column.
+const defaultBefore = componentSet.defaultVariant;
+const defaultValues = parseVariantName(defaultBefore.name);
 for (const key of Object.keys(propertyValues)) {
-	propertyValues[key] = Array.from(propertyValues[key]);
+	const values = Array.from(propertyValues[key]);
+	propertyValues[key] = values.filter(v => v === defaultValues[key]).concat(values.filter(v => v !== defaultValues[key]));
 }
 
 // Determine grid structure: columns = last property (usually State), rows = other properties
@@ -3139,11 +3160,6 @@ if (oldContainer) {
 	}
 }
 
-// Load fonts for labels before changing anything: if a font can't load, the
-// document is left as it was
-await figma.loadFontAsync({ family: "Inter", style: "Regular" });
-await figma.loadFontAsync({ family: "Inter", style: "Semi Bold" });
-
 // ============================================================================
 // STEP 2: Prepare the EXISTING component set for manual grid positioning.
 // No clone/remove/combineAsVariants — the set keeps its node ID, so all
@@ -3205,6 +3221,15 @@ for (const variant of variants) {
 
 // Resize component set to fit grid
 componentSet.resize(csWidth, csHeight);
+
+// Variants are centered in their cells, so a taller neighbor can start higher than
+// the default one, and Figma can take that one instead. In its cell's corner, no
+// variant is above or left of it.
+if (componentSet.defaultVariant.id !== defaultBefore.id) {
+	defaultBefore.x = edgePadding;
+	defaultBefore.y = edgePadding;
+}
+const defaultNow = componentSet.defaultVariant;
 
 // ============================================================================
 // STEP 4: Create white container frame with proper structure
@@ -3490,6 +3515,8 @@ return {
 	...(onCurrentPage ? {} : { setPage: { id: page.id, name: page.name } }),
 	componentSetId: componentSet.id,
 	componentSetName: componentSet.name,
+	defaultVariant: { id: defaultNow.id, name: defaultNow.name },
+	...(defaultNow.id === defaultBefore.id ? {} : { defaultVariantBefore: { id: defaultBefore.id, name: defaultBefore.name } }),
 	grid: {
 		rows: totalRows,
 		columns: totalCols,
@@ -3519,7 +3546,7 @@ return {
 		{
 			description: `Organize a component set with Figma's native purple dashed visualization. Use after creating variants, adding states (hover/disabled/pressed), or when component sets need cleanup.
 
-Arranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. The variants are rearranged in place on the existing set, so the component set keeps its node ID and placed instances stay linked. Re-running replaces the container a previous run built around this set, only when it holds nothing but that previous arrangement; if it holds anything else (other components or instances, notes, images…), it is kept and the new container goes beside it. Other component sets and their containers aren't touched.`,
+Arranges variants in a labeled grid (columns = last property like State, rows = other properties like Type+Size) and wraps the set in a white container with title, row/column labels. The variants are rearranged in place on the existing set, so the component set keeps its node ID and placed instances stay linked. Re-running replaces the container a previous run built around this set, only when it holds nothing but that previous arrangement; if it holds anything else (other components or instances, notes, images…), it is kept and the new container goes beside it. Other component sets and their containers aren't touched. The set's default variant goes in the first row and column, so that it stays the default. The reply names it, and says so if Figma took another one.`,
 			inputSchema: z.object({
 				componentSetId: z
 					.string()
@@ -3782,6 +3809,8 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 								grid: arranged.grid,
 								removedContainerId: arranged.removedContainerId ?? null,
 								keptContainer: arranged.keptContainer ?? null,
+								defaultVariant: arranged.defaultVariant,
+								defaultVariantBefore: arranged.defaultVariantBefore,
 								...(arranged.setPage ? { setPage: arranged.setPage } : {}),
 							};
 						} else {

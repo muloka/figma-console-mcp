@@ -11,6 +11,8 @@
  * - a page's `selection` takes only that page's own descendants;
  * - `appendChild` / `insertChild` on a page throw until `loadAsync()` has
  *   loaded it, as the plugin runs with documentAccess "dynamic-page";
+ * - a set's `defaultVariant` is its top-left variant: of those level with the
+ *   topmost one, the leftmost (how Figma measures level is assumed);
  * - `figma.createFrame()` / `createText()` append to `figma.currentPage`.
  *
  * Auto-layout, fonts and rendering are not modelled.
@@ -117,6 +119,11 @@ export function createFakeFigma(): FakeFigma {
 			remove() {
 				detach(node);
 				node.removed = true;
+			},
+			get defaultVariant() {
+				if (node.type !== "COMPONENT_SET") return undefined;
+				const top = node.children.reduce((a, b) => (b.y < a.y ? b : a));
+				return node.children.filter((v) => v === top || v.y < top.y + top.height).reduce((a, b) => (b.x < a.x ? b : a));
 			},
 			resize(width, height) {
 				node.width = width;

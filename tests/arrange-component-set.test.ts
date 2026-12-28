@@ -547,6 +547,92 @@ describe("figma_arrange_component_set script", () => {
 	});
 });
 
+describe("figma_arrange_component_set and the default variant", () => {
+	/** A set whose top-left variant is `standard`, by default its last layer. */
+	function setWith(names: string[], sizes: Record<string, [number, number]> = {}, standard = names.at(-1)!) {
+		const fake = createFakeFigma();
+		const set = componentSet(fake, fake.figma.currentPage, "Button", { x: 0, y: 0 }, names);
+		for (const v of set.children) {
+			[v.width, v.height] = sizes[v.name] ?? [80, 40];
+			[v.x, v.y] = v.name === standard ? [0, 0] : [500, 500];
+		}
+		return { fake, set, standard: set.children.find((v) => v.name === standard)! };
+	}
+
+	it("its values come first, and it stays the default", async () => {
+		const { fake, set, standard } = setWith(["Size=L, State=Hover", "Size=S, State=Hover", "Size=L, State=Rest", "Size=S, State=Rest"]);
+		const reply = await arrange(fake, { componentSetId: set.id });
+		expect(set.defaultVariant).toBe(standard);
+		expect(reply.grid).toMatchObject({ columnValues: ["Rest", "Hover"], rowLabels: ["S", "L"] });
+		expect(reply.defaultVariant).toEqual({ id: standard.id, name: standard.name });
+		expect(reply).not.toHaveProperty("defaultVariantBefore");
+	});
+
+	// How Figma decides that two variants are level isn't measured. This is the strictest way: height alone.
+	it("next to a taller variant that Figma would take, it moves to its cell's corner", async () => {
+		const { fake, set, standard } = setWith(["State=Open", "State=Rest"], { "State=Open": [80, 400], "State=Rest": [80, 20] });
+		Object.defineProperty(set, "defaultVariant", { get: () => set.children.reduce((a, b) => (b.y < a.y || (b.y === a.y && b.x < a.x) ? b : a)) });
+		const reply = await arrange(fake, { componentSetId: set.id });
+		expect([standard.x, standard.y]).toEqual([24, 24]);
+		expect(reply.defaultVariant.id).toBe(standard.id);
+	});
+
+	it("when Figma still takes another one, the reply names both", async () => {
+		const { fake, set, standard } = setWith(["State=Open", "State=Rest"]);
+		const other = set.children[0];
+		let reads = 0;
+		Object.defineProperty(set, "defaultVariant", { get: () => (reads++ === 0 ? standard : other) });
+		expect(await arrange(fake, { componentSetId: set.id })).toMatchObject({
+			defaultVariant: { id: other.id },
+			defaultVariantBefore: { id: standard.id },
+		});
+	});
+
+	it("names without a space after the comma are read too", async () => {
+		const { fake, set } = setWith(["Size=S,State=Hover", "Size=S,State=Rest"]);
+		expect((await arrange(fake, { componentSetId: set.id })).grid).toMatchObject({ rows: 1, columnValues: ["Rest", "Hover"], rowProperties: ["Size"] });
+	});
+
+	it("a layer put in the old container while the fonts load keeps the container", async () => {
+		const { fake, set } = setWith(["State=Open", "State=Rest"]);
+		await arrange(fake, { componentSetId: set.id });
+		const old = containerOf(set);
+		let note: FakeNode | undefined;
+		fake.figma.loadFontAsync.mockImplementation(async () => {
+			note ??= fake.add(old, "COMPONENT", { name: "Note" });
+		});
+		const reply = await arrange(fake, { componentSetId: set.id });
+		expect(old.removed).toBe(false);
+		expect(note!.parent).toBe(old);
+		expect(reply.keptContainer).toMatchObject({ id: old.id });
+	});
+
+	it("the set that's selected at the start is arranged, whatever is selected once the fonts are there", async () => {
+		const { fake, set } = setWith(["State=Open", "State=Rest"]);
+		const page = fake.figma.currentPage;
+		const other = componentSet(fake, page, "Other", { x: 900, y: 0 });
+		page.selection = [set];
+		fake.figma.loadFontAsync.mockImplementation(async () => void (page.selection = [other]));
+		expect(await arrange(fake, {})).toMatchObject({ componentSetId: set.id });
+		expect(containersAround(other)).toEqual([]);
+	});
+
+	it.each<[string, (fake: FakeFigma, set: FakeNode, other: FakePage) => void, RegExp]>([
+		["deleted", (_fake, set) => set.remove(), /was deleted/],
+		["moved to another page", (_fake, set, other) => other.appendChild(set), /moved to another page.*nothing was changed/],
+	])("a set that's %s while its page loads is left alone", async (_name, meanwhile, error) => {
+		const { fake, set } = setWith(["State=Open", "State=Rest"]);
+		const page = fake.figma.currentPage;
+		const other = fake.addPage("Other");
+		const before = positions(set);
+		page.loadAsync = async () => meanwhile(fake, set, other);
+		expect(await arrange(fake, { componentSetId: set.id })).toEqual({ error: expect.stringMatching(error) });
+		expect(positions(set)).toEqual(before);
+		expect(containersAround(set)).toEqual([]);
+		expect(page.children.filter((n) => n.name === "Component Container")).toEqual([]);
+	});
+});
+
 describe("figma_arrange_component_set and a removed set", () => {
 	it("a removed set is refused before anything else is read", async () => {
 		const removed = new Proxy({}, {
@@ -627,6 +713,7 @@ describe("figma_create_component_set with autoArrange", () => {
 			grid: expect.objectContaining({ rows: 2, columns: 2 }),
 			removedContainerId: null,
 			keptContainer: null,
+			defaultVariant: { id: a.children[0].id, name: a.children[0].name },
 			setPage: { id: other.id, name: "Other" },
 		});
 	});

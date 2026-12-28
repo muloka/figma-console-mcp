@@ -466,9 +466,9 @@ export function collectTypographyData(node: any, depth: number = 0, maxDepth: nu
 	const results: TextStyleData[] = [];
 	if (depth > maxDepth) return results;
 
-	// For COMPONENT_SET, walk the default (first) variant
+	// For COMPONENT_SET, walk the default variant
 	if (node.type === "COMPONENT_SET" && node.children?.length > 0 && depth === 0) {
-		return collectTypographyData(node.children[0], 0, maxDepth);
+		return collectTypographyData(resolveVisualNode(node), 0, maxDepth);
 	}
 
 	if (node.type === "TEXT" && node.style) {
@@ -647,13 +647,37 @@ function collectSpacingTokens(node: any, varNameMap: Map<string, string> = new M
  * COMPONENT_SET frames have container-level styling (Figma's purple dashed stroke,
  * default cornerRadius: 5, organizational padding) that are NOT actual design specs.
  * The real design properties live on the child COMPONENT variants.
- * Returns the default variant (first child) for COMPONENT_SET, or the node itself otherwise.
+ * Returns the default variant for COMPONENT_SET, or the node itself otherwise.
+ *
+ * REST doesn't say which variant is the default one, but it's the one with the
+ * VARIANT properties' default values. When those are missing or match no variant,
+ * the top-left variant is taken, which is how Figma picks it.
  */
 export function resolveVisualNode(node: any): any {
-	if (node.type === "COMPONENT_SET" && node.children?.length > 0) {
-		return node.children[0];
+	if (node.type !== "COMPONENT_SET" || !node.children?.length) return node;
+
+	const defaults = Object.entries<any>(node.componentPropertyDefinitions ?? {})
+		.filter(([, definition]) => definition?.type === "VARIANT")
+		.map(([property, definition]) => [property.trim(), String(definition.defaultValue).trim()]);
+	if (defaults.length > 0) {
+		const match = node.children.find((variant: any) => {
+			const values = new Map<string, string>(
+				String(variant.name).split(",").map((part) => part.split("=").map((side) => side.trim()) as [string, string]),
+			);
+			return defaults.every(([property, value]) => values.get(property) === value);
+		});
+		if (match) return match;
 	}
-	return node;
+
+	const placed = node.children.filter((variant: any) => variant.absoluteBoundingBox);
+	if (placed.length === 0) return node.children[0];
+	const box = (variant: any) => variant.absoluteBoundingBox;
+	const top = placed.reduce((a: any, b: any) => (box(b).y < box(a).y ? b : a));
+	// Level with the topmost one: it starts above that one's bottom edge. An estimate,
+	// since how Figma decides this isn't measured.
+	return placed
+		.filter((variant: any) => variant === top || box(variant).y < box(top).y + box(top).height)
+		.reduce((a: any, b: any) => (box(b).x < box(a).x ? b : a));
 }
 
 /** Detect if a node name is a Figma variant pattern like "Variant=Default, State=Hover, Size=lg" */
@@ -1939,14 +1963,14 @@ interface CollectedColor {
 
 /**
  * Recursively walk a node tree and collect all unique colors from fills, strokes, and text.
- * For COMPONENT_SET nodes, walks the first child (default variant) instead of the set frame.
+ * For COMPONENT_SET nodes, walks the default variant instead of the set frame.
  */
 function collectNodeColors(node: any, colors: CollectedColor[], depth: number = 0, maxDepth: number = 3): void {
 	if (depth > maxDepth) return;
 
-	// For COMPONENT_SET, walk into the first child (default variant) for visual data
+	// For COMPONENT_SET, walk into the default variant for visual data
 	if (node.type === "COMPONENT_SET" && node.children?.length > 0 && depth === 0) {
-		collectNodeColors(node.children[0], colors, 0, maxDepth);
+		collectNodeColors(resolveVisualNode(node), colors, 0, maxDepth);
 		return;
 	}
 

@@ -211,10 +211,33 @@ describe("Component Set Resolution Helpers", () => {
 });
 
 describe("resolveVisualNode", () => {
-	it("returns first child for COMPONENT_SET", () => {
-		const child = { type: "COMPONENT", name: "Variant=Default" };
-		const setNode = { type: "COMPONENT_SET", name: "Dialog", children: [child, { type: "COMPONENT", name: "Variant=Open" }] };
-		expect(resolveVisualNode(setNode)).toBe(child);
+	/** A set as REST gives it: [name, x, y, height] per variant, and its VARIANT defaults. */
+	const setNode = (variants: Array<[string, number?, number?, number?]>, defaults?: Record<string, string>) => ({
+		type: "COMPONENT_SET",
+		name: "Dialog",
+		...(defaults && {
+			componentPropertyDefinitions: {
+				"Label#1:0": { type: "TEXT", defaultValue: "Hi" },
+				...Object.fromEntries(Object.entries(defaults).map(([property, defaultValue]) => [property, { type: "VARIANT", defaultValue }])),
+			},
+		}),
+		children: variants.map(([name, x, y, height = 40]) => ({
+			type: "COMPONENT",
+			name,
+			...(x === undefined ? {} : { absoluteBoundingBox: { x, y, width: 80, height } }),
+			children: [{ type: "TEXT", name, style: { fontFamily: name }, fills: [{ type: "SOLID", color: { r: 0, g: 0, b: 0 } }] }],
+		})),
+	});
+	it.each<[string, any, string]>([
+		["the variant with the properties' defaults, whatever its place", setNode([["Size=S, State=Hover", 0, 0], ["Size=L, State=Rest", 0, 90], ["State=Rest, Size=S", 90, 90]], { Size: "S", State: "Rest" }), "State=Rest, Size=S"],
+		["no variant has the defaults: the top-left one", setNode([["State=Hover", 90, 0], ["State=Rest", 0, 0]], { State: "Gone" }), "State=Rest"],
+		["no definitions: the topmost", setNode([["State=Hover", 0, 100], ["State=Rest", 50, 0]]), "State=Rest"],
+		["level with the topmost: the leftmost", setNode([["State=Hover", 90, 0], ["State=Rest", 0, 10]]), "State=Rest"],
+		["no height, as a divider has: the topmost", setNode([["State=Hover", 0, 100, 0], ["State=Rest", 50, 0, 0]]), "State=Rest"],
+		["no positions: the first layer", setNode([["State=Hover"], ["State=Rest"]]), "State=Hover"],
+	])("%s", (_name, node, expected) => {
+		expect(resolveVisualNode(node).name).toBe(expected);
+		expect(collectTypographyData(node).map((t) => t.fontFamily)).toEqual([expected]);
 	});
 
 	it("returns node itself for COMPONENT", () => {
