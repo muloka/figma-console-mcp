@@ -1486,21 +1486,21 @@
   },
   {
     "name": "figma_set_description",
-    "description": "Set the description text on a component, component set, or style. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting.",
+    "description": "Set the description text on a component or component set. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting. The reply has the markdown as Figma kept it, and a warning when that differs from what was sent.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "nodeId": {
           "type": "string",
-          "description": "The node ID of the component or style to update (e.g., '123:456')"
+          "description": "The node ID of the component or component set to update (e.g., '123:456')"
         },
         "description": {
           "type": "string",
           "description": "The plain text description to set"
         },
         "descriptionMarkdown": {
-          "description": "Optional rich text description using markdown formatting",
+          "description": "Optional rich text description using markdown formatting, in place of description. An empty one counts as left out. Nest lists by 4 spaces: Figma flattens 2.",
           "type": "string"
         },
         "fileKey": {
@@ -1845,7 +1845,7 @@
   },
   {
     "name": "figma_set_image_fill",
-    "description": "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded image string (JPEG/PNG). The image is decoded in the Toko Relay plugin's window and passed as raw bytes to the Figma plugin. Requires the Toko Relay plugin.",
+    "description": "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded image string (JPEG/PNG), at most 4096 px wide and 4096 px tall. The image is decoded in the Toko Relay plugin's window and passed as raw bytes to the Figma plugin. Requires the Toko Relay plugin.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

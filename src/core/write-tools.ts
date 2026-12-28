@@ -1892,18 +1892,18 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_set_description",
 		{
-			description: "Set the description text on a component, component set, or style. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting.",
+			description: "Set the description text on a component or component set. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting. The reply has the markdown as Figma kept it, and a warning when that differs from what was sent.",
 			inputSchema: z.object({
 				nodeId: z
 					.string()
 					.describe(
-						"The node ID of the component or style to update (e.g., '123:456')",
+						"The node ID of the component or component set to update (e.g., '123:456')",
 					),
 				description: z.string().describe("The plain text description to set"),
 				descriptionMarkdown: z
 					.string()
 					.optional()
-					.describe("Optional rich text description using markdown formatting"),
+					.describe("Optional rich text description using markdown formatting, in place of description. An empty one counts as left out. Nest lists by 4 spaces: Figma flattens 2."),
 				fileKey: fileKeyArg,
 			}),
 		},
@@ -1929,6 +1929,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 									success: true,
 									message: "Description set successfully",
 									node: result.node,
+									warnings: result.warnings,
 								},
 							),
 						},
@@ -1944,7 +1945,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 							text: JSON.stringify(
 								{
 									error: errorText,
-									hint: hintUnlessDeleted(errorText, "Make sure the node supports descriptions (components, component sets, styles)"),
+									hint: hintUnlessDeleted(errorText, "Make sure the node is a component or a component set"),
 								},
 							),
 						},
@@ -2435,7 +2436,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 		"figma_set_image_fill",
 		{
 			description: "Set an image fill on one or more Figma nodes. The imageData parameter accepts a base64-encoded " +
-			"image string (JPEG/PNG). The image is decoded in the " + PLUGIN_NAME + " plugin's window and passed " +
+			"image string (JPEG/PNG), at most 4096 px wide and 4096 px tall. The image is decoded in the " + PLUGIN_NAME + " plugin's window and passed " +
 			"as raw bytes to the Figma plugin. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeIds: z.array(z.string()).describe("Array of node IDs to apply the image fill to"),
@@ -2462,6 +2463,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 								message: `Image fill applied to ${result.updatedCount || 0} node(s)`,
 								imageHash: result.imageHash,
 								nodes: result.nodes,
+								warnings: result.warnings,
 							}),
 						},
 					],

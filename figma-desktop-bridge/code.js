@@ -3000,10 +3000,15 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node type ' + node.type + ' does not support description');
       }
 
-      // Set description (and markdown if supported)
-      node.description = msg.description || '';
-      if (msg.descriptionMarkdown && 'descriptionMarkdown' in node) {
+      // One write: Figma makes the plain text from the markdown.
+      var warnings;
+      if (msg.descriptionMarkdown) {
         node.descriptionMarkdown = msg.descriptionMarkdown;
+        if (node.descriptionMarkdown !== msg.descriptionMarkdown) {
+          warnings = ['Figma changed the markdown it was given: descriptionMarkdown in this reply is what it kept. It flattens a list nested by 2 spaces (4 work), and escapes a * with a space on both sides.'];
+        }
+      } else {
+        node.description = msg.description || '';
       }
 
       console.log('🌉 [Desktop Bridge] Description set successfully');
@@ -3012,7 +3017,8 @@ function tokenRoleOf(name, roles) {
         type: 'SET_NODE_DESCRIPTION_RESULT',
         requestId: msg.requestId,
         success: true,
-        node: { id: node.id, name: node.name, description: node.description }
+        node: { id: node.id, name: node.name, description: node.description, descriptionMarkdown: node.descriptionMarkdown },
+        warnings: warnings
       });
 
     } catch (error) {
@@ -3946,7 +3952,13 @@ function tokenRoleOf(name, roles) {
       var bytes = new Uint8Array(msg.imageBytes);
 
       // Create the image in Figma
-      var image = figma.createImage(bytes);
+      var image;
+      try {
+        image = figma.createImage(bytes);
+      } catch (imageError) {
+        if (!/Image is too large/.test(imageError && imageError.message)) throw imageError;
+        throw new Error('The image is more than 4096 px wide or tall, which is the most Figma takes, so nothing was changed. Export a smaller one and try again.');
+      }
       var imageHash = image.hash;
 
       var fill = {
