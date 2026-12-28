@@ -85,6 +85,21 @@ const annotationSchema = z.object({
 });
 
 /**
+ * Makes what figma_get_annotations returned fit to be written: a read gives null
+ * for what an annotation doesn't have, and both labels, and Figma refuses both on
+ * a write. labelMarkdown wins, since it says more. What isn't a list of objects
+ * comes back as it was, for the schema to refuse.
+ */
+export function cleanAnnotations(annotations: unknown): unknown {
+	if (!Array.isArray(annotations)) return annotations;
+	return annotations.map((annotation) => {
+		if (annotation === null || typeof annotation !== "object" || Array.isArray(annotation)) return annotation;
+		const given = Object.entries(annotation).filter(([, value]) => value !== null);
+		return Object.fromEntries(annotation.labelMarkdown ? given.filter(([field]) => field !== "label") : given);
+	});
+}
+
+/**
  * True when a failure means no plugin is connected (so "open the plugin" is the
  * right advice), not that a command timed out or the plugin answered with an error.
  * Matches the messages sendCommand, the file-target refusals, a dropped socket and
@@ -179,7 +194,7 @@ export function registerAnnotationTools(
 	server.registerTool(
 		"figma_set_annotations",
 		{
-			description: "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Requires the " + PLUGIN_NAME + " plugin. This operation is undoable in Figma (Cmd+Z).",
+			description: "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Takes what figma_get_annotations returns: when an annotation has both label and labelMarkdown, labelMarkdown wins, so to change the text of one you read, change labelMarkdown, or leave it out. Requires the " + PLUGIN_NAME + " plugin. This operation is undoable in Figma (Cmd+Z).",
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				nodeId: z
@@ -188,9 +203,9 @@ export function registerAnnotationTools(
 				annotations: z.preprocess(
 					(v) => {
 						if (typeof v === "string") {
-							try { return JSON.parse(v); } catch { return v; }
+							try { return cleanAnnotations(JSON.parse(v)); } catch { return v; }
 						}
-						return v;
+						return cleanAnnotations(v);
 					},
 					z.array(annotationSchema),
 				).describe("Array of annotations to set. Each annotation can have a label (plain or markdown), pinned properties, and a category. Pass an empty array [] to clear all annotations."),

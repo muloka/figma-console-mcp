@@ -4,7 +4,9 @@
  */
 
 import { asRegisterTool } from "./helpers/as-register-tool";
-import { registerAnnotationTools, isNoPluginError } from "../src/core/annotation-tools";
+import { fakeSlots } from "./helpers/fake-slots";
+import { joinedTools } from "./helpers/joined-tools";
+import { cleanAnnotations, registerAnnotationTools, isNoPluginError } from "../src/core/annotation-tools";
 
 jest.mock("../src/core/logger", () => {
 	const quiet = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -85,5 +87,57 @@ describe.each(TOOLS)("%s", (tool, method, hintStart, args) => {
 			throw Object.assign(new Error("boom"), { connectionError: { code: "no_plugin" } });
 		});
 		expect(body.hint).toContain(hintStart);
+	});
+});
+
+describe("figma_get_annotations' reply goes back in as it is", () => {
+	/** Figma gives both labels on a read, and refuses both on a write. */
+	async function start() {
+		const file = fakeSlots();
+		const layer = file.rect("Box");
+		let kept: any[] = [];
+		Object.defineProperty(layer, "annotations", {
+			get: () => kept.map((a) => ({ label: a.label ?? a.labelMarkdown?.replaceAll("*", "") ?? "", labelMarkdown: a.labelMarkdown ?? a.label ?? "", ...(a.properties && { properties: a.properties }) })),
+			set: (value: any[]) => {
+				for (const a of value) if (a.label !== undefined && a.labelMarkdown !== undefined) throw new Error("Only one of label or labelMarkdown should be given.");
+				kept = value;
+			},
+		});
+		layer.annotations = [{ labelMarkdown: "**Slow** fade", properties: [{ type: "fills" }] }, { label: "Plain" }, { properties: [{ type: "width" }] }];
+		const { call } = await joinedTools(file.figma);
+		const read = async () => (await call("figma_get_annotations", { nodeId: layer.id })).annotations;
+		return { layer, read, set: (args: Record<string, unknown>) => call("figma_set_annotations", { nodeId: layer.id, ...args }) };
+	}
+	it.each([["a list", (v: unknown) => v], ["JSON text", (v: unknown) => JSON.stringify(v)]])("as %s", async (_name, form) => {
+		const t = await start();
+		const before = await t.read();
+		expect(await t.set({ annotations: form(before) })).toMatchObject({ isError: false, annotationCount: 3 });
+		expect(await t.read()).toEqual(before);
+	});
+	it("appended", async () => {
+		const t = await start();
+		const before = await t.read();
+		expect(await t.set({ annotations: [before[0]], mode: "append" })).toMatchObject({ isError: false, annotationCount: 4 });
+		expect((await t.read())[3]).toEqual(before[0]);
+	});
+	it("a new label needs the old labelMarkdown left out", async () => {
+		const t = await start();
+		const [first] = await t.read();
+		await t.set({ annotations: [{ ...first, label: "Fast" }] });
+		expect((await t.read())[0].labelMarkdown).toBe("**Slow** fade");
+		await t.set({ annotations: [{ ...first, label: "Fast", labelMarkdown: null }] });
+		expect((await t.read())[0].label).toBe("Fast");
+	});
+});
+
+describe("cleanAnnotations", () => {
+	it.each<[string, unknown, unknown]>([
+		["both labels", [{ label: "a", labelMarkdown: "**a**" }], [{ labelMarkdown: "**a**" }]],
+		["an empty labelMarkdown", [{ label: "a", labelMarkdown: "" }], [{ label: "a", labelMarkdown: "" }]],
+		["null", [{ label: "a", labelMarkdown: null, properties: null, categoryId: null }], [{ label: "a" }]],
+		["what isn't an annotation", [null, 3, ["x"]], [null, 3, ["x"]]],
+		["what isn't a list", { label: null }, { label: null }],
+	])("%s", (_name, given, expected) => {
+		expect(cleanAnnotations(given)).toEqual(expected);
 	});
 });

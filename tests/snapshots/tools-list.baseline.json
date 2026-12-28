@@ -4461,7 +4461,7 @@
   },
   {
     "name": "figma_set_annotations",
-    "description": "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Requires the Toko Relay plugin. This operation is undoable in Figma (Cmd+Z).",
+    "description": "Write or clear annotations on a Figma node. Annotations communicate design specs to developers — use them to document animation timings, easing curves, interaction behaviors, accessibility requirements, and implementation notes. Supports plain text labels, rich markdown labels, pinned design properties, and annotation categories. Pass an empty array to clear all annotations. Use mode='append' to add to existing annotations, or mode='replace' (default) to overwrite. Takes what figma_get_annotations returns: when an annotation has both label and labelMarkdown, labelMarkdown wins, so to change the text of one you read, change labelMarkdown, or leave it out. Requires the Toko Relay plugin. This operation is undoable in Figma (Cmd+Z).",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
