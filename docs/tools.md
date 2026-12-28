@@ -818,6 +818,9 @@ figma_rename_node({
 - `figma_lint_design` with your own `tokenRoles`, which needs revision 4.
 - `figma_create_slot` and `figma_append_to_slot`, which need revision 5. An older plugin gives each variant's slot a property of its own, and can empty a slot before Figma refuses the new content.
 - `figma_reset_slot` with `instanceId` and `slotName`, which needs revision 5. An older plugin can reset a nested instance's slot of the same name. With `slotId` it runs as before.
+- `figma_create_component_set`, which needs revision 5. When it fails, an older plugin can leave components renamed and copies on the page.
+- `figma_delete_node`, which needs revision 5. An older plugin deletes a frame with main components in it, and their instances become plain frames, without a word.
+- `figma_clone_node` with `variantName`, which needs revision 5. An older plugin ignores the name and leaves the copy outside the set. Without `variantName` it runs as before.
 
 Every other command runs as before.
 
@@ -1654,24 +1657,30 @@ Create an instance of a component on the canvas.
 **Usage:**
 ```javascript
 figma_instantiate_component({
-  componentKey: "abc123def456",
-  x: 100,                        // X position
-  y: 200,                        // Y position
+  componentKey: "abc123def456",  // Both, from figma_search_components
+  nodeId: "123:456",
+  variant: { Size: "L" },        // Which variant of a set to place
   overrides: {                   // Property overrides
     "Button Label": "Click Me",
     "Show Icon": true
-  }
+  },
+  position: { x: 100, y: 200 }
 })
 ```
 
 **Parameters:**
-- `componentKey` (required): Component key to instantiate
-- `x` (optional): X position on canvas
-- `y` (optional): Y position on canvas
+- `componentKey` (optional): Key of a component or component set. It works only for one from a published library, so pass `nodeId` with it.
+- `nodeId` (optional): Node ID of the component or component set in this file. It's used when there's no key, or when the key can't be imported. A call needs at least one of the two.
+- `variant` (optional): Which variant of a set to place, by its property values
 - `overrides` (optional): Property overrides for the instance
+- `position` (optional): `{ x, y }` position
+- `parentId` (optional): Node to place the instance in
+
+**Which variant is placed:** *Fork behaviour, from plugin revision 5.* Values are compared whole, so `{ Size: "S" }` never means `Size=Small`. When several variants fit, because `variant` leaves a property out, the one closest to the default variant is placed. Without `variant`, it's the default variant: the one Figma places too, which isn't always the first layer. When no variant fits, the default one is placed, and a warning says so: `No variant of "Button" has Size=XL. Its default variant, "Size=M, State=Default", was placed.`
 
 **Returns:**
 - Created instance with node ID
+- `warnings`, when an override failed or no variant fitted
 
 ---
 
@@ -1687,7 +1696,11 @@ Create a component set with variants in one declarative call — replaces hand-w
 **Two modes:**
 
 1. **Generate from a base component** — pass `baseComponentId` + `properties` (the variant axes matrix). The base is cloned for every combination of the axes, each variant named `Prop=Value` comma-joined (e.g. `State=hover, Size=sm`), then combined into a set. The base component itself becomes the **first variant** (same node ID), so existing instances of the base survive as instances of that variant.
-2. **Combine existing components** — pass `componentIds`, optionally with `variantProperties` (aligned 1:1 by index) to rename each component to `Prop=Value` form before combining. Property names and values must not contain `=` or `,`. On any pre-combine failure, a unified rollback restores the components' original names.
+2. **Combine existing components** — pass `componentIds`, optionally with `variantProperties` (aligned 1:1 by index) to rename each component to `Prop=Value` form before combining. Property names and values must not contain `=` or `,`.
+
+**When it fails:** *Fork behaviour, from plugin revision 5.* Everything is checked before anything changes: the components, their names, and that no two variants have the same values. If Figma then refuses to make the set, the components get their names back and the copies are removed. If cleaning up fails too, the error says what's left, with its ID. When the set was made and a later step failed, the reply is an error with the set's ID, in `componentSet`, and the set stays: look at it before you call the tool again.
+
+**How a name is read:** Figma splits a variant's name on each `,`, and each part needs one `=`, with a property before it and a value after it. A name without either character goes under `Property 1`. Any other name, such as `Size=S, Hover`, is refused: Figma would make a set with errors from it, and then its properties can't be read.
 
 **Usage (axes matrix):**
 ```javascript
@@ -1772,6 +1785,8 @@ figma_arrange_component_set({
   - Row labels (vertically centered)
   - Column headers (horizontally centered)
   - Purple dashed border (Figma's native styling)
+- `defaultVariant`: the set's default variant, `{ id, name }`. Figma takes the top-left one, so the default variant goes in the first row and column, and stays the default.
+- `defaultVariantBefore`: only when Figma took another one all the same, the one it was before
 
 **Example Result:**
 ```
@@ -1963,10 +1978,25 @@ Create a copy of a node.
 figma_clone_node({
   nodeId: "123:456"
 })
+
+// Make a new variant from one that's there
+figma_clone_node({
+  nodeId: "123:456",
+  variantName: "Size=S, State=Pressed"
+})
 ```
 
+**Parameters:**
+- `nodeId` (required): Node to copy
+- `variantName` (optional): Only for a variant: makes the copy a new variant of the same set, with this name
+
+**Where the copy goes:** on the page that's open in Figma, with the original's `x` and `y`. So when the original is inside a frame or on another page, the copy isn't next to it.
+
+**Copying a variant:** *Fork behaviour, from plugin revision 5.* A plain copy of a variant isn't one: it's a component of its own, outside the set, and its layers lose their links to the set's properties. The reply warns about it. With `variantName`, the copy goes into the set, below the other variants, with its links and slots. The name gives each of the set's properties a value. A new value is fine, but the set can't have that combination already. Everything is checked before the copy is made, and a copy that can't be finished is removed. To lay the set out again, use `figma_arrange_component_set`.
+
 **Returns:**
-- New node ID of the clone
+- `clonedNode`: the copy's `id`, `name`, `x`, `y` and `parentId`
+- `warnings`, for a plain copy of a variant, or when the set's default variant changed
 
 ---
 
@@ -1981,7 +2011,18 @@ figma_delete_node({
 })
 ```
 
-**⚠️ Warning:** This cannot be undone programmatically.
+**Parameters:**
+- `nodeId` (required): Node to delete
+- `deleteComponents` (optional): `true` also deletes the main components and component sets inside the node
+
+**Main components inside:** *Fork behaviour, from plugin revision 5.* Deleting a frame, group, section or page that holds a main component turns that component's instances into plain frames, on every page. So the tool refuses, and names the components with their IDs. Move them out first, or pass `deleteComponents: true`: the components then go first, which keeps their instances instances, and `deleted.components` lists them. Deleting a component or a component set itself doesn't have this effect.
+
+**Also refused:** the document, and the only page in the file. If a page takes too long to load, nothing is deleted.
+
+**Undo:** one undo in Figma brings everything back.
+
+**Returns:**
+- `deleted`: the node's `id` and `name`, and `components` (`{ id, name, type }` each) when components inside it went too
 
 ---
 
@@ -2404,7 +2445,7 @@ figma_check_design_parity({
 `score = max(0, 100 - (critical×15 + major×8 + minor×3 + info×1))`
 
 **COMPONENT_SET Handling:**
-When given a COMPONENT_SET node, the tool automatically resolves to the default variant (first child) for visual comparisons (fills, strokes, spacing, typography). Component property definitions and naming are read from the COMPONENT_SET itself.
+When given a COMPONENT_SET node, the tool automatically resolves to the default variant for visual comparisons (fills, strokes, spacing, typography): the one with the properties' default values, which isn't always the first layer. Component property definitions and naming are read from the COMPONENT_SET itself.
 
 ---
 
@@ -2668,6 +2709,8 @@ figma_set_annotations({ nodeId: '695:313', annotations: [] })
 | `properties` | array | No | Array of `{ type: string }` for pinned properties (e.g., `fills`, `width`, `fontSize`) |
 | `categoryId` | string | No | Annotation category ID (use `figma_get_annotation_categories` to list) |
 
+**From one node to another:** what `figma_get_annotations` returns can go straight back in. A field that's `null` counts as left out. Figma reads both `label` and `labelMarkdown` from an annotation but refuses both in a write, so `labelMarkdown` wins when it isn't empty.
+
 **Returns:**
 - `success`: Boolean indicating write success
 - `nodeId`: The target node ID
@@ -2829,7 +2872,7 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 |------|----------|-------|-------------|
 | `wcag-contrast` | critical | AA | Text contrast below 4.5:1 (3:1 for large text ≥24px or ≥18.5px bold) |
 | `wcag-non-text-contrast` | critical | AA | UI component/graphical object below 3:1 against background. A control passes when either its fill or its border reaches 3:1 |
-| `wcag-color-only` | critical | A | Information conveyed only through color (no icon/border indicator) |
+| `wcag-color-only` | critical | A | Information conveyed only through color (no icon/border indicator). Compares each error, warning or success variant with the set's closest neutral one, named in `comparedWith` |
 | `wcag-target-size` | critical | AA | Interactive elements smaller than 24x24px. A small target passes when it is spaced at least 24px from other targets (WCAG 2.5.8's spacing exception); group containers aren't targets |
 | `wcag-focus-indicator` | critical | AA | Interactive component missing a focus variant, or a focus variant with no ring, outline or shadow (on the variant or its layers) that its non-focus state doesn't already have — blocker for keyboard users |
 | `wcag-disabled-no-context` | info | Best practice | A component set with disabled variants whose description gives no guidance on explaining a disabled state where it's used (helper text, or a tooltip on an `aria-disabled` control). Reported once per set; native `disabled` conforms to WCAG. |
@@ -2875,7 +2918,11 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 }
 ```
 
-`skippedRules` (present only when a rule was skipped) lists `{ rule, reason }`, e.g. `token-misuse` when no token role lists came with the call.
+`skippedRules` (present only when a rule was skipped, or couldn't check everything) lists `{ rule, reason }`:
+- `token-misuse`, when no token role lists came with the call.
+- `wcag-color-only`, when a set has no neutral variant to compare with. The reason names the variants that weren't checked, up to ten of them.
+
+**What a state is compared with:** *Fork behaviour, from plugin revision 5.* A variant's state is read from its values, or from the property when the value is `True`, `Yes` or `On`, as in `Error=True`. It's compared with the neutral variant that shares most of its other values, so `Size=L, State=Error` goes with `Size=L, State=Rest`. A neutral variant is one that shows no state and has a value like `Default`, `Rest`, `Idle`, `Normal` or `Base`, or a state that's off, as in `Error=False`. Without one, it's the set's default variant, unless that shows a state too: then there's nothing to compare with, and the check says so instead of guessing. `figma_audit_component_accessibility` compares in the same way.
 
 **Natural language triggers:**
 - "Check my design for accessibility issues"
@@ -2927,7 +2974,9 @@ figma_audit_component_accessibility()
 | Color Differentiation (15%) | Status states use more than just color |
 | Target Size (15%) | All variants meet minimum touch target |
 | Annotations (10%) | Component description + accessibility notes |
-| Color-Blind Safety (20%) | Contrast preserved under protanopia, deuteranopia, tritanopia |
+| Color-Blind Safety (20%) | Contrast preserved under protanopia, deuteranopia, tritanopia, in the default variant |
+
+**Color differentiation:** *Fork behaviour, from plugin revision 5.* In a component people interact with, every variant that shows an error, warning, success, disabled or active state is compared with [the closest neutral one](#figma_lint_design). Each issue names it in `comparedWith`. Variants with nothing to compare them with are listed in `notCompared`, and `note` says why. The status variants of a component people don't interact with, such as a badge, are only listed there: they often differ in their text, and this check doesn't see that. When a component has such variants and none could be compared, `scores.colorDifferentiation` is `null`, and its weight is shared among the other categories.
 
 ---
 
