@@ -3060,7 +3060,7 @@ figma_audit_component_accessibility()
 | Category (weight) | What It Checks |
 |---|---|
 | State Coverage (20%) | Presence of default, hover, focus, disabled, error, active, loading variants, read from the variants' values: `Error=False` isn't an error variant, and `State=Rest` is a default one |
-| Focus Indicator (20%) | Focus variant exists + has visible stroke or shadow |
+| Focus Indicator (20%) | Focus variant exists + has a visible stroke or shadow, on itself or on a layer such as a focus ring. One on a layer counts only when the resting variant doesn't have it too |
 | Color Differentiation (15%) | Status states use more than just color |
 | Target Size (15%) | All variants meet minimum touch target |
 | Annotations (10%) | Component description + accessibility notes |

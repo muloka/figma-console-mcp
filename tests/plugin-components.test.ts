@@ -840,6 +840,60 @@ describe("the accessibility checks compare with a neutral variant", () => {
 		const [reply] = await runHandler("AUDIT_COMPONENT_ACCESSIBILITY", { msg: { nodeId: set.id }, figma: { getNodeByIdAsync: async () => set } });
 		expect(reply.data.focusIndicator).toMatchObject({ hasVariant: true, hasVisibleIndicator: true });
 	});
+	describe("audit: a focus ring that's a layer of its own", () => {
+		const [BLUE, YELLOW] = ["#0000FF", "#FFCC00"];
+		type Layers = { on?: any[]; own?: Record<string, unknown> };
+		/** A blue button on white, 100 by 40, at rest and with focus. */
+		const focusOf = async (rest: Layers, focus: Layers, names = ["Type=Danger, State=Default", "Type=Danger, State=Focus"]) => {
+			const children = [rest, focus].map(({ on, own }, i) => box(names[i], { type: "COMPONENT", fills: solid(BLUE), children: on, more: own }));
+			const set = box("Button", { type: "COMPONENT_SET", children });
+			set.defaultVariant = children[0];
+			set.parent = { type: "PAGE", parent: null };
+			const [reply] = await runHandler("AUDIT_COMPONENT_ACCESSIBILITY", { msg: { nodeId: set.id }, figma: { getNodeByIdAsync: async () => set } });
+			return { ...reply.data.focusIndicator, score: reply.data.scores.focusIndicator };
+		};
+		const ring = (o: Record<string, unknown> = {}) => box("Focus ring", { strokes: solid(YELLOW), strokeWeight: 2, w: 108, h: 48, ...o });
+		const icon = () => box("Icon", { type: "VECTOR", strokes: solid("#FFFFFF"), strokeWeight: 1, w: 16, h: 16 });
+		const shadow = (more = {}) => [{ type: "DROP_SHADOW", visible: true, ...more }];
+		const none = { hasVariant: true, hasVisibleIndicator: false, contrastRatio: null, score: 50, details: "Focus variant exists but no visible stroke or shadow detected" };
+
+		it("around the component, it's compared with what's behind the component", async () => {
+			expect(await focusOf({}, { on: [ring()] })).toEqual({ hasVariant: true, hasVisibleIndicator: true, contrastRatio: 1.5, score: 100, details: 'Focus ring (stroke) on the layer "Focus ring" with 1.5:1 contrast' });
+		});
+		it("inside it, with the component's own fill", async () => {
+			expect(await focusOf({}, { on: [ring({ w: 92, h: 32 })] })).toMatchObject({ hasVisibleIndicator: true, contrastRatio: 5.7 });
+		});
+		it("deeper down, or as a shadow or a gradient, it counts too", async () => {
+			expect(await focusOf({}, { on: [box("Ring", { type: "INSTANCE", w: 108, h: 48, children: [ring()] })] })).toMatchObject({ hasVisibleIndicator: true, contrastRatio: 1.5 });
+			expect(await focusOf({}, { on: [ring({ strokes: [], effects: shadow() })] })).toMatchObject({ hasVisibleIndicator: true, contrastRatio: null, details: 'Focus indicator via drop shadow on the layer "Focus ring"' });
+			expect(await focusOf({}, { on: [ring({ strokes: [{ type: "GRADIENT_LINEAR", visible: true }] })] })).toMatchObject({ hasVisibleIndicator: true, contrastRatio: null, details: 'Focus ring (stroke) on the layer "Focus ring"' });
+		});
+		it("the ring is reported, not the border that the resting variant has too", async () => {
+			const border = { strokes: solid("#000000"), strokeWeight: 1 };
+			expect(await focusOf({ own: border }, { own: border, on: [ring()] })).toMatchObject({ contrastRatio: 1.5, details: expect.stringContaining('"Focus ring"') });
+			expect(await focusOf({ own: border }, { own: { ...border, strokeWeight: 3 } })).toMatchObject({ contrastRatio: 21, details: "Focus ring (stroke) with 21.0:1 contrast" });
+		});
+		it("what the resting variant shows as well isn't a focus ring", async () => {
+			expect(await focusOf({ on: [icon()] }, { on: [icon()] })).toEqual(none);
+			expect(await focusOf({ on: [ring()] }, { on: [ring()] })).toEqual(none);
+		});
+		it("one that gets thicker or changes color is", async () => {
+			for (const now of [ring({ strokeWeight: 4 }), ring({ strokes: solid("#000000") })]) {
+				expect(await focusOf({ on: [ring()] }, { on: [now] })).toMatchObject({ hasVisibleIndicator: true, details: expect.stringContaining('"Focus ring"') });
+			}
+		});
+		it("a border on the variant itself still counts when the resting one has it too, as it did before", async () => {
+			const own = { strokes: solid("#000000"), strokeWeight: 1 };
+			expect(await focusOf({ own }, { own })).toMatchObject({ hasVisibleIndicator: true, details: "Focus ring (stroke) with 21.0:1 contrast" });
+		});
+		it("nor is one that can't be seen", async () => {
+			const faint = [{ ...solid(YELLOW)[0], opacity: 0 }];
+			for (const unseen of [ring({ visible: false }), ring({ strokeWeight: 0 }), ring({ strokes: faint }), box("Off", { visible: false, children: [ring()] }), ring({ strokes: [], effects: shadow({ visible: false }) })]) {
+				expect(await focusOf({}, { on: [unseen] })).toEqual(none);
+			}
+			expect(await focusOf({ on: [ring({ visible: false })] }, { on: [ring()] })).toMatchObject({ hasVisibleIndicator: true });
+		});
+	});
 	it("audit: No error isn't compared as an error", async () => {
 		expect((await audit([["Validation=No error", GREY], ["Validation=Error", RED]])).colorDifferentiation).toMatchObject({ checked: 1, issues: [{ variant: "Validation=Error", comparedWith: "Validation=No error" }] });
 	});

@@ -1041,6 +1041,40 @@ function newVariantName(variant, set, asked) {
   return properties.map(function(property) { return property + '=' + values.get(property); }).join(', ');
 }
 
+// The visible strokes and shadows on a variant and on its layers, the variant's own
+// first and then level by level. A focus ring is often a layer of its own. key says
+// where one is and what it looks like, so that it can be looked for on another variant.
+function focusMarks(variant) {
+  var marks = [];
+  var queue = [{ layer: variant, path: '' }];
+  for (var i = 0; i < queue.length && i < 400; i++) {
+    var layer = queue[i].layer;
+    var path = queue[i].path;
+    if (layer.visible === false) continue;
+    try {
+      var strokes = layer.strokes || [];
+      var weight = typeof layer.strokeWeight === 'number' ? layer.strokeWeight : 1;
+      // The one on top first
+      for (var si = strokes.length - 1; si >= 0 && weight > 0; si--) {
+        var paint = strokes[si];
+        var color = paint.color || {};
+        var alpha = (paint.opacity === undefined ? 1 : paint.opacity) * (color.a === undefined ? 1 : color.a);
+        if (paint.visible === false || alpha < 0.1) continue;
+        var rgb = [color.r, color.g, color.b].map(function(x) { return Math.round((x || 0) * 255); }).join(',');
+        marks.push({ kind: 'stroke', layer: layer, color: paint.type === 'SOLID' ? color : null, key: path + '|stroke|' + weight + '|' + rgb });
+      }
+    } catch (e) { /* mixed */ }
+    try {
+      (layer.effects || []).forEach(function(effect) {
+        if (effect.visible === false || (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW')) return;
+        marks.push({ kind: effect.type.toLowerCase().replace('_', ' '), layer: layer, color: null, key: path + '|effect|' + effect.type + '|' + (effect.spread || 0) });
+      });
+    } catch (e) { /* skip */ }
+    liveChildren(layer).forEach(function(child) { queue.push({ layer: child, path: path + '/' + child.name }); });
+  }
+  return marks;
+}
+
 // Links the layers in to, a copy of from, to the component properties that the
 // original's are linked to. Layers are matched by their place, since names can
 // repeat. A slot's own link makes the copy's frame a slot again. Figma refuses links
@@ -5971,56 +6005,18 @@ function tokenRoleOf(name, roles) {
                   totalFindings++;
                 } else { truncated = true; }
               } else {
-                // Visible strokes and shadows on a variant and its layers, keyed by layer path.
-                var lintIndicatorSignature = function (variant) {
-                  var sig = {};
-                  var stack = [{ n: variant, path: '' }];
-                  var count = 0;
-                  while (stack.length && count < 400) {
-                    var it = stack.pop(); count++;
-                    var nd = it.n;
-                    if (nd.visible === false) continue;
-                    try {
-                      var strokes = nd.strokes;
-                      var sw = typeof nd.strokeWeight === 'number' ? nd.strokeWeight : 1;
-                      if (strokes && strokes.length && sw > 0) {
-                        for (var si = 0; si < strokes.length; si++) {
-                          if (strokes[si].visible !== false && lintPaintAlpha(strokes[si]) >= 0.1) {
-                            var sc = strokes[si].color || {};
-                            sig[it.path + '|stroke|' + sw + '|' + [sc.r, sc.g, sc.b].map(function (x) { return Math.round((x || 0) * 255); }).join(',')] = true;
-                          }
-                        }
-                      }
-                    } catch (e) { /* mixed */ }
-                    try {
-                      var efs = nd.effects;
-                      if (efs) for (var efi = 0; efi < efs.length; efi++) {
-                        if (efs[efi].visible !== false && (efs[efi].type === 'DROP_SHADOW' || efs[efi].type === 'INNER_SHADOW')) sig[it.path + '|effect|' + efs[efi].type + '|' + (efs[efi].spread || 0)] = true;
-                      }
-                    } catch (e) { /* skip */ }
-                    liveChildren(nd).forEach(function (child) { stack.push({ n: child, path: it.path + '/' + child.name }); });
-                  }
-                  return sig;
-                };
                 var byName = {};
                 for (var bi = 0; bi < csVariants.length; bi++) byName[csVariants[bi].name.toLowerCase()] = csVariants[bi];
                 for (var fi = 0; fi < focusVariants.length; fi++) {
                   var fv = focusVariants[fi];
-                  var fSig = lintIndicatorSignature(fv);
                   var counterpart = null;
                   var restWords = ['default', 'rest', 'enabled', 'idle', 'normal', 'none', 'off'];
                   for (var rw = 0; rw < restWords.length && !counterpart; rw++) {
                     var candidateName = fv.name.toLowerCase().replace(/focus(ed)?(-visible)?/i, restWords[rw]);
                     if (byName[candidateName] && byName[candidateName] !== fv) counterpart = byName[candidateName];
                   }
-                  var hasIndicator = false;
-                  if (counterpart) {
-                    var cSig = lintIndicatorSignature(counterpart);
-                    for (var key in fSig) { if (!cSig[key]) { hasIndicator = true; break; } }
-                  } else {
-                    for (var k2 in fSig) { hasIndicator = true; break; }
-                  }
-                  if (!hasIndicator) {
+                  var alsoAtRest = counterpart ? focusMarks(counterpart).map(function(mark) { return mark.key; }) : [];
+                  if (focusMarks(fv).every(function(mark) { return alsoAtRest.indexOf(mark.key) !== -1; })) {
                     if (totalFindings < maxFindings) {
                       findings['wcag-focus-indicator'].push({
                         id: fv.id,
@@ -7071,31 +7067,27 @@ function tokenRoleOf(name, roles) {
         for (var fvi = 0; fvi < variants.length; fvi++) {
           if (statesOf(variants[fvi]).indexOf('focus') !== -1) {
             var focusNode = variants[fvi];
-            // Check for stroke (focus ring)
-            var fStroke = auditGetStrokeColor(focusNode);
-            if (fStroke) {
-              var fBg = auditGetEffectiveBg(focusNode);
-              var fRatio = auditContrastRatio(fStroke.r, fStroke.g, fStroke.b, fBg.r, fBg.g, fBg.b);
-              focusAnalysis.hasVisibleIndicator = true;
-              focusAnalysis.contrastRatio = parseFloat(fRatio.toFixed(1));
-              focusAnalysis.details = 'Focus ring (stroke) with ' + fRatio.toFixed(1) + ':1 contrast';
+            var marks = focusMarks(focusNode);
+            var atRest = restingFinder(componentSet)(focusNode);
+            var alsoAtRest = atRest ? focusMarks(atRest).map(function(mark) { return mark.key; }) : [];
+            // What only focus shows, a border before a shadow. Or else one on the variant itself.
+            var best = function(list) { return list.find(function(mark) { return mark.color; }) || list[0]; };
+            var shown = best(marks.filter(function(mark) { return alsoAtRest.indexOf(mark.key) === -1; }))
+              || best(marks.filter(function(mark) { return mark.layer === focusNode; }));
+            if (!shown) {
+              focusAnalysis.details = 'Focus variant exists but no visible stroke or shadow detected';
               break;
             }
-            // Check for shadow effect
-            try {
-              var effects = focusNode.effects;
-              if (effects) {
-                for (var ei = 0; ei < effects.length; ei++) {
-                  if (effects[ei].visible !== false && (effects[ei].type === 'DROP_SHADOW' || effects[ei].type === 'INNER_SHADOW')) {
-                    focusAnalysis.hasVisibleIndicator = true;
-                    focusAnalysis.details = 'Focus indicator via ' + effects[ei].type.toLowerCase().replace('_', ' ');
-                    break;
-                  }
-                }
-              }
-            } catch (e) { /* skip */ }
-            if (!focusAnalysis.hasVisibleIndicator) {
-              focusAnalysis.details = 'Focus variant exists but no visible stroke or shadow detected';
+            focusAnalysis.hasVisibleIndicator = true;
+            focusAnalysis.details = (shown.kind === 'stroke' ? 'Focus ring (stroke)' : 'Focus indicator via ' + shown.kind)
+              + (shown.layer === focusNode ? '' : ' on the layer "' + shown.layer.name + '"');
+            if (shown.color) {
+              // A ring that's larger than the variant goes around it, so it's seen against what's behind that
+              var goesAround = shown.layer.width > focusNode.width || shown.layer.height > focusNode.height;
+              var fBg = auditGetEffectiveBg(goesAround ? focusNode : shown.layer);
+              var fRatio = auditContrastRatio(shown.color.r, shown.color.g, shown.color.b, fBg.r, fBg.g, fBg.b);
+              focusAnalysis.contrastRatio = parseFloat(fRatio.toFixed(1));
+              focusAnalysis.details += ' with ' + fRatio.toFixed(1) + ':1 contrast';
             }
             break;
           }
