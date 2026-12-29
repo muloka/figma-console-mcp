@@ -318,7 +318,7 @@ export function fakeSlots() {
 		appendChild(child: FakeNode) {
 			if (child.removed) throw new Error("in appendChild: The node does not exist");
 			if (child === this || this.ancestors().includes(child)) throw new Error("in appendChild: Cannot move node. A node cannot be its own ancestor");
-			if (this.instance() && !this.slot && !this.ancestors().some((n) => n.slot)) throw new Error("in appendChild: Cannot move node. New parent is an instance or is inside of an instance");
+			if ((this.kind === "INSTANCE" || this.instance()) && !this.slot && !this.ancestors().some((n) => n.slot)) throw new Error("in appendChild: Cannot move node. New parent is an instance or is inside of an instance");
 			const ownInstance = child.kind === "INSTANCE" && !this.instance() && child.main === this.component();
 			if (this.slot && (child.kind === "COMPONENT" || child.kind === "COMPONENT_SET" || ownInstance)) {
 				throw new Error("in appendChild: Cannot move node. Node is not allowed SLOT node");

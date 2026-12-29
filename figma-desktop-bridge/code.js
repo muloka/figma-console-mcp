@@ -276,7 +276,7 @@ function textParts(node) {
 
 /** What setting text can change or go by, to see whether an edit came in while the fonts loaded. */
 function textState(node) {
-  return JSON.stringify([node.characters, textParts(node)]);
+  return JSON.stringify([node.characters, textParts(node), node.boundVariables]);
 }
 
 var TEXT_CHANGED = 'The text changed while this was getting ready, so nothing was changed. Try again.';
@@ -2770,11 +2770,11 @@ function tokenRoleOf(name, roles) {
   // INSTANTIATE_COMPONENT - Create a component instance with overrides
   // ============================================================================
   async function handleInstantiateComponent(msg) {
+    var instance = null;
     try {
       console.log('🌉 [Desktop Bridge] Instantiating component:', msg.componentKey || msg.nodeId);
 
       var component = null;
-      var instance = null;
 
       // Which variant of a set to place: the one asked for, or the default one.
       var placedFromSet = false;
@@ -2963,6 +2963,14 @@ function tokenRoleOf(name, roles) {
 
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);
+      // Left on the page, it would be there twice after another try.
+      if (instance) {
+        try {
+          instance.remove();
+        } catch (e) {
+          errorMsg = errorMsg.replace(/\.$/, '') + '. The new instance, ' + instance.id + ", couldn't be removed again.";
+        }
+      }
       console.error('🌉 [Desktop Bridge] Instantiate component error:', errorMsg);
       figma.ui.postMessage({
         type: 'INSTANTIATE_COMPONENT_RESULT',

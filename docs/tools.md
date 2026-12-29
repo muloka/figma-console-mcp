@@ -1676,7 +1676,7 @@ figma_instantiate_component({
 - `variant` (optional): Which variant of a set to place, by its property values
 - `overrides` (optional): Property overrides for the instance
 - `position` (optional): `{ x, y }` position
-- `parentId` (optional): Node to place the instance in
+- `parentId` (optional): Node to place the instance in. When Figma refuses that, such as for another instance, the call fails and leaves no instance behind.
 
 **Which variant is placed:** *Fork behaviour, from plugin revision 5.* Values are compared whole, so `{ Size: "S" }` never means `Size=Small`. When several variants fit, because `variant` leaves a property out, the one closest to the default variant is placed. Without `variant`, it's the default variant: the one Figma places too, which isn't always the first layer. When no variant fits, the default one is placed, and a warning says so: `No variant of "Button" has Size=XL. Its default variant, "Size=M, State=Default", was placed.`
 

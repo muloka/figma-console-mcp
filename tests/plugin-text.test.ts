@@ -441,6 +441,7 @@ describe("figma_set_text when something is missing or goes wrong", () => {
 			["one part's font", (layer) => layer.format(3, 5, { fontName: inter("Medium") })],
 			["one part's size", (layer) => layer.format(3, 5, { fontSize: 30 })],
 			["its text style", (layer, t) => layer.format(0, 5, { textStyleId: t.style("Other").id })],
+			["a variable, with the same value", (layer, t) => layer.format(0, 5, { variables: { fontSize: t.variable("Size/Body").id } })],
 		])("%s", async (_what, edit) => {
 			const t = await start();
 			const layer = t.text("Label");

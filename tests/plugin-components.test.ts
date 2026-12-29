@@ -661,6 +661,23 @@ describe("figma_instantiate_component", () => {
 		expect((await t.page.children.at(-1).getMainComponentAsync()).id).toBe(set.children[0].id);
 		expect(reply.warnings ?? []).toHaveLength(variant && "State" in variant ? 1 : 0);
 	});
+	it("a parent that doesn't take the instance: an error, and no instance is left on the page", async () => {
+		const t = await start();
+		const badge = t.component("Badge");
+		const parentId = t.component("Card").createInstance().id;
+		const before = names(t.page);
+		expect(await t.call("figma_instantiate_component", { nodeId: badge.id, parentId })).toMatchObject({ isError: true, error: expect.stringContaining("Cannot move node") });
+		expect(names(t.page)).toEqual(before);
+	});
+	it("one that can't be removed again is named", async () => {
+		const t = await start();
+		const badge = t.component("Badge");
+		const parentId = t.component("Card").createInstance().id;
+		const create = badge.createInstance.bind(badge);
+		badge.createInstance = () => Object.assign(create(), { remove: boom });
+		const reply = await t.call("figma_instantiate_component", { nodeId: badge.id, parentId });
+		expect(reply).toMatchObject({ isError: true, error: expect.stringContaining(`. The new instance, ${t.page.children.at(-1).id}, couldn't be removed again.`) });
+	});
 	it("a set from a library is searched the same way", async () => {
 		const t = await button();
 		Object.assign(t.figma, { importComponentByKeyAsync: boom, importComponentSetByKeyAsync: async () => t.set });
