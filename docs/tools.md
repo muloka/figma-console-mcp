@@ -3011,6 +3011,7 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 `figma_analyze_component_set` does as well, with these differences:
 - **A set with a property named `State`, `Status` or `Interaction`:** that property and true/false ones say whether a variant is at rest, and other values say what kind it is. So `Type=Danger, State=Hover` is compared with `Type=Danger, State=Default`, and not with another type.
 - **A set without one:** the state is what the values show, by their own word, so `Selected=True` is `selected` and gets `[aria-selected="true"]`. A status in a property that isn't true/false, as in `Type=Danger`, gets no selector, since it can be a kind of component.
+- **A layer that only one of the two variants has** is in `diffFromDefault` too. `addedLayers` has the ones that only this variant shows, by name, each with how it looks, as in `{ "Focus ring": { type: "FRAME", strokeHex: "#ffcc00", strokeWeight: 2 } }`. `removedLayers` lists the names of those that only the resting one shows. Layers directly in the variant count, and not what's further inside.
 - **`diffFromDefault` is `null`** where `comparedWith` is, and also when nothing that the tool reads differs. It doesn't read which image a fill has, a blend mode, or the opacity of a color that has a variable.
 
 **Natural language triggers:**

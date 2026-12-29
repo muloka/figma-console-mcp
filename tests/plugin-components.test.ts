@@ -1025,7 +1025,7 @@ describe("figma_analyze_component_set compares each variant with the resting one
 		});
 		expect(appears.diff("State=Hover")).toEqual({ visibilityChanges: { Glow: true } });
 		expect(appears.diff("State=Pressed")).toEqual({ self: { fillHex: "#ff0000" }, visibilityChanges: { Glow: true } });
-		expect(appears.diff("State=Loading")).toEqual({ visibilityChanges: { Glow: true } });
+		expect(appears.diff("State=Loading")).toEqual({ visibilityChanges: { Glow: true }, addedLayers: { Spinner: { type: "FRAME", fillHex: "#cccccc", strokeHex: "#ff0000", strokeWeight: 1 } } });
 		// The box gets a stroke on focus, and an icon comes before it.
 		const stroke = await analyze(["State=Rest", "State=Focus"], (variant, name, t) => {
 			frame(t, "Icon", variant);
@@ -1048,7 +1048,21 @@ describe("figma_analyze_component_set compares each variant with the resting one
 			if (!hover) t.text("Hint", variant).visible = false;
 			else t.text("Extra", variant);
 		});
-		expect(diff("State=Hover")).toEqual({ visibilityChanges: { Label: true, "Label (2)": false } });
+		expect(diff("State=Hover")).toEqual({ visibilityChanges: { Label: true, "Label (2)": false }, addedLayers: { Extra: { type: "TEXT" } } });
+	});
+
+	it("a focus ring that only the focus variant has is a difference, with how it looks", async () => {
+		const ring = { fills: [], strokes: RED, effects: [], opacity: 1, strokeWeight: 2 };
+		const { diff } = await analyze(["State=Rest", "State=Focus", "State=Loading"], (variant, name, t) => {
+			t.text("Label", variant).visible = name !== "State=Loading";
+			if (name !== "State=Loading") Object.assign(t.text("Hint", variant), { fills: GREY });
+			if (/Focus/.test(name)) Object.assign(t.frame("Focus ring", variant), ring);
+			// Hidden in the one variant that has it: nobody sees a difference.
+			if (/Focus/.test(name)) t.frame("Spare", variant).visible = false;
+			if (/Rest/.test(name)) t.frame("Unused", variant).visible = false;
+		});
+		expect(diff("State=Focus")).toEqual({ addedLayers: { "Focus ring": { type: "FRAME", strokeHex: "#ff0000", strokeWeight: 2 } } });
+		expect(diff("State=Loading")).toEqual({ visibilityChanges: { Label: false }, removedLayers: ["Hint"] });
 	});
 
 	it("the text is the first one you see", async () => {

@@ -2061,6 +2061,22 @@ function tokenRoleOf(name, roles) {
           return others.has(entry[0]) && isShown(entry[1]) !== isShown(others.get(entry[0]));
         }).map(function(entry) { return [entry[0], isShown(entry[1])]; });
         if (changes.length > 0) diff.visibilityChanges = Object.fromEntries(changes);
+
+        // A layer that only one of the two has, such as a focus ring
+        function onlyIn(its, theirs) {
+          return Array.from(its).filter(function(entry) { return !theirs.has(entry[0]) && isShown(entry[1]); });
+        }
+        var added = onlyIn(layers, others);
+        var removed = onlyIn(others, layers);
+        if (added.length > 0) {
+          diff.addedLayers = Object.fromEntries(added.map(function(entry) {
+            var look = lookOf(entry[1]);
+            if (!look.strokeToken && !look.strokeHex) delete look.strokeWeight;
+            // Without the fields that are null: there's nothing here that they'd be gone from
+            return [entry[0], Object.assign({ type: entry[1].type }, lookDifference(look, {}))];
+          }));
+        }
+        if (removed.length > 0) diff.removedLayers = removed.map(function(entry) { return entry[0]; });
         return Object.keys(diff).length > 0 ? diff : null;
       }
 
@@ -2184,7 +2200,7 @@ function tokenRoleOf(name, roles) {
         slots: extractSlots(node),
         stateMachine: stateMachine,
         variants: variantDiffs,
-        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes from the variant in comparedWith (the resting one closest to it; both are null when there is none, or for that variant itself, and diffFromDefault alone is null when nothing this tool reads differs) — apply these as CSS pseudo-class or attribute overrides. A color is under fillToken, strokeToken or textToken when a variable sets it, under fillHex, strokeHex or textHex when it is hardcoded (an 8-digit hex is see-through, and a gradient is its type and colors). null in diffFromDefault means that the resting variant has it and this one does not. self is the variant\'s own layer, when the rest describes a layer inside it. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance\'s content breaks them is in figma_get_slots on that instance. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
+        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes from the variant in comparedWith (the resting one closest to it; both are null when there is none, or for that variant itself, and diffFromDefault alone is null when nothing this tool reads differs) — apply these as CSS pseudo-class or attribute overrides. A color is under fillToken, strokeToken or textToken when a variable sets it, under fillHex, strokeHex or textHex when it is hardcoded (an 8-digit hex is see-through, and a gradient is its type and colors). null in diffFromDefault means that the resting variant has it and this one does not. self is the variant\'s own layer, when the rest describes a layer inside it. addedLayers are the layers that only this variant shows and the resting one does not have, by name, with how each looks, such as a focus ring (often an outline or a box-shadow in CSS). removedLayers are the names of those that only the resting one has. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance\'s content breaks them is in figma_get_slots on that instance. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
       };
 
       console.log('🌉 [Desktop Bridge] Component set analysis complete. ' + variants.length + ' variants, ' + Object.keys(stateMachine.cssMapping).length + ' CSS mappings');
