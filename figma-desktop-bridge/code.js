@@ -274,9 +274,12 @@ function textParts(node) {
   return node.getStyledTextSegments(['fontName', 'fontSize', 'textStyleId']);
 }
 
+/** What the parts of a text can differ in, apart from its styles. New text takes these from its first character. */
+var PART_LOOK = ['fontName', 'fontSize', 'fills', 'textDecoration', 'textCase', 'letterSpacing', 'lineHeight', 'hyperlink', 'listOptions', 'indentation'];
+
 /** What setting text can change or go by, to see whether an edit came in while the fonts loaded. */
 function textState(node) {
-  return JSON.stringify([node.characters, textParts(node), node.boundVariables]);
+  return JSON.stringify([node.characters, textParts(node), node.getStyledTextSegments(PART_LOOK), node.boundVariables]);
 }
 
 var TEXT_CHANGED = 'The text changed while this was getting ready, so nothing was changed. Try again.';
@@ -392,10 +395,9 @@ function formatParts(node, field, wanted, same, changed, name) {
   });
 }
 
-/** Whether a text's parts look different, in what new text takes from its first character. */
+/** Whether a text's parts look different. A size that's given goes for all of them. */
 function hasParts(node, sizeGiven) {
-  var fields = ['fontName', 'fills', 'textDecoration', 'textCase', 'letterSpacing', 'lineHeight', 'hyperlink'];
-  return node.getStyledTextSegments(sizeGiven ? fields : fields.concat('fontSize')).length > 1;
+  return node.getStyledTextSegments(PART_LOOK.filter(function(field) { return field !== 'fontSize' || !sizeGiven; })).length > 1;
 }
 
 /** How many characters of a text use a text style. */
@@ -687,15 +689,18 @@ async function lookUpNodeAsync(id) {
 }
 
 // The live layer for a removed node in the selection, or null. When the slot was reset
-// in Figma itself, none is kept yet.
+// in Figma itself, none is kept yet, or one that went with that reset.
 function liveSelected(node) {
+  function live() {
+    var kept = cameBack.get(node.id);
+    return kept && isThere(kept.layer) ? kept.layer : null;
+  }
   var inInstance = /^I([^;]+);/.exec(node.id);
-  if (inInstance && !cameBack.has(node.id)) {
+  if (inInstance && !live()) {
     var around = figma.currentPage.findAllWithCriteria({ types: ['INSTANCE'] }).find(function(instance) { return instance.id === inInstance[1]; });
     if (around) keepLayersIn(around);
   }
-  var kept = cameBack.get(node.id);
-  return kept ? kept.layer : null;
+  return live();
 }
 
 // A null node is never reported as deleted: a FigJam table cell's text resolves
@@ -812,6 +817,11 @@ function liveChildren(node) {
   var found = keepLayersIn(node);
   if (found.length !== children.length) return live;
   return children.map(function(child, i) { return isThere(child) ? child : found[i]; });
+}
+
+// Whether liveChildren gives all of them. Removing the ones it gives would leave the others.
+function knowsAllChildren(node) {
+  return liveChildren(node).length === (node.children || []).length;
 }
 
 // "Content" for "Content#12:34". A variant property's key is its name.
@@ -939,9 +949,11 @@ var STATE_WORDS = {
 };
 var NEUTRAL_WORD = /^(default|rest|enabled|idle|normal|base)$/;
 
-// The words in a property or a value, in lower case: "isErrorState" has three.
+// The words in a property or a value, in lower case and without "is": "isErrorState"
+// and "iserror state" have "error" and "state".
 function wordsIn(text) {
-  return text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
+  return text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/)
+    .map(function(word) { return word.replace(/^is/, ''); });
 }
 
 // What these words say: the states they show, and whether they say that this is the
@@ -1064,19 +1076,22 @@ function restingFinder(set) {
 }
 
 // What to compare a variant that shows focus with: the one that's the same in all but
-// that, such as "State=Default, Error=True" for "State=Focus, Error=True". When there's
-// none, it's the closest one at rest, or null.
+// that, such as "State=Default, Error=True" for "State=Focus, Error=True". Of several,
+// it's the one that has the most in common with the default variant. When there's none,
+// it's the closest one at rest, or null.
 function unfocused(set, variant) {
   var values = Array.from(variantValues(variant.name) || []);
-  var same = set.children.find(function(other) {
+  var standard = variantValues(set.defaultVariant.name) || new Map();
+  var same = bestOf(set.children.filter(function(other) {
     var theirs = variantValues(other.name);
     if (!theirs || !values.every(function(pair) { return theirs.has(pair[0]); })) return false;
     var differ = values.filter(function(pair) { return theirs.get(pair[0]) !== pair[1]; });
     return differ.length > 0 && differ.every(function(pair) {
       var value = theirs.get(pair[0]);
-      return readState(pair[0], pair[1]).states.indexOf('focus') !== -1 && (/^none$/i.test(value) || readState(pair[0], value).plain);
+      var read = readState(pair[0], value);
+      return readState(pair[0], pair[1]).states.indexOf('focus') !== -1 && read.states.length === 0 && (read.plain || /^none$/i.test(value));
     });
-  });
+  }), function(other) { return sharedValues(standard, variantValues(other.name)); });
   if (same) return same;
   var resting = restingFinder(set)(variant);
   return resting && resting.id !== variant.id ? resting : null;
@@ -1109,15 +1124,17 @@ function newVariantName(variant, set, asked) {
 }
 
 // The visible strokes and shadows on a variant and on its layers, the variant's own
-// first and then level by level. A focus ring is often a layer of its own. key says
+// first and then level by level. One that's less than 10% opaque, together with the
+// layers around it, isn't visible. A focus ring is often a layer of its own. key says
 // where one is and what it looks like, so that it can be looked for on another variant.
 function focusMarks(variant) {
   var marks = [];
-  var queue = [{ layer: variant, path: '' }];
+  var queue = [{ layer: variant, path: '', opacity: 1 }];
   for (var i = 0; i < queue.length; i++) {
     var layer = queue[i].layer;
     var path = queue[i].path;
-    if (layer.visible === false || layer.opacity < 0.1) continue;
+    var opacity = queue[i].opacity * (layer.opacity === undefined ? 1 : layer.opacity);
+    if (layer.visible === false || opacity < 0.1) continue;
     try {
       var strokes = layer.strokes || [];
       var weight = typeof layer.strokeWeight === 'number' ? layer.strokeWeight : 1;
@@ -1125,7 +1142,7 @@ function focusMarks(variant) {
       for (var si = strokes.length - 1; si >= 0 && weight > 0; si--) {
         var paint = strokes[si];
         var color = paint.color || {};
-        var alpha = (paint.opacity === undefined ? 1 : paint.opacity) * (color.a === undefined ? 1 : color.a);
+        var alpha = opacity * (paint.opacity === undefined ? 1 : paint.opacity) * (color.a === undefined ? 1 : color.a);
         if (paint.visible === false || alpha < 0.1) continue;
         var rgb = [color.r, color.g, color.b].map(function(x) { return Math.round((x || 0) * 255); }).join(',');
         marks.push({ kind: 'stroke', layer: layer, color: paint.type === 'SOLID' ? color : null, key: path + '|stroke|' + weight + '|' + rgb });
@@ -1133,11 +1150,11 @@ function focusMarks(variant) {
     } catch (e) { /* mixed */ }
     try {
       (layer.effects || []).forEach(function(effect) {
-        if (effect.visible === false || (effect.color && effect.color.a < 0.1) || (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW')) return;
+        if (effect.visible === false || (effect.color && opacity * effect.color.a < 0.1) || (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW')) return;
         marks.push({ kind: effect.type.toLowerCase().replace('_', ' '), layer: layer, color: null, key: path + '|effect|' + effect.type + '|' + (effect.spread || 0) });
       });
     } catch (e) { /* skip */ }
-    liveChildren(layer).forEach(function(child) { queue.push({ layer: child, path: path + '/' + child.name }); });
+    liveChildren(layer).forEach(function(child) { queue.push({ layer: child, path: path + '/' + child.name, opacity: opacity }); });
   }
   return marks;
 }
@@ -2837,8 +2854,12 @@ function tokenRoleOf(name, roles) {
   // ============================================================================
   async function handleInstantiateComponent(msg) {
     var instance = null;
+    var isPlaced = false;
     try {
       console.log('🌉 [Desktop Bridge] Instantiating component:', msg.componentKey || msg.nodeId);
+
+      // Looked up before the instance is made: see below.
+      var parentLookup = msg.parentId ? await getLiveNodeAsync(msg.parentId) : null;
 
       var component = null;
 
@@ -2930,7 +2951,11 @@ function tokenRoleOf(name, roles) {
         throw new Error(errorParts.join(' '));
       }
 
-      // Create the instance
+      // Failures that don't stop it, for the reply.
+      var overrideWarnings = [];
+
+      // From here until the instance is in its parent, nothing is awaited. So when
+      // something fails, it's as it was made, with nobody's work in it, and can go.
       instance = component.createInstance();
 
       // Apply position if specified
@@ -2944,14 +2969,23 @@ function tokenRoleOf(name, roles) {
         instance.resize(msg.size.width, msg.size.height);
       }
 
+      if (parentLookup) {
+        var parent = parentLookup.node;
+        if (parentLookup.deleted || (parent && isDeletedNode(parent))) {
+          overrideWarnings.push('parentId "' + msg.parentId + '" was deleted; instance placed on current page');
+        } else if (parent && 'appendChild' in parent) {
+          parent.appendChild(instance);
+        } else {
+          overrideWarnings.push('parentId "' + msg.parentId + '" not found or cannot accept children; instance placed on current page');
+        }
+      }
+      isPlaced = true;
+
       // Pre-load fonts for the instance's text nodes BEFORE applying overrides.
       // Text-property overrides mutate text content, which throws in dynamic-page
       // mode unless the font is already loaded. Loading once up front also avoids
       // the per-node timeouts seen when fonts are loaded inside a loop.
       await loadFontsForNode(instance);
-
-      // Track failures so they surface in the result instead of failing silently.
-      var overrideWarnings = [];
 
       // Apply property overrides. Property keys on the instance carry #nodeId
       // suffixes ("title#2605:17"), so resolve the caller's bare name first —
@@ -2997,19 +3031,6 @@ function tokenRoleOf(name, roles) {
         }
       }
 
-      // Append to parent if specified
-      if (msg.parentId) {
-        var parentLookup = await getLiveNodeAsync(msg.parentId);
-        var parent = parentLookup.node;
-        if (parentLookup.deleted) {
-          overrideWarnings.push('parentId "' + msg.parentId + '" was deleted; instance placed on current page');
-        } else if (parent && 'appendChild' in parent) {
-          parent.appendChild(instance);
-        } else {
-          overrideWarnings.push('parentId "' + msg.parentId + '" not found or cannot accept children; instance placed on current page');
-        }
-      }
-
       console.log('🌉 [Desktop Bridge] Component instantiated:', instance.id);
 
       figma.ui.postMessage({
@@ -3030,12 +3051,14 @@ function tokenRoleOf(name, roles) {
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);
       // Left on the page, it would be there twice after another try.
-      if (instance) {
+      if (instance && !isPlaced) {
         try {
           instance.remove();
         } catch (e) {
           errorMsg = errorMsg.replace(/\.$/, '') + '. The new instance, ' + instance.id + ", couldn't be removed again.";
         }
+      } else if (instance && isThere(instance)) {
+        errorMsg = errorMsg.replace(/\.$/, '') + '. The new instance, ' + instance.id + ', is in place all the same.';
       }
       console.error('🌉 [Desktop Bridge] Instantiate component error:', errorMsg);
       figma.ui.postMessage({
@@ -4092,7 +4115,9 @@ function tokenRoleOf(name, roles) {
         contentInfo = { id: content.id };
         slotLayout = slotNode.layoutMode;
         // When Figma can't list the old layers, that's said before anything changes.
-        if (msg.clearExisting) liveChildren(slotNode);
+        if (msg.clearExisting && !knowsAllChildren(slotNode)) {
+          throw new Error("After a reset, Figma can't say which layers are in this slot, so nothing was changed. Close and reopen the plugin in this file, and try again.");
+        }
         slotNode.appendChild(content);
       } catch (error) {
         var refusal = error && error.message ? error.message : String(error);
@@ -4122,6 +4147,7 @@ function tokenRoleOf(name, roles) {
       if (msg.clearExisting) {
         var oldChildren = [];
         try {
+          if (!knowsAllChildren(slotNode)) throw new Error("after a reset, its list of what's in the slot isn't complete");
           oldChildren = liveChildren(slotNode).slice(0, -1);
         } catch (e) {
           slotInfo.notCleared = e && e.message ? e.message : String(e);
@@ -4726,6 +4752,7 @@ function tokenRoleOf(name, roles) {
   // ============================================================================
   async function handleSetTextContent(msg) {
     var changed = [];
+    var partsLost = [];
     var stylesBefore = [];
     var variablesBefore = [];
     try {
@@ -4754,7 +4781,6 @@ function tokenRoleOf(name, roles) {
       if (textState(node) !== before) throw new Error(TEXT_CHANGED);
 
       var firstFont = textParts(node)[0].fontName;
-      var partsLost = [];
       // The font goes first: that way a text in a font this computer lacks can
       // be given another one.
       formatParts(node, 'fontName', fontOf, sameFont, changed, 'font');
@@ -4762,14 +4788,13 @@ function tokenRoleOf(name, roles) {
       var text = msg.text === node.characters ? msg.text : msg.text.replace(/\r\n/g, '\n');
       if (node.characters !== text) {
         var textBefore = node.characters;
-        if (hasParts(node, msg.fontSize !== undefined)) {
-          partsLost.push("Parts of the old text looked different, such as a bold word or a link. The new text has the look of the old one's first character all through.");
-        }
+        var hadParts = hasParts(node, msg.fontSize !== undefined);
         node.characters = text;
         if (node.characters === textBefore) {
           throw new Error('Figma left the text as it was. When a property of an instance sets this text, use figma_set_instance_properties.');
         }
         changed.push('text');
+        if (hadParts) partsLost.push("Parts of the old text looked different, such as a bold word or a link. The new text has the look of the old one's first character all through.");
       }
       if (msg.fontSize !== undefined) formatParts(node, 'fontSize', function() { return msg.fontSize; }, sameSize, changed, 'size');
 
@@ -4801,7 +4826,7 @@ function tokenRoleOf(name, roles) {
       if (changed.length) {
         var had = ['The ' + changed.join(' and ') + ' had already changed, at least in part.'];
         // Reading the text can be what failed, and the reply has to go out.
-        try { had = had.concat(lostStyles(node, stylesBefore), lostVariables(node, variablesBefore)); } catch (e) { /* the first sentence will do */ }
+        try { had = had.concat(partsLost, lostStyles(node, stylesBefore), lostVariables(node, variablesBefore)); } catch (e) { /* the first sentence will do */ }
         errorMsg += ' (' + had.join(' ') + ')';
       }
       console.error('🌉 [Desktop Bridge] Set text content error:', errorMsg);
@@ -6097,8 +6122,8 @@ function tokenRoleOf(name, roles) {
                 for (var fi = 0; fi < focusVariants.length; fi++) {
                   var fv = focusVariants[fi];
                   var counterpart = unfocused(node, fv);
-                  var alsoAtRest = counterpart ? focusMarks(counterpart).map(function(mark) { return mark.key; }) : [];
-                  if (focusMarks(fv).every(function(mark) { return alsoAtRest.indexOf(mark.key) !== -1; })) {
+                  var alsoAtRest = new Set(counterpart ? focusMarks(counterpart).map(function(mark) { return mark.key; }) : []);
+                  if (focusMarks(fv).every(function(mark) { return alsoAtRest.has(mark.key); })) {
                     if (totalFindings < maxFindings) {
                       findings['wcag-focus-indicator'].push({
                         id: fv.id,
@@ -7152,10 +7177,10 @@ function tokenRoleOf(name, roles) {
             var focusNode = variants[fvi];
             var marks = focusMarks(focusNode);
             var atRest = unfocused(componentSet, focusNode);
-            var alsoAtRest = atRest ? focusMarks(atRest).map(function(mark) { return mark.key; }) : [];
+            var alsoAtRest = new Set(atRest ? focusMarks(atRest).map(function(mark) { return mark.key; }) : []);
             // What only focus shows, a border before a shadow. Or else one on the variant itself.
             var best = function(list) { return list.find(function(mark) { return mark.color; }) || list[0]; };
-            var shown = best(marks.filter(function(mark) { return alsoAtRest.indexOf(mark.key) === -1; }))
+            var shown = best(marks.filter(function(mark) { return !alsoAtRest.has(mark.key); }))
               || best(marks.filter(function(mark) { return mark.layer === focusNode; }));
             if (!shown) {
               focusAnalysis.details = 'Focus variant exists but no visible stroke or shadow detected';

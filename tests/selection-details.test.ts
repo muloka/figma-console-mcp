@@ -1,6 +1,7 @@
 import { buildSelectionDetailsScript, selectionDetailsFields } from "../src/core/selection-details";
 
 const MIXED = Symbol("mixed");
+const PAGE = { type: "PAGE", parent: { type: "DOCUMENT" } };
 
 function fakeFigma(nodes: Record<string, any>) {
 	return {
@@ -9,7 +10,9 @@ function fakeFigma(nodes: Record<string, any>) {
 			throw new Error("in getNodeById: Cannot call with documentAccess: dynamic-page");
 		},
 		async getNodeByIdAsync(id: string) {
-			return nodes[id] ?? null;
+			const node = nodes[id];
+			if (node && !("parent" in node)) node.parent = PAGE;
+			return node ?? null;
 		},
 	};
 }
@@ -52,6 +55,15 @@ describe("buildSelectionDetailsScript", () => {
 		const stuck = { id: "1:3", get name(): string { throw new Error("in get_name: no"); } };
 		const out = await run(["1:2", "1:3", "1:1"], { "1:2": gone, "1:3": stuck, "1:1": { id: "1:1", name: "A", type: "FRAME" } });
 		expect(out.map((n: any) => n.id)).toEqual(["1:1"]);
+	});
+
+	it("a layer whose component was deleted isn't listed as the instance it was in", async () => {
+		const out = await run(["I1:2;3:4", "1:1"], {
+			"I1:2;3:4": { id: "I1:2;3:4", name: "Label", type: "TEXT", get parent(): any { throw new Error("in get_parent: The node does not exist"); } },
+			"1:2": { id: "1:2", name: "Badge", type: "INSTANCE", parent: { id: "1:5", type: "COMPONENT", parent: null } },
+			"1:1": { id: "1:1", name: "A", type: "FRAME" },
+		});
+		expect(out.map((n: any) => n.name)).toEqual(["A"]);
 	});
 
 	it("passes an id containing a quote through intact", async () => {

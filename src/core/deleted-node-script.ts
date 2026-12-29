@@ -34,17 +34,20 @@ function isDeletedNode(node) {
  * can't see it: in Figma, a script gets none of the names in code.js. So this asks
  * for each live layer by its ID: the one that gives the same removed node is it.
  *
- * Such a layer can't always say what it's in, so whether it was deleted along with
- * its component is asked of the instance. `isDeletedNode` comes with it.
+ * Such a layer can't always say what it's in, and neither can one inside it that
+ * doesn't read as removed. So whether a layer was deleted along with its component is
+ * asked of the instance, and a deleted instance is given for it: the caller checks
+ * what it gets with `isDeletedNode`, which comes with it.
  */
 export const LOOK_UP_NODE_SOURCE = `${IS_DELETED_NODE_SOURCE}
 async function lookUpNode(id) {
   const node = await figma.getNodeByIdAsync(id);
-  const inInstance = node && node.removed && /^I([^;]+);/.exec(id);
+  const inInstance = node && /^I([^;]+);/.exec(id);
   if (!inInstance) return node;
   try {
     const instance = await figma.getNodeByIdAsync(inInstance[1]);
-    if (isDeletedNode(instance)) return node;
+    if (instance && isDeletedNode(instance)) return instance;
+    if (!node.removed) return node;
     const types = ['SLICE', 'FRAME', 'GROUP', 'INSTANCE', 'BOOLEAN_OPERATION', 'VECTOR', 'RECTANGLE', 'LINE', 'ELLIPSE', 'POLYGON', 'STAR', 'TEXT', 'SLOT'];
     const layers = instance.findAllWithCriteria({ types });
     const same = layers.find((layer) => layer.id === id);

@@ -5,7 +5,7 @@
  * the typings. What's assumed says so.
  */
 type Font = { family: string; style: string };
-type Format = { fontName: Font; fontSize: number; textStyleId: string; bold?: string; variables?: Variables };
+type Format = { fontName: Font; fontSize: number; textStyleId: string; bold?: string; variables?: Variables; hyperlink?: unknown; listOptions?: unknown };
 /** The variable's ID by field. Measured (live check 3): a write takes the ones off that set what it changes. */
 type Variables = Partial<Record<"fontSize" | "fontFamily" | "fontStyle" | "fontWeight", string>>;
 

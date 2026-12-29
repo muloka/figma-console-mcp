@@ -3046,6 +3046,10 @@ for (const key of Object.keys(propertyValues)) {
 if (propertyOrder.length === 0) {
 	return { error: 'The variants of "' + csOriginalName + '" have no names like "State=Hover", so there is nothing to arrange them by, and nothing was changed.' };
 }
+const unclear = variants.filter(variant => Object.keys(parseVariantName(variant.name)).length < propertyOrder.length);
+if (unclear.length > 0) {
+	return { error: 'These variants of "' + csOriginalName + '" don\\'t give each property a value: ' + unclear.map(variant => '"' + variant.name + '"').join(", ") + ". The properties are " + propertyOrder.join(", ") + ". Nothing was changed: rename them first." };
+}
 if (columnProperty && !propertyOrder.includes(columnProperty)) {
 	return { error: '"' + csOriginalName + '" has no property "' + columnProperty + '", so nothing was changed. Its properties: ' + propertyOrder.join(", ") + "." };
 }

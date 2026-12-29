@@ -669,6 +669,50 @@ describe("figma_instantiate_component", () => {
 		expect(await t.call("figma_instantiate_component", { nodeId: badge.id, parentId })).toMatchObject({ isError: true, error: expect.stringContaining("Cannot move node") });
 		expect(names(t.page)).toEqual(before);
 	});
+	it("while its fonts load, the instance is in its parent already, and what someone puts in it stays", async () => {
+		const t = await start();
+		const badge = t.component("Badge");
+		badge.createSlot();
+		t.text("Label", badge);
+		const [good, bad] = [t.frame("Frame"), t.component("Card").createInstance()];
+		const work = t.rect("Work");
+		const places: string[] = [];
+		t.plugin.figma.loadFontAsync = async () => {
+			for (const parent of [t.page, good]) for (const kid of parent.children) if (kid.name === "Badge" && kid.type === "INSTANCE") {
+				places.push(parent.name);
+				kid.findAllWithCriteria({ types: ["SLOT"] })[0].appendChild(work);
+			}
+		};
+		expect(await t.call("figma_instantiate_component", { nodeId: badge.id, parentId: bad.id })).toMatchObject({ isError: true });
+		expect([work.removed, places]).toEqual([false, []]);
+		expect(await t.call("figma_instantiate_component", { nodeId: badge.id, parentId: good.id })).toMatchObject({ isError: false });
+		expect([work.removed, places]).toEqual([false, ["Frame"]]);
+	});
+	it("when it fails after that, the error says that the instance is there, unless it's gone", async () => {
+		const t = await start();
+		const badge = t.component("Badge");
+		t.text("Label", badge);
+		const placed = () => t.page.children.filter((n: any) => n.type === "INSTANCE");
+		for (const isGone of [false, true]) {
+			t.plugin.figma.loadFontAsync = async () => {
+				const [instance] = placed();
+				if (isGone) instance.remove();
+				else Object.defineProperty(instance, "width", { get: () => { throw new Error("no width"); } });
+			};
+			const { error } = await t.call("figma_instantiate_component", { nodeId: badge.id });
+			if (isGone) expect(error).not.toContain("in place");
+			else expect(error).toBe(`no width. The new instance, ${placed()[0].id}, is in place all the same.`);
+			placed().forEach((n: any) => n.remove());
+		}
+	});
+	it("a parent that's deleted while the library loads leaves it on the page", async () => {
+		const t = await start();
+		const [badge, frame] = [t.component("Badge"), t.frame("Going")];
+		t.plugin.figma.importComponentByKeyAsync = async () => (frame.remove(), badge);
+		const reply = await t.call("figma_instantiate_component", { componentKey: "key", parentId: frame.id });
+		expect(reply).toMatchObject({ isError: false, warnings: [expect.stringContaining("was deleted; instance placed on current page")] });
+		expect(t.page.children.filter((n: any) => n.type === "INSTANCE")).toHaveLength(1);
+	});
 	it("one that can't be removed again is named", async () => {
 		const t = await start();
 		const badge = t.component("Badge");

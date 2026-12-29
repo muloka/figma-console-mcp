@@ -794,7 +794,17 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		t.page.selection = [first];
 		t.plugin.posted.length = 0;
 		t.plugin.emit("selectionchange");
-		expect(t.plugin.posted[0].data).toMatchObject({ count: 1, nodes: [{ name: "Default", type: "RECTANGLE" }] });
+		const heard = () => {
+			t.page.selection = [slot.kids[0].seenById()];
+			t.plugin.posted.length = 0;
+			t.plugin.emit("selectionchange");
+			return t.plugin.posted[0].data;
+		};
+		expect(heard()).toMatchObject({ count: 1, nodes: [{ name: "Default", type: "RECTANGLE" }] });
+		// The layer that was kept goes with the next reset, and another one comes back.
+		t.rect("Own again", slot);
+		slot.resetSlot();
+		expect(heard()).toMatchObject({ count: 1, nodes: [{ name: "Default", type: "RECTANGLE" }] });
 	});
 
 	it("checks that look into a frame see what's in it", async () => {
@@ -903,6 +913,29 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		const [star] = inIcon.children;
 		expect((await t.figma.getNodeByIdAsync(star.id))?.removed).toBe(true);
 		expect(await t.call("figma_set_fills", { nodeId: star.id, fills: [] })).toMatchObject({ isError: true, error: expect.stringContaining("deleted") });
+	});
+
+	it("in a component that was deleted, it isn't painted either when only the layer around it reads as removed", async () => {
+		const t = await start();
+		const main = t.component("Card");
+		const body = main.createSlot();
+		t.rect("Deep", t.frame("Box", body));
+		const owner = t.component("Owner");
+		const use = main.createInstance();
+		use.put(owner);
+		const [slot] = slotsOf(use);
+		t.rect("Own", slot);
+		await t.call("figma_get_slots", { nodeId: use.id });
+		await t.call("figma_reset_slot", { slotId: slot.id });
+		const deep = slot.kids[0].kids[0];
+		const paint = () => t.call("figma_set_fills", { nodeId: deep.id, fills: [{ type: "SOLID", color: "#FF0000" }] });
+		expect((await t.figma.getNodeByIdAsync(deep.id)).removed).toBe(false);
+		expect(await paint()).toMatchObject({ isError: false });
+		const painted = deep.fills;
+		owner.leave();
+		owner.parent = null;
+		expect(await paint()).toMatchObject({ isError: true, error: expect.stringContaining("deleted") });
+		expect(deep.fills).toBe(painted);
 	});
 
 	it("a main component's frame that was a slot isn't cleared, also after a search has kept it", async () => {
@@ -1649,6 +1682,38 @@ describe("figma_append_to_slot", () => {
 			warning: expect.stringContaining("the old layers are still there, because Figma couldn't list them: Figma said no"),
 		});
 		expect(canvas(body)).toEqual(["Default", "New"]);
+	});
+
+	describe("clearExisting when Figma's search and its list of children don't agree after a reset", () => {
+		async function unclear() {
+			const t = await card();
+			t.rect("Own", t.slot);
+			await t.call("figma_get_slots", { nodeId: t.instance.id });
+			t.slot.resetSlot();
+			const search = t.slot.findAllWithCriteria.bind(t.slot);
+			return { ...t, miss: () => (t.slot.findAllWithCriteria = (criteria: any) => search(criteria).filter((n: any) => n.name !== "Default")) };
+		}
+		it("nothing is put in", async () => {
+			const { append, slot, miss, page } = await unclear();
+			miss();
+			const before = names(page);
+			expect(await append(slot, { nodeType: "RECTANGLE", clearExisting: true })).toMatchObject({ isError: true, error: expect.stringMatching(/can't say which layers are in this slot, so nothing was changed. Close and reopen/) });
+			expect(canvas(slot)).toEqual(["Default"]);
+			expect(names(page)).toEqual(before);
+		});
+		it("once the new layer is in, the reply says that the old ones are still there", async () => {
+			const { append, slot, miss } = await unclear();
+			const put = slot.appendChild.bind(slot);
+			slot.appendChild = (child: any) => (put(child), miss());
+			expect(await append(slot, { nodeType: "RECTANGLE", properties: { name: "New" }, clearExisting: true })).toMatchObject({ isError: false, warning: expect.stringContaining("the old layers are still there") });
+			expect(canvas(slot)).toEqual(["Default", "New"]);
+		});
+		it("without clearExisting, it's put in as ever", async () => {
+			const { append, slot, miss } = await unclear();
+			miss();
+			expect(await append(slot, { nodeType: "RECTANGLE", properties: { name: "New" } })).toMatchObject({ isError: false });
+			expect(canvas(slot)).toEqual(["Default", "New"]);
+		});
 	});
 
 	it("clearExisting after a reset takes every old layer, and never the new one", async () => {

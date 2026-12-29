@@ -10,7 +10,7 @@ var results = [];
 function clean(v) { return v === figma.mixed ? "MIXED" : v; }
 for (var i = 0; i < ids.length; i++) {
 	var node = await lookUpNode(ids[i]);
-	if (!node) continue;
+	if (!node || isDeletedNode(node)) continue;
 	// One that can't be read doesn't hide the others
 	try {
 		var info = { id: node.id, name: node.name, type: node.type };

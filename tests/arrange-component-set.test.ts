@@ -591,6 +591,8 @@ describe("figma_arrange_component_set and the default variant", () => {
 	it.each<[string, string[], string | undefined, string]>([
 		["a column property the set doesn't have", VARIANTS, "state", '"Button" has no property "state", so nothing was changed. Its properties: Size, State.'],
 		["one that every object has", VARIANTS, "constructor", '"Button" has no property "constructor", so nothing was changed. Its properties: Size, State.'],
+		["a variant without a value for one", ["State=Rest", "Hover"], "State", 'These variants of "Button" don\'t give each property a value: "Hover". The properties are State. Nothing was changed: rename them first.'],
+		["one that lacks a property the others have", ["Size=S, State=Rest", "Size=S, State=Hover", "Size=L"], undefined, 'These variants of "Button" don\'t give each property a value: "Size=L". The properties are Size, State. Nothing was changed: rename them first.'],
 		["names without properties", ["Blue", "Red"], undefined, 'The variants of "Button" have no names like "State=Hover", so there is nothing to arrange them by, and nothing was changed.'],
 	])("%s: refused, with everything left as it was", async (_what, names, columnProperty, error) => {
 		const { fake, set } = setWith(names);

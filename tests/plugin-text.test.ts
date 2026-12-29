@@ -125,6 +125,7 @@ describe("figma_set_text says when new text drops formatting on parts", () => {
 	it.each<[string, Record<string, unknown>, Record<string, unknown>, boolean]>([
 		["a bold word", { fontName: inter("Bold") }, { text: "New" }, true],
 		["a link", { hyperlink: { type: "URL", value: "https://example.com" } }, { text: "New" }, true],
+		["a bullet list", { listOptions: { type: "UNORDERED" } }, { text: "New" }, true],
 		["a bigger word", { fontSize: 30 }, { text: "New" }, true],
 		["a bigger word, when the size is given too", { fontSize: 30 }, { text: "New", fontSize: 20 }, false],
 		["a bold word, when the style is given too", { fontName: inter("Bold") }, { text: "New", fontStyle: "Medium" }, false],
@@ -134,6 +135,14 @@ describe("figma_set_text says when new text drops formatting on parts", () => {
 		const reply = await setText(t, bigDeal(t, change), args);
 		expect(reply.success).toBe(true);
 		expect(reply.warnings).toEqual(says ? [PARTS_LOST] : undefined);
+	});
+	it("a size that fails after it says so too", async () => {
+		const t = await start();
+		const layer = bigDeal(t, { hyperlink: { type: "URL", value: "https://example.com" } });
+		layer.setRangeFontSize = () => {
+			throw new Error("range refused");
+		};
+		expect((await setText(t, layer, { text: "New", fontSize: 22 })).error).toBe(`range refused (The text had already changed, at least in part. ${PARTS_LOST})`);
 	});
 	it("text that looks the same throughout gives no warning", async () => {
 		const t = await start();
@@ -464,6 +473,8 @@ describe("figma_set_text when something is missing or goes wrong", () => {
 			["one part's font", (layer) => layer.format(3, 5, { fontName: inter("Medium") })],
 			["one part's size", (layer) => layer.format(3, 5, { fontSize: 30 })],
 			["its text style", (layer, t) => layer.format(0, 5, { textStyleId: t.style("Other").id })],
+			["a link", (layer) => layer.format(3, 5, { hyperlink: { type: "URL", value: "https://example.com" } })],
+			["a list", (layer) => layer.format(3, 5, { listOptions: { type: "UNORDERED" } })],
 			["a variable, with the same value", (layer, t) => layer.format(0, 5, { variables: { fontSize: t.variable("Size/Body").id } })],
 		])("%s", async (_what, edit) => {
 			const t = await start();

@@ -228,6 +228,8 @@ describe("whole-word names, and disabled states (WCAG 1.4.3, 1.4.11)", () => {
 		["a state in more than one word", { State: "Disabled (no icon)" }, true],
 		["a status", { Status: "Not enabled" }, true],
 		["a single word on any property", { Kind: "Inactive" }, true],
+		["a property written as one word", { isdisabled: "True" }, true],
+		["a property that only starts with is", { Island: "True" }, false],
 		["a property that's off", { Size: "Extra large", Enabled: "False" }, true],
 	])("which values can say that a control is disabled: %s", async (_what, values, exempt) => {
 		const name = Object.entries(values).map((pair) => pair.join("=")).join(", ");
@@ -372,6 +374,20 @@ describe("focus indicator (WCAG 2.4.7)", () => {
 		expect(by["wcag-focus-indicator"]).toMatchObject([{ suggestion: expect.stringContaining('"State=Default, Size=Sm"') }]);
 	});
 
+	it("of several plain variants it's the default one, and never one that shows a state as well", async () => {
+		const v = (name: string, hasRing: boolean) => node(name, { type: "COMPONENT", w: 26, h: 26, children: hasRing ? [ring()] : [] });
+		const flagged = async (names: string[], standard: string, bare = standard) => {
+			const variants = names.map((name) => v(name, name !== bare));
+			const set = node("Checkbox", { type: "COMPONENT_SET", w: 200, h: 80, fills: solid("#FFFFFF"), children: variants });
+			set.defaultVariant = variants[names.indexOf(standard)];
+			return (await lint(set)).by["wcag-focus-indicator"] ?? [];
+		};
+		expect(await flagged(["State=Enabled Hover", "State=Default", "State=Focus"], "State=Default")).toEqual([]);
+		expect(await flagged(["State=Enabled Hover", "State=Default", "State=Focus"], "State=Enabled Hover", "State=Default")).toEqual([]);
+		expect(await flagged(["State=Rest", "State=Default", "State=Focus"], "State=Default")).toEqual([]);
+		expect(await flagged(["State=Rest", "State=None", "State=Focus"], "State=None")).toEqual([]);
+	});
+
 	it("a ring that's as good as invisible doesn't count, and one after 500 layers does", async () => {
 		const layers = Array.from({ length: 500 }, (_, i) => node(`Row ${i}`));
 		const shadow = (a: number) => [{ type: "DROP_SHADOW", visible: true, color: { r: 0, g: 0, b: 0, a } }];
@@ -380,6 +396,12 @@ describe("focus indicator (WCAG 2.4.7)", () => {
 		expect(await flagged(node("Ring", { more: { opacity: 0.05 }, children: [ring()] }))).toBe(1);
 		expect(await flagged(node("Ring", { effects: shadow(0.05) }))).toBe(1);
 		expect(await flagged(node("Ring", { effects: shadow(0.2), more: { opacity: 0.5 } }))).toBe(0);
+		// Three opacities of 40%, one in the other, leave 6%.
+		const dim = (child: any) => node("Dim", { more: { opacity: 0.4 }, children: [child] });
+		expect(await flagged(dim(node("Ring", { strokes: solid("#8EA6FF"), more: { opacity: 0.4 } })))).toBe(0);
+		expect(await flagged(dim(node("Ring", { strokes: solid("#8EA6FF", 0.4), more: { opacity: 0.4 } })))).toBe(1);
+		expect(await flagged(dim(node("Ring", { effects: shadow(0.4), more: { opacity: 0.4 } })))).toBe(1);
+		expect(await flagged(dim(dim(dim(ring()))))).toBe(1);
 		expect(await flagged(...layers, ring())).toBe(0);
 	});
 
