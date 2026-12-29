@@ -2177,7 +2177,7 @@ figma_create_child({
 - `nodeType` (required): `RECTANGLE`, `ELLIPSE`, `FRAME`, `TEXT`, `LINE`, `POLYGON`, `STAR` or `VECTOR`
 - `properties` (optional): `name`, `x`, `y`, `width`, `height`, `fills` (solid colors as hex strings), and `text` for a `TEXT` node
 
-**How a text is sized:** *Fork behaviour, from plugin revision 5.* With only a `width`, it wraps at that width and is as tall as its text, also when the text changes later. With a `height`, it's a fixed box. With neither, it's as wide and as tall as its text.
+**How a text is sized:** *Fork behaviour, from plugin revision 5.* With only a `width`, it wraps at that width and is as tall as its text, also when the text changes later. With a `height`, it's a fixed box, 100 px wide when it's empty and no `width` is given. With neither, it's as wide and as tall as its text.
 
 ---
 

@@ -4727,8 +4727,9 @@ function tokenRoleOf(name, roles) {
       if (props.x !== undefined) newNode.x = props.x;
       if (props.y !== undefined) newNode.y = props.y;
       if (props.width !== undefined || props.height !== undefined) {
-        // An empty text is 0 wide, which resize() refuses.
-        var resizeWidth = props.width !== undefined ? props.width : Math.max(newNode.width, 0.01);
+        // An empty text is 0 wide, and resize() refuses that. With only a height it's
+        // a fixed box, so text it gets later has to fit: 100 is what other layers start with.
+        var resizeWidth = props.width !== undefined ? props.width : newNode.width || 100;
         var resizeHeight = props.height !== undefined ? props.height : newNode.height;
         newNode.resize(resizeWidth, resizeHeight);
         // Text given only a width grows with what's in it. With a height, it's a fixed box.

@@ -587,9 +587,10 @@ describe("a text child's size (#82)", () => {
 		expect(layer.textAutoResize).toBe("HEIGHT");
 	});
 
-	it("an empty one with only a height is made", async () => {
-		const { reply } = await child(await start(), { text: undefined, height: 40 });
-		expect(reply).toMatchObject({ success: true, node: { height: 40 } });
+	it("an empty one with only a height is as wide as other new layers, since no width at all would show no text later", async () => {
+		const { reply, layer } = await child(await start(), { text: undefined, height: 40 });
+		expect(reply).toMatchObject({ success: true, node: { width: 100, height: 40 } });
+		expect(layer.textAutoResize).toBe("NONE");
 	});
 
 	it("other layers keep the size rules they had", async () => {
