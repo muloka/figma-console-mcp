@@ -837,3 +837,203 @@ describe("the accessibility checks compare with a neutral variant", () => {
 		});
 	});
 });
+
+describe("figma_analyze_component_set compares each variant with the resting one (#141)", () => {
+	const GREY = solid("#CCCCCC");
+	const RED = solid("#FF0000");
+	const bound = (name: string, color = "#CCCCCC") => [{ ...solid(color)[0], boundVariables: { color: { type: "VARIABLE_ALIAS", id: `V:${name}` } } }];
+	/** A set, with what each variant or its layers get: `look(variant, name)` changes it. The first is at the top left. */
+	async function analyze(variants: string[], look: (variant: any, name: string, t: Started) => void = () => {}) {
+		const t = await start();
+		t.figma.variables = {
+			getLocalVariablesAsync: async () => [
+				...["rest", "hover"].map((name) => ({ id: `V:${name}`, name: `fill/${name}`, variableCollectionId: "C", resolvedType: "COLOR" })),
+				...["C", "D"].map((variableCollectionId) => ({ id: `V:brand${variableCollectionId}`, name: "brand", variableCollectionId, resolvedType: "COLOR" })),
+			],
+			getLocalVariableCollectionsAsync: async () => [{ id: "C", name: "Colors" }, { id: "D", name: "Dark" }],
+		};
+		const set = t.set("Button", variants);
+		set.children.forEach((variant: any, i: number) => {
+			Object.assign(variant, { y: i * 200, fills: GREY, strokes: [], effects: [], opacity: 1, strokeWeight: 1 });
+			look(variant, variants[i], t);
+		});
+		const { analysis } = await t.call("figma_analyze_component_set", { nodeId: set.id });
+		const of = (name: string) => analysis.variants.find((v: any) => v.name === name);
+		return { analysis, of, state: analysis.stateMachine, diff: (name: string) => of(name).diffFromDefault, base: (name: string) => of(name).comparedWith?.name ?? null };
+	}
+	const redOnHover = (variant: any, name: string) => /Hover/.test(name) && Object.assign(variant, { fills: RED });
+
+	it.each([
+		["State=Default", "State=Hover", "default"],
+		["State=Rest", "State=Hover", "Rest"],
+		["State=Enabled", "State=Hover", "Enabled"],
+		["Status=Default", "Status=Hover", "default"],
+		["Interaction=Default", "Interaction=Hover", "default"],
+		["state=default", "state=Hover", "default"],
+	])("%s is what %s is compared with", async (rest, hover, defaultState) => {
+		const { state, diff, base, of } = await analyze([rest, hover], redOnHover);
+		expect(diff(hover)).toEqual({ fillHex: "#ff0000" });
+		expect([base(hover), base(rest), diff(rest)]).toEqual([rest, null, null]);
+		expect(of(hover).comparedWith.id).toBe(of(rest).id);
+		expect(state).toMatchObject({ defaultState, defaultSignature: of(rest).signature });
+		expect(state).not.toHaveProperty("note");
+	});
+
+	it("with several sizes, its own size's", async () => {
+		const names = ["Size=Large, State=Rest", "Size=Large, State=Hover", "Size=Small, State=Rest", "Size=Small, State=Hover"];
+		const { diff, base } = await analyze(names, (variant, name) => Object.assign(variant, { strokes: RED, strokeWeight: /Large/.test(name) ? 2 : 1, fills: /Hover/.test(name) ? RED : GREY }));
+		expect(base(names[1])).toBe(names[0]);
+		expect(base(names[3])).toBe(names[2]);
+		expect(diff(names[3])).toEqual({ fillHex: "#ff0000" });
+	});
+
+	it("an error at the top left is compared too", async () => {
+		const { state, base, diff } = await analyze(["State=Error", "State=Rest"], (variant, name) => /Error/.test(name) && Object.assign(variant, { fills: RED }));
+		expect([base("State=Error"), diff("State=Error"), base("State=Rest"), state.defaultState]).toEqual(["State=Rest", { fillHex: "#ff0000" }, null, "Rest"]);
+	});
+
+	it("with nothing to compare with, it says so", async () => {
+		const { state, diff, base } = await analyze(["State=Error", "State=Disabled"], (variant, name) => /Error/.test(name) && Object.assign(variant, { fills: RED }));
+		expect([diff("State=Error"), base("State=Error"), state.defaultState]).toEqual([null, null, null]);
+		expect(state.note).toMatch(/^Nothing to compare these variants with, so every diffFromDefault is null/);
+		expect(state).not.toHaveProperty("defaultSignature");
+	});
+
+	it("a color goes by its variable, and one without a variable by its hex", async () => {
+		const names = ["State=Rest", "State=Hover", "State=Pressed", "State=Focus"];
+		const { diff } = await analyze(names, (variant, name) => {
+			variant.fills = name === "State=Pressed" ? RED : bound(name === "State=Hover" ? "hover" : "rest");
+		});
+		expect(names.slice(1).map(diff)).toEqual([{ fillToken: "fill/hover" }, { fillToken: null, fillHex: "#ff0000" }, null]);
+	});
+
+	it("strokes and texts have variables too", async () => {
+		const { diff } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => {
+			const paint = bound(/Hover/.test(name) ? "hover" : "rest");
+			Object.assign(t.text("Label", variant), { fills: paint });
+			variant.strokes = paint;
+		});
+		expect(diff("State=Hover")).toEqual({ strokeToken: "fill/hover", textToken: "fill/hover" });
+	});
+
+	const alpha = (color: string, opacity: number) => ({ ...solid(color)[0], opacity });
+	const gradient = (...colors: string[]) => ({ type: "GRADIENT_LINEAR", gradientStops: colors.map((color, position) => ({ position, color: { ...solid(color)[0].color, a: 1 } })) });
+	it.each<[string, unknown[], unknown[], unknown]>([
+		["a hidden paint doesn't count, and the next one does", [{ ...GREY[0], visible: false }, GREY[0]], [{ ...GREY[0], visible: false }, RED[0]], { fillHex: "#ff0000" }],
+		["a color that's more see-through", RED, [alpha("#FF0000", 0.25)], { fillHex: "#ff000040" }],
+		["a second paint over the first", bound("rest"), [...bound("rest"), alpha("#000000", 0.08)], { fillHex: "#00000014" }],
+		["and over a hardcoded one", RED, [RED[0], alpha("#000000", 0.08)], { fillHex: "#ff0000, #00000014" }],
+		["a gradient", RED, [gradient("#FF0000", "#0000FF")], { fillHex: "GRADIENT_LINEAR #ff0000 #0000ff" }],
+		["an image", RED, [{ type: "IMAGE" }], { fillHex: "IMAGE" }],
+		["two variables with one name", bound("brandC"), bound("brandD"), { fillToken: "Dark/brand" }],
+		["several fonts' worth of fills", GREY, "mixed" as never, { fillHex: "mixed" }],
+	])("%s", async (_, rest, hover, expected) => {
+		const { diff } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => {
+			const fills = /Hover/.test(name) ? hover : rest;
+			variant.fills = (fills as unknown) === "mixed" ? t.figma.mixed : fills;
+		});
+		expect(diff("State=Hover")).toEqual(expected);
+	});
+
+	it("the text, the stroke, its weight, the opacity and the effects count, and null is for one that's gone", async () => {
+		const shadow = [{ type: "DROP_SHADOW" }];
+		const { diff } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => {
+			const hover = /Hover/.test(name);
+			Object.assign(t.text("Label", variant), { fills: hover ? RED : GREY });
+			Object.assign(variant, hover ? { fills: [], opacity: 0.5, effects: shadow } : { strokes: RED });
+		});
+		expect(diff("State=Hover")).toEqual({ fillHex: null, strokeHex: null, textHex: "#ff0000", opacity: 0.5, effects: shadow });
+	});
+
+	it("a main layer inside is read as before, and the variant's own look beside it", async () => {
+		const { diff, of } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => {
+			const hover = /Hover/.test(name);
+			const field = Object.assign(t.frame("Field", variant), { fills: GREY, strokes: hover ? RED : GREY, effects: [], opacity: 1, strokeWeight: 1 });
+			Object.assign(t.text("Value", field), { fills: GREY });
+			if (hover) variant.fills = RED;
+		});
+		expect(of("State=Rest").signature).toMatchObject({ strokeHex: "#cccccc", textHex: "#cccccc", self: { fillHex: "#cccccc" } });
+		expect(diff("State=Hover")).toEqual({ strokeHex: "#ff0000", self: { fillHex: "#ff0000" } });
+	});
+
+	it("a layer that's hidden in one of the two is named, both ways", async () => {
+		const { diff } = await analyze(["State=Rest", "State=Error"], (variant, name, t) => {
+			const error = /Error/.test(name);
+			t.text("Hint", variant).visible = !error;
+			t.text("Message", variant).visible = error;
+			t.text("Never", variant).visible = false;
+		});
+		expect(diff("State=Error")).toEqual({ visibilityChanges: { Hint: false, Message: true } });
+	});
+
+	it("the same layer is compared, also when another one takes its place", async () => {
+		const frame = (t: Started, name: string, variant: any, more: object = {}) => Object.assign(t.frame(name, variant), { fills: GREY, strokes: [], effects: [], opacity: 1, strokeWeight: 1, ...more });
+		// A frame that's only there on hover: the button itself looks the same.
+		const appears = await analyze(["State=Rest", "State=Hover", "State=Pressed", "State=Loading"], (variant, name, t) => {
+			if (/Loading/.test(name)) frame(t, "Spinner", variant, { strokes: RED });
+			frame(t, "Glow", variant, { fills: RED, strokes: RED, visible: name !== "State=Rest" });
+			if (/Pressed/.test(name)) variant.fills = RED;
+		});
+		expect(appears.diff("State=Hover")).toEqual({ visibilityChanges: { Glow: true } });
+		expect(appears.diff("State=Pressed")).toEqual({ self: { fillHex: "#ff0000" }, visibilityChanges: { Glow: true } });
+		expect(appears.diff("State=Loading")).toEqual({ visibilityChanges: { Glow: true } });
+		// The box gets a stroke on focus, and an icon comes before it.
+		const stroke = await analyze(["State=Rest", "State=Focus"], (variant, name, t) => {
+			frame(t, "Icon", variant);
+			frame(t, "Box", variant, /Focus/.test(name) ? { strokes: RED } : {});
+		});
+		expect(stroke.diff("State=Focus")).toEqual({ strokeHex: "#ff0000" });
+		// A ring that's no frame, and has a stroke on focus only.
+		const ring = await analyze(["State=Rest", "State=Focus"], (variant, name, t) => {
+			Object.assign(t.rect("Ring", variant), { fills: [], strokes: /Focus/.test(name) ? RED : [], effects: [], opacity: 1, strokeWeight: 1 });
+			frame(t, "Box", variant);
+		});
+		expect(ring.diff("State=Focus")).toEqual({ strokeHex: "#ff0000" });
+	});
+
+	it("a layer that the other variant doesn't have isn't one that was hidden, and layers can share a name", async () => {
+		const { diff } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => {
+			const hover = /Hover/.test(name);
+			t.text("Label", variant).visible = hover;
+			t.text("Label", variant).visible = !hover;
+			if (!hover) t.text("Hint", variant).visible = false;
+			else t.text("Extra", variant);
+		});
+		expect(diff("State=Hover")).toEqual({ visibilityChanges: { Label: true, "Label (2)": false } });
+	});
+
+	it("the text is the first one you see", async () => {
+		const { diff } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => {
+			const field = Object.assign(t.frame("Field", variant), { fills: GREY, strokes: GREY, effects: [], opacity: 1, strokeWeight: 1 });
+			Object.assign(t.text("Hidden", field), { fills: GREY, visible: false });
+			Object.assign(t.text("Value", field), { fills: /Hover/.test(name) ? RED : GREY });
+		});
+		expect(diff("State=Hover")).toEqual({ textHex: "#ff0000" });
+	});
+
+	it("without a property for the state, it's what the values say", async () => {
+		const { state, of } = await analyze(["Enabled=True", "Enabled=False"], (variant, name) => /False/.test(name) && Object.assign(variant, { fills: RED }));
+		expect(state).toMatchObject({ defaultState: "default", states: { default: [of("Enabled=True").id], disabled: [of("Enabled=False").id] } });
+		expect(of("Enabled=False")).toMatchObject({ state: "disabled", cssSelector: ':disabled, [aria-disabled="true"]' });
+	});
+
+	it("names that every object has are names like any other", async () => {
+		const { state, of, diff } = await analyze(["State=Rest", "State=constructor"], (variant, name, t) => {
+			t.text("toString", variant).visible = name === "State=Rest";
+		});
+		expect(state.states).toEqual({ Rest: [of("State=Rest").id], constructor: [of("State=constructor").id] });
+		expect(of("State=constructor").cssSelector).toBeNull();
+		expect(diff("State=constructor")).toEqual({ visibilityChanges: { toString: false } });
+	});
+
+	it("sides with different weights don't make the reply fail", async () => {
+		const { diff } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => /Hover/.test(name) && Object.assign(variant, { strokeWeight: t.figma.mixed }));
+		expect(diff("State=Hover")).toEqual({ strokeWeight: "mixed" });
+	});
+
+	it("a set Figma finds errors in fails with its reason", async () => {
+		const t = await start();
+		const set = t.set("Button", ["State=Rest", "State=Hover, Red"]);
+		expect(await t.call("figma_analyze_component_set", { nodeId: set.id })).toMatchObject({ isError: true, message: expect.stringContaining("Component set has existing errors") });
+	});
+});

@@ -1805,120 +1805,129 @@ function tokenRoleOf(name, roles) {
       if (!node) throw new Error('Node not found: ' + msg.nodeId);
       if (node.type !== 'COMPONENT_SET') throw new Error('Node is not a COMPONENT_SET. Type: ' + node.type);
 
-      // Build variable name lookup
-      var varNameMap = {};
+      // Variables' names, with the collection's before one that several have
+      var varNames = new Map();
       try {
         var allVars = await figma.variables.getLocalVariablesAsync();
         var allColls = await figma.variables.getLocalVariableCollectionsAsync();
-        var collMap = {};
-        for (var ci = 0; ci < allColls.length; ci++) collMap[allColls[ci].id] = allColls[ci].name;
-        for (var vi = 0; vi < allVars.length; vi++) {
-          var v = allVars[vi];
-          varNameMap[v.id] = { name: v.name, collection: collMap[v.variableCollectionId] || null, type: v.resolvedType };
-        }
+        var seen = new Set();
+        var repeated = new Set();
+        allVars.forEach(function(v) { (seen.has(v.name) ? repeated : seen).add(v.name); });
+        allVars.forEach(function(v) {
+          var collection = repeated.has(v.name) && allColls.find(function(c) { return c.id === v.variableCollectionId; });
+          varNames.set(v.id, (collection ? collection.name + '/' : '') + v.name);
+        });
       } catch(e) {}
 
-      function resolveVarId(id) {
-        return varNameMap[id] ? varNameMap[id].name : id;
+      function hexOf(color, alpha) {
+        return '#' + [color.r, color.g, color.b].concat(alpha < 1 ? alpha : []).map(function(part) {
+          return Math.round(part * 255).toString(16).padStart(2, '0');
+        }).join('');
       }
 
-      function resolveBoundColor(bv) {
-        if (!bv) return null;
-        // Handle array format (fills/strokes)
-        if (Array.isArray(bv)) {
-          return bv.length > 0 && bv[0].id ? resolveVarId(bv[0].id) : null;
-        }
-        // Handle object format
-        if (bv.id) return resolveVarId(bv.id);
-        if (bv.color && bv.color.id) return resolveVarId(bv.color.id);
-        return null;
+      // Adds the paints you see to a look: the variables' names as partToken, and the
+      // rest as partHex. Texts can have several, as figma.mixed.
+      function addPaints(look, part, paints) {
+        var tokens = [];
+        var others = [];
+        if (typeof paints === 'symbol') others.push('mixed');
+        else (paints || []).forEach(function(paint) {
+          if (paint.visible === false) return;
+          var variable = paint.boundVariables && paint.boundVariables.color;
+          if (variable) tokens.push(varNames.get(variable.id) || variable.id);
+          else if (paint.color) others.push(hexOf(paint.color, paint.opacity));
+          else others.push([paint.type].concat((paint.gradientStops || []).map(function(stop) { return hexOf(stop.color, stop.color.a); })).join(' '));
+        });
+        look[part + 'Token'] = tokens.join(', ') || null;
+        look[part + 'Hex'] = others.join(', ') || null;
       }
 
-      // Extract visual signature from a variant for diffing
+      function isShown(layer) {
+        return layer.visible !== false;
+      }
+
+      // What a layer looks like, with the color of the first text in it that you see
+      function lookOf(layer) {
+        var look = {};
+        try {
+          addPaints(look, 'fill', layer.fills);
+          addPaints(look, 'stroke', layer.strokes);
+          // Sides that differ give figma.mixed, a symbol, which can't be sent
+          look.strokeWeight = typeof layer.strokeWeight === 'symbol' ? 'mixed' : layer.strokeWeight;
+          look.effects = layer.effects && layer.effects.length > 0 ? layer.effects : null;
+          look.opacity = layer.opacity < 1 ? layer.opacity : null;
+          var text = (layer.children || []).find(function(child) { return child.type === 'TEXT' && isShown(child); });
+          if (text) addPaints(look, 'text', text.fills);
+        } catch(e) {}
+        return look;
+      }
+
+      // A variant's layers by name, as a Map. A name that comes back gets a number.
+      function layersOf(variant) {
+        var layers = new Map();
+        (variant.children || []).forEach(function(layer) {
+          var name = layer.name;
+          for (var n = 2; layers.has(name); n++) name = layer.name + ' (' + n + ')';
+          layers.set(name, layer);
+        });
+        return layers;
+      }
+
+      // The names of the layers that can be the main interactive one, best first: those
+      // with strokes, such as an input's box, then the frames.
+      function mainNames(layers) {
+        var shown = Array.from(layers).filter(function(entry) { return entry[1].type !== 'TEXT' && isShown(entry[1]); });
+        return shown.filter(function(entry) { return entry[1].strokes && entry[1].strokes.length > 0; })
+          .concat(shown.filter(function(entry) { return entry[1].type === 'FRAME'; }))
+          .map(function(entry) { return entry[0]; });
+      }
+
+      // A variant's look is its main layer's, with its own beside it as `self`. Most
+      // buttons have no such layer: then it's the variant's own.
       function extractSignature(variant) {
-        var sig = {};
-
-        // Find the main interactive element — prioritize by: has strokes (input fields),
-        // is a FRAME with fills and strokes, or is the largest visible non-text child
-        var mainChild = null;
-        if (variant.children) {
-          // First pass: find child with strokes (likely the input/interactive element)
-          for (var i = 0; i < variant.children.length; i++) {
-            var child = variant.children[i];
-            try {
-              if (child.visible !== false && child.type !== 'TEXT' && child.strokes && child.strokes.length > 0) {
-                mainChild = child;
-                break;
-              }
-            } catch(e) {}
-          }
-          // Fallback: first visible FRAME child
-          if (!mainChild) {
-            for (var i2 = 0; i2 < variant.children.length; i2++) {
-              var c2 = variant.children[i2];
-              try {
-                if (c2.visible !== false && c2.type === 'FRAME') {
-                  mainChild = c2;
-                  break;
-                }
-              } catch(e) {}
-            }
-          }
-        }
-
-        if (mainChild) {
-              var child = mainChild;
-              // This is the main interactive frame
-              try {
-                var bv = child.boundVariables || {};
-                sig.fillToken = resolveBoundColor(bv.fills);
-                sig.strokeToken = resolveBoundColor(bv.strokes);
-                sig.strokeWeight = child.strokeWeight;
-
-                // Raw colors as fallback
-                if (!sig.fillToken && child.fills && child.fills.length > 0 && child.fills[0].color) {
-                  var fc = child.fills[0].color;
-                  sig.fillHex = '#' + Math.round(fc.r*255).toString(16).padStart(2,'0') + Math.round(fc.g*255).toString(16).padStart(2,'0') + Math.round(fc.b*255).toString(16).padStart(2,'0');
-                }
-                if (!sig.strokeToken && child.strokes && child.strokes.length > 0 && child.strokes[0].color) {
-                  var sc = child.strokes[0].color;
-                  sig.strokeHex = '#' + Math.round(sc.r*255).toString(16).padStart(2,'0') + Math.round(sc.g*255).toString(16).padStart(2,'0') + Math.round(sc.b*255).toString(16).padStart(2,'0');
-                }
-                sig.effects = child.effects && child.effects.length > 0 ? child.effects : null;
-                sig.opacity = child.opacity < 1 ? child.opacity : null;
-              } catch(e) {}
-
-              // Check text children for color changes
-              if (child.children) {
-                for (var t = 0; t < child.children.length; t++) {
-                  var textChild = child.children[t];
-                  if (textChild.type === 'TEXT') {
-                    try {
-                      var tbv = textChild.boundVariables || {};
-                      sig.textToken = resolveBoundColor(tbv.fills);
-                      if (!sig.textToken && textChild.fills && textChild.fills.length > 0 && textChild.fills[0].color) {
-                        var tc = textChild.fills[0].color;
-                        sig.textHex = '#' + Math.round(tc.r*255).toString(16).padStart(2,'0') + Math.round(tc.g*255).toString(16).padStart(2,'0') + Math.round(tc.b*255).toString(16).padStart(2,'0');
-                      }
-                    } catch(e) {}
-                    break; // First text node is enough
-                  }
-                }
-              }
-        }
-
-        // Check element visibility changes
-        sig.visibilityChanges = {};
-        if (variant.children) {
-          for (var j = 0; j < variant.children.length; j++) {
-            var ch = variant.children[j];
-            try {
-              if (!ch.visible) sig.visibilityChanges[ch.name] = false;
-            } catch(e) {}
-          }
-        }
-
+        var layers = layersOf(variant);
+        var main = layers.get(mainNames(layers)[0]);
+        var sig = main ? Object.assign(lookOf(main), { self: lookOf(variant) }) : lookOf(variant);
+        sig.visibilityChanges = Object.fromEntries(Array.from(layers).filter(function(entry) {
+          return !isShown(entry[1]);
+        }).map(function(entry) { return [entry[0], false]; }));
         return sig;
+      }
+
+      // What a look has that the other hasn't. null stands for "none".
+      function lookDifference(look, other) {
+        var diff = {};
+        Object.keys(Object.assign({}, other, look)).forEach(function(field) {
+          var its = look[field] === undefined ? null : look[field];
+          if (JSON.stringify(its) !== JSON.stringify(other[field] === undefined ? null : other[field])) diff[field] = its;
+        });
+        return diff;
+      }
+
+      // What changes from base to variant. The same layer is compared in both: the main
+      // one of either that both show, and the variants themselves.
+      function difference(variant, base) {
+        var layers = layersOf(variant);
+        var others = layersOf(base);
+        var names = mainNames(layers);
+        var otherNames = mainNames(others);
+        // A stroke in either counts more than a frame: a focus ring has one on focus only
+        var stroked = names.concat(otherNames).filter(function(name) {
+          return [layers, others].some(function(from) { return from.has(name) && (from.get(name).strokes || []).length > 0; });
+        });
+        var main = stroked.concat(otherNames).find(function(name) {
+          return [layers, others].every(function(from) { return from.has(name) && isShown(from.get(name)); });
+        });
+        var diff = main === undefined ? {} : lookDifference(lookOf(layers.get(main)), lookOf(others.get(main)));
+        var own = lookDifference(lookOf(variant), lookOf(base));
+        if (names.length === 0 && otherNames.length === 0) diff = own;
+        else if (Object.keys(own).length > 0) diff.self = own;
+
+        var changes = Array.from(layers).filter(function(entry) {
+          return others.has(entry[0]) && isShown(entry[1]) !== isShown(others.get(entry[0]));
+        }).map(function(entry) { return [entry[0], isShown(entry[1])]; });
+        if (changes.length > 0) diff.visibilityChanges = Object.fromEntries(changes);
+        return Object.keys(diff).length > 0 ? diff : null;
       }
 
       // Parse variant property definitions
@@ -1940,7 +1949,7 @@ function tokenRoleOf(name, roles) {
       }
 
       // CSS pseudo-class mapping for state variants
-      var stateMapping = {
+      var stateMapping = new Map(Object.entries({
         'default': null,
         'hover': ':hover',
         'focus': ':focus-visible',
@@ -1958,105 +1967,57 @@ function tokenRoleOf(name, roles) {
         'readonly': '[readonly]',
         'open': '[aria-expanded="true"]',
         'closed': '[aria-expanded="false"]'
-      };
+      }));
 
       // Analyze variants grouped by axes
       var variants = node.children || [];
-      var defaultVariant = null;
-      var stateAxis = null;
-      var sizeAxis = null;
+      var stateAxis = Object.keys(variantAxes).filter(function(axis) {
+        return /^(state|status|interaction)$/i.test(axis);
+      }).pop();
 
-      // Detect which axis is "state" and which is "size"
-      var axisKeys = Object.keys(variantAxes);
-      for (var ak = 0; ak < axisKeys.length; ak++) {
-        var axisName = axisKeys[ak].toLowerCase();
-        var axisValues = variantAxes[axisKeys[ak]];
-        if (axisName === 'state' || axisName === 'status' || axisName === 'interaction') {
-          stateAxis = axisKeys[ak];
-        } else if (axisName === 'size' || axisName === 'scale') {
-          sizeAxis = axisKeys[ak];
-        }
+      function axesOf(variant) {
+        return Object.fromEntries(variantValues(variant.name) || []);
+      }
+      function stateOf(variant) {
+        return (stateAxis ? axesOf(variant)[stateAxis] : statesOf(variant)[0]) || 'default';
       }
 
-      // Build state machine from variants
+      // Each variant is compared with the resting one that's closest to it, whatever
+      // its state is called. With none, nothing is compared, and the reply says so.
+      var neutralFor = neutralFinder(node);
+      var standard = neutralFor(node.defaultVariant);
+      var signatures = new Map(variants.map(function(variant) { return [variant.id, extractSignature(variant)]; }));
+
       var stateMachine = { states: {}, defaultState: null, cssMapping: {} };
-      var defaultSig = null;
-
-      // Find the default variant (first size, default state)
-      for (var di = 0; di < variants.length; di++) {
-        var vName = variants[di].name.toLowerCase();
-        if (vName.indexOf('state=default') !== -1 && (sizeAxis ? vName.indexOf(sizeAxis.toLowerCase() + '=') !== -1 : true)) {
-          // Pick the first default state variant
-          if (!defaultVariant || vName.indexOf('large') !== -1) {
-            defaultVariant = variants[di];
-          }
-        }
-      }
-      if (defaultVariant) {
-        defaultSig = extractSignature(defaultVariant);
+      if (standard) {
+        var standardState = stateOf(standard);
+        stateMachine.defaultState = /^default$/i.test(standardState) ? 'default' : standardState;
+        stateMachine.defaultSignature = signatures.get(standard.id);
+      } else {
+        stateMachine.note = 'Nothing to compare these variants with, so every diffFromDefault is null: the set has no resting variant, such as State=Rest, and its default one shows a state too. Compare their signatures instead.';
       }
 
-      // Process each variant and compute diff from default
-      var variantDiffs = [];
-      for (var vdi = 0; vdi < variants.length; vdi++) {
-        var variant = variants[vdi];
-        var sig = extractSignature(variant);
-
-        // Parse variant name to extract axis values
-        var axisParts = variant.name.split(', ');
-        var axisValues = {};
-        for (var ap = 0; ap < axisParts.length; ap++) {
-          var parts = axisParts[ap].split('=');
-          if (parts.length === 2) axisValues[parts[0].trim()] = parts[1].trim();
-        }
-
-        var stateValue = stateAxis ? (axisValues[stateAxis] || 'default') : 'default';
-        var cssSelector = stateMapping[stateValue.toLowerCase()] || null;
-
-        // Compute diff from default
-        var diff = {};
-        if (defaultSig && variant.id !== (defaultVariant ? defaultVariant.id : null)) {
-          if (sig.fillToken !== defaultSig.fillToken) diff.fillToken = sig.fillToken || sig.fillHex;
-          if (sig.strokeToken !== defaultSig.strokeToken) diff.strokeToken = sig.strokeToken || sig.strokeHex;
-          if (sig.strokeWeight !== defaultSig.strokeWeight) diff.strokeWeight = sig.strokeWeight;
-          if (sig.textToken !== defaultSig.textToken) diff.textToken = sig.textToken || sig.textHex;
-          if (sig.opacity !== defaultSig.opacity) diff.opacity = sig.opacity;
-          if (JSON.stringify(sig.effects) !== JSON.stringify(defaultSig.effects)) diff.effects = sig.effects;
-          // Visibility changes not in default
-          var dvKeys = Object.keys(defaultSig.visibilityChanges);
-          var svKeys = Object.keys(sig.visibilityChanges);
-          for (var sk = 0; sk < svKeys.length; sk++) {
-            if (!defaultSig.visibilityChanges[svKeys[sk]]) {
-              if (!diff.visibilityChanges) diff.visibilityChanges = {};
-              diff.visibilityChanges[svKeys[sk]] = sig.visibilityChanges[svKeys[sk]];
-            }
-          }
-        }
-
-        variantDiffs.push({
+      var states = new Map();
+      var variantDiffs = variants.map(function(variant) {
+        var state = stateOf(variant);
+        var cssSelector = stateMapping.get(state.toLowerCase()) || null;
+        var neutral = neutralFor(variant);
+        var compared = neutral && neutral.id !== variant.id ? neutral : null;
+        if (cssSelector) stateMachine.cssMapping[state] = cssSelector;
+        states.set(state, (states.get(state) || []).concat(variant.id));
+        return {
           name: variant.name,
           id: variant.id,
-          axes: axisValues,
-          state: stateValue,
+          axes: axesOf(variant),
+          state: state,
           cssSelector: cssSelector,
-          diffFromDefault: Object.keys(diff).length > 0 ? diff : null,
-          signature: sig
-        });
+          comparedWith: compared ? { id: compared.id, name: compared.name } : null,
+          diffFromDefault: compared ? difference(variant, compared) : null,
+          signature: signatures.get(variant.id)
+        };
+      });
 
-        // Build CSS mapping
-        if (cssSelector) {
-          stateMachine.cssMapping[stateValue] = cssSelector;
-        }
-        if (!stateMachine.states[stateValue]) {
-          stateMachine.states[stateValue] = [];
-        }
-        stateMachine.states[stateValue].push(variant.id);
-      }
-
-      if (defaultVariant) {
-        stateMachine.defaultState = 'default';
-        stateMachine.defaultSignature = defaultSig;
-      }
+      stateMachine.states = Object.fromEntries(states);
 
       var result = {
         nodeId: node.id,
@@ -2067,7 +2028,7 @@ function tokenRoleOf(name, roles) {
         slots: extractSlots(node),
         stateMachine: stateMachine,
         variants: variantDiffs,
-        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes per state — apply these as CSS pseudo-class or attribute overrides. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance\'s content breaks them is in figma_get_slots on that instance. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
+        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes from the variant in comparedWith (the resting one closest to it; both are null when there is none, or for that variant itself) — apply these as CSS pseudo-class or attribute overrides. A color is under fillToken, strokeToken or textToken when a variable sets it, under fillHex, strokeHex or textHex when it is hardcoded (an 8-digit hex is see-through, and a gradient is its type and colors). null in diffFromDefault means that the resting variant has it and this one does not. self is the variant\'s own layer, when the rest describes a layer inside it. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance\'s content breaks them is in figma_get_slots on that instance. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
       };
 
       console.log('🌉 [Desktop Bridge] Component set analysis complete. ' + variants.length + ' variants, ' + Object.keys(stateMachine.cssMapping).length + ' CSS mappings');

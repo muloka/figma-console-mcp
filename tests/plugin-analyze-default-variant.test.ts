@@ -1,4 +1,4 @@
-/** ANALYZE_COMPONENT_SET finds `State=Default` in any case. */
+/** ANALYZE_COMPONENT_SET finds `State=Default` in any case, in the size of Figma's default variant. */
 import { runHandler } from "./helpers/plugin-handlers";
 
 function variant(name: string, id: string, fill: number) {
@@ -32,6 +32,7 @@ async function analyze(names: string[], axes: Record<string, string[]>) {
 		name: "Button",
 		type: "COMPONENT_SET",
 		children: variants,
+		defaultVariant: variants[0],
 		componentPropertyDefinitions: Object.fromEntries(
 			Object.entries(axes).map(([k, v]) => [k, { type: "VARIANT", variantOptions: v }]),
 		),
@@ -60,9 +61,9 @@ describe("ANALYZE_COMPONENT_SET default variant", () => {
 		);
 		expect(data.stateMachine.defaultState).toBe("default");
 		expect(data.stateMachine.defaultSignature).toBeDefined();
-		// Large's fill (index 2 of 3) differs from Small's (index 0).
-		expect(data.stateMachine.defaultSignature).toEqual(data.variants[2].signature);
-		expect(data.stateMachine.defaultSignature).not.toEqual(data.variants[0].signature);
+		// Small's fill (index 0) differs from Large's (index 2).
+		expect(data.stateMachine.defaultSignature).toEqual(data.variants[0].signature);
+		expect(data.stateMachine.defaultSignature).not.toEqual(data.variants[2].signature);
 	});
 
 	it("lowercase names still match", async () => {
@@ -71,7 +72,7 @@ describe("ANALYZE_COMPONENT_SET default variant", () => {
 			{ size: ["small", "large"], state: ["default", "hover"] },
 		);
 		expect(data.stateMachine.defaultState).toBe("default");
-		expect(data.stateMachine.defaultSignature).toEqual(data.variants[2].signature);
+		expect(data.stateMachine.defaultSignature).toEqual(data.variants[0].signature);
 	});
 
 	it("no size axis", async () => {

@@ -108,7 +108,7 @@ export function registerDeepComponentTools(
 	server.registerTool(
 		"figma_analyze_component_set",
 		{
-			description: "Analyze a Figma COMPONENT_SET to extract variant state machine and cross-variant diffs for code generation. Returns: (1) variant axes (size, state) with all values, (2) CSS pseudo-class mappings for interaction states (hover→:hover, focus→:focus-visible, disabled→:disabled, error→[aria-invalid]), (3) visual diff from default state per variant (only changed properties — fill token, stroke token, stroke weight, text color, opacity, effects, visibility), (4) component property definitions mapped to code props (BOOLEAN→boolean, TEXT→string, INSTANCE_SWAP→slot/ReactNode), and (5) slots — Figma SLOT properties (name, preferredValues = the components a slot prefers, and slotSettings = its limits) to implement as named slots / children props (React {children} or named ReactNode; Web Components <slot name>). Use this on the parent COMPONENT_SET node, not individual variants. Requires the " + PLUGIN_NAME + " plugin.",
+			description: "Analyze a Figma COMPONENT_SET to extract variant state machine and cross-variant diffs for code generation. Returns: (1) variant axes (size, state) with all values, (2) CSS pseudo-class mappings for interaction states (hover→:hover, focus→:focus-visible, disabled→:disabled, error→[aria-invalid]), (3) visual diff per variant from the resting variant closest to it, named in comparedWith (only changed properties: fill, stroke and text color, as fillToken when a variable sets it or fillHex when it's hardcoded, stroke weight, opacity, effects, visibility), (4) component property definitions mapped to code props (BOOLEAN→boolean, TEXT→string, INSTANCE_SWAP→slot/ReactNode), and (5) slots — Figma SLOT properties (name, preferredValues = the components a slot prefers, and slotSettings = its limits) to implement as named slots / children props (React {children} or named ReactNode; Web Components <slot name>). Use this on the parent COMPONENT_SET node, not individual variants. Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				nodeId: z
@@ -138,7 +138,7 @@ export function registerDeepComponentTools(
 								analysis: data,
 								metadata: {
 									purpose: "variant_state_machine",
-									note: "Use cssMapping to implement interaction states as CSS pseudo-classes/attributes. diffFromDefault shows only what changes per variant — apply as style overrides. componentProps maps to your component's TypeScript interface.",
+									note: "Use cssMapping to implement interaction states as CSS pseudo-classes/attributes. diffFromDefault shows only what changes from the variant in comparedWith — apply as style overrides. It's null for a resting variant, and for all of them when the set has none (stateMachine.note says so). componentProps maps to your component's TypeScript interface.",
 								},
 							}),
 						},
