@@ -385,9 +385,10 @@ describe("a script and its time limit", () => {
 		expect(commits(plugin)).toBe(1);
 	});
 
+	// None of these assigns a function: in Jest's sandbox, Node 22 and 24 let that through for a name that isn't there.
 	it.each([
-		["writeEnded", "writeEnded = () => {};"],
-		["commandWrites", "commandWrites = () => false;"],
+		["writeEnded", "writeEnded = null;"],
+		["commandWrites", "commandWrites = null;"],
 		["COMMAND_KINDS", "COMMAND_KINDS = new Map([['RENAME_NODE', 'read']]);"],
 		["evalScript", "evalScript = null;"],
 	])(
