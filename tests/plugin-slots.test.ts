@@ -119,18 +119,58 @@ describe("the model of Figma's slots", () => {
 		expect((await figma.getNodeByIdAsync(found[0].id) as any).removed).toBe(true);
 	});
 
-	it("when they weren't read while it was edited, a reset leaves none", () => {
-		const { slot } = edited();
-		slot.resetSlot();
-		expect(names(slot)).toEqual(["First", "Second"]);
+	it.each<[string, (t: ReturnType<typeof edited>) => void]>([
+		["weren't read while it was edited", () => {}],
+		["were removed first", ({ slot }) => slot.children.forEach((layer: any) => layer.remove())],
+	])("when they %s, a reset leaves none", (_, before) => {
+		const t = edited();
+		before(t);
+		t.slot.resetSlot();
+		expect(names(t.slot)).toEqual(["First", "Second"]);
 	});
 
-	it("a search gives an added layer another ID than children does", () => {
-		const { slot, own } = edited();
+	it("neither when they were read before the edit, and then they keep their IDs", async () => {
+		const { figma, main, rect } = edited();
+		const [slot] = slotsOf(main.parent.createInstance());
+		const ids = slot.children.map((layer: any) => layer.id);
+		rect("Own", slot);
+		expect(slot.children.map((layer: any) => layer.id).slice(0, 2)).toEqual(ids);
+		expect(slot.findAllWithCriteria(LAYERS)[0].id).not.toBe(ids[0]);
+		slot.resetSlot();
+		expect(names(slot)).toEqual(["First", "Second"]);
+		expect((await figma.getNodeByIdAsync(ids[0]))!.name).toBe("First");
+	});
+
+	it("a layer in a dead one can't say what it's in, and what a search gave stays live through later edits", async () => {
+		const { figma, main, frame, rect } = edited();
+		rect("Deep", frame("Box", main));
+		const [slot] = slotsOf(main.parent.createInstance());
+		rect("Own", slot);
+		slot.children[2].children;
+		slot.resetSlot();
+		const found = slot.findAllWithCriteria(LAYERS);
+		expect(found.map((layer: any) => layer.name)).toEqual(["First", "Second", "Box", "Deep"]);
+		expect(found[2].parent.id).toBe(slot.id);
+		expect(() => found[3].parent).toThrow(/in get_parent: .* does not exist/);
+
+		const id = found[0].id;
+		found[0].name = "Mine";
+		found[0].resize(20, 10);
+		const [first] = slot.findAllWithCriteria(LAYERS);
+		expect([first.name, first.width, found[0].name, found[0].id]).toEqual(["Mine", 20, "Mine", id]);
+		expect(first.id).not.toBe(id);
+		expect((await figma.getNodeByIdAsync(id))!.removed).toBe(true);
+		found[0].remove();
+		expect(found[0].removed).toBe(true);
+	});
+
+	it("a search gives an added layer another ID than children does, and a look-up finds it by both", async () => {
+		const { figma, slot, own } = edited();
 		expect(slot.children.at(-1).id).toBe(own.id);
 		const found = slot.findAllWithCriteria(LAYERS).at(-1);
 		expect(found.name).toBe("Own");
 		expect(found.id).not.toBe(own.id);
+		expect((await figma.getNodeByIdAsync(found.id))!.id).toBe(own.id);
 	});
 
 	it("in an instance, children and a search each keep the type they saw first", () => {
@@ -372,7 +412,7 @@ describe("slot reads", () => {
 			if (round === 2) rect("Later", body);
 			const back = ["Default", "Second", "Later"].slice(0, round + 1);
 			expect(await call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: false, slot: { id: slot.id, name: "Body", childCount: back.length } });
-			expect(slot.children.map((c: any) => c.removed)).toEqual(round === 1 ? [true, false] : [true, true, false]);
+			expect(slot.children.map((c: any) => c.removed)).toEqual([true, false, false].slice(0, back.length));
 			expect(canvas(slot)).toEqual(back);
 			expect((await childOf(instance, slot)).childCount).toBe(back.length);
 			const { slots } = await call("figma_get_slots", { nodeId: instance.id });
@@ -541,7 +581,10 @@ describe("slot reads", () => {
 });
 
 describe("a layer that came back after a reset is found by its ID", () => {
-	/** A Card with a slot holding Default and a Group of its own, and an instance of it whose slot was edited, read and reset. */
+	/**
+	 * A Card with a slot holding Default, a Box with Deep in it, and a Badge with a slot of its own, and an
+	 * instance of it whose slot was edited, read and reset.
+	 */
 	async function back(nest = false) {
 		const t = await start();
 		const main = t.component("Card");
@@ -549,37 +592,73 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		body.name = "Body";
 		t.rect("Default", body);
 		t.rect("Deep", t.frame("Box", body));
+		const badge = t.component("Badge");
+		const icon = badge.createSlot();
+		icon.name = "Icon";
+		t.rect("Star", icon);
+		badge.createInstance().put(body);
 		const outer = nest ? t.component("Outer") : null;
 		const inside = main.createInstance();
 		if (outer) inside.put(outer);
 		const instance = outer ? outer.createInstance() : inside;
 		const [slot] = slotsOf(instance);
 		const own = t.rect("Own", slot);
-		await t.call("figma_get_slots", { nodeId: instance.id });
-		expect(await t.call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: false });
+		await t.call("figma_lint_design", { nodeId: instance.id });
+		const reset = await t.call("figma_reset_slot", { slotId: slot.id });
+		expect(reset).toMatchObject({ isError: false, slot: { name: "Body", childCount: 3 } });
+		expect(reset).not.toHaveProperty("warnings");
 		const { slots } = await t.call("figma_get_slots", { nodeId: instance.id });
-		const [listed, box] = slots.find((s: any) => s.id === slot.id).children;
+		const [listed, box, inBadge] = slots.find((s: any) => s.id === slot.id).children;
 		// As the bug report has it: the look-up gives a removed node for an ID that's on the canvas.
 		expect((await t.figma.getNodeByIdAsync(listed.id))?.removed).toBe(true);
 		if (nest) expect(listed.id).toMatch(/^I[^I;]+;[^I;]+;[^I;]+$/);
-		return { ...t, main, body, instance, slot, own, listed, box };
+		return { ...t, main, body, instance, slot, own, slots, listed, box, inBadge };
 	}
 
 	it.each([["in an instance", false], ["in a nested one", true]])("renamed, resized and deleted, %s", async (_, nest) => {
 		const { call, slot, listed, body } = await back(nest);
 		expect(await call("figma_rename_node", { nodeId: listed.id, newName: "Mine" })).toMatchObject({ isError: false });
 		expect(await call("figma_resize_node", { nodeId: listed.id, width: 30, height: 20 })).toMatchObject({ isError: false });
-		expect(slot.kids.map((kid: any) => [kid.name, kid.width])).toEqual([["Mine", 30], ["Box", 100]]);
+		expect(slot.kids.map((kid: any) => [kid.name, kid.width])).toEqual([["Mine", 30], ["Box", 100], ["Badge", 100]]);
 		expect(await call("figma_delete_node", { nodeId: listed.id })).toMatchObject({ isError: false });
-		expect(canvas(slot)).toEqual(["Box"]);
-		expect(canvas(body)).toEqual(["Default", "Box"]);
+		expect(canvas(slot)).toEqual(["Box", "Badge"]);
+		expect(canvas(body)).toEqual(["Default", "Box", "Badge"]);
 		expect(await call("figma_rename_node", { nodeId: listed.id, newName: "Again" })).toMatchObject({ isError: true });
 	});
 
-	it("a frame, and what's in it", async () => {
-		const { call, slot, box } = await back();
-		expect(await call("figma_rename_node", { nodeId: box.id, newName: "Mine" })).toMatchObject({ isError: false });
-		expect(slot.kids.map((kid: any) => kid.name)).toEqual(["Default", "Mine"]);
+	it("a frame, and what's in it, by the IDs from before the first edit", async () => {
+		const { call, slot, listed, box, instance } = await back();
+		const deep = instance.findAllWithCriteria({ types: ["RECTANGLE"] }).find((layer: any) => layer.name === "Deep").id;
+		for (const nodeId of [listed.id, box.id, deep]) {
+			expect(await call("figma_rename_node", { nodeId, newName: "Mine" })).toMatchObject({ isError: false });
+			expect(await call("figma_lint_design", { nodeId })).toMatchObject({ isError: false, rootNodeId: nodeId, rootNodeName: "Mine" });
+		}
+		expect(slot.all().map((kid: any) => kid.name)).toEqual(["Mine", "Mine", "Mine", "Badge", "Icon", "Star"]);
+	});
+
+	it.each([["in an instance", false], ["in a nested one", true]])("a slot in an instance in the slot, %s", async (_, nest) => {
+		const { call, instance, slot, slots, inBadge } = await back(nest);
+		expect(slots.map((s: any) => [s.name, s.nestedInstanceId, s.children.map((c: any) => c.name)])).toEqual([
+			["Body", nest ? slot.parent.id : undefined, ["Default", "Box", "Badge"]],
+			["Icon", inBadge.id, ["Star"]],
+		]);
+		const [, icon] = slots;
+		for (const target of [{ slotId: icon.id }, { slotId: icon.id }, { instanceId: inBadge.id, slotName: "Icon" }]) {
+			expect(await call("figma_append_to_slot", { ...target, nodeType: "RECTANGLE", properties: { name: "Mine" } })).toMatchObject({ isError: false, slot: { name: "Icon", inInstance: true } });
+		}
+		expect(instance.all().find((layer: any) => layer.name === "Icon").kids.map((kid: any) => kid.name)).toEqual(["Star", "Mine", "Mine", "Mine"]);
+		expect(await call("figma_append_to_slot", { instanceId: slot.parent.id, slotName: "Icon", nodeType: "RECTANGLE" })).toMatchObject({ isError: true, error: expect.stringContaining("An instance inside it has a slot with that name") });
+	});
+
+	it("whole trees have every layer, as in an instance that was never touched", async () => {
+		const { call, main, instance } = await back();
+		const fresh = main.createInstance();
+		const layersOf = (node: any): any[] => [node.name, ...(node.children ?? []).map(layersOf)];
+		const [read, same] = await Promise.all([instance, fresh].map((n) => call("figma_get_component_for_development_deep", { nodeId: n.id })));
+		expect(layersOf(read.component)).toEqual(layersOf(same.component));
+		const [lint, sameLint] = await Promise.all([instance, fresh].map((n) => call("figma_lint_design", { nodeId: n.id, rules: ["all"] })));
+		expect(lint.nodesScanned).toBe(sameLint.nodesScanned);
+		expect(lint.categories.map((c: any) => [c.rule, c.nodes.map((n: any) => n.name)])).toEqual(sameLint.categories.map((c: any) => [c.rule, c.nodes.map((n: any) => n.name)]));
 	});
 
 	it("of two nested instances of one component, the layer in the right one", async () => {
@@ -600,14 +679,14 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		expect([first, second].map((slot) => slot.kids.map((kid: any) => kid.name))).toEqual([["Default"], ["Mine"]]);
 	});
 
-	it("the other ID that a search gives an added layer isn't taken for one that came back", async () => {
+	it("the other ID that a search gives an added layer is that layer's too", async () => {
 		const { call, instance } = await back();
 		const [slot] = slotsOf(instance);
 		await call("figma_append_to_slot", { slotId: slot.id, nodeType: "RECTANGLE", properties: { name: "Mine" } });
 		const mine = instance.findAllWithCriteria({ types: ["RECTANGLE"] }).find((layer: any) => layer.name === "Mine");
 		expect(mine.id).toContain(`${slot.id};`);
-		expect(await call("figma_append_to_slot", { slotId: slot.id, sourceNodeId: mine.id, clone: false, clearExisting: true })).toMatchObject({ isError: true, error: expect.stringContaining("not found") });
-		expect(canvas(slot)).toEqual(["Default", "Box", "Mine"]);
+		expect(await call("figma_append_to_slot", { slotId: slot.id, sourceNodeId: mine.id, clone: false, clearExisting: true })).toMatchObject({ isError: false });
+		expect(canvas(slot)).toEqual(["Mine"]);
 	});
 
 	it("read tools find it too", async () => {
@@ -621,7 +700,7 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		for (const id of [own.id, gone]) expect(await call("figma_rename_node", { nodeId: id, newName: "x" })).toMatchObject({ isError: true });
 		instance.remove();
 		expect(await call("figma_rename_node", { nodeId: listed.id, newName: "x" })).toMatchObject({ isError: true });
-		expect(names(page)).toEqual(["Card"]);
+		expect(names(page)).toEqual(["Card", "Badge"]);
 	});
 
 	it("a look-up that finds its node or nothing at all searches nothing, and one that finds a removed node searches one instance", async () => {
@@ -635,13 +714,20 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		expect(await call("figma_rename_node", { nodeId: live, newName: "x" })).toMatchObject({ isError: false });
 		expect(calls()).toEqual([0, 0, 0, 0]);
 		await call("figma_rename_node", { nodeId: listed.id, newName: "x" });
-		expect(calls()).toEqual([1, 0, 0, 0]);
+		// Then once for each layer that can hold others, to know what's in which.
+		expect(calls()).toEqual([1, 0, 1, 0]);
 	});
 
-	it.each<[string, () => any]>([["fails", boom], ["doesn't have it", () => []]])("a search that %s leaves the refusal there was", async (_, search) => {
-		const { call, instance, listed } = await back();
-		instance.findAllWithCriteria = search;
-		expect(await call("figma_rename_node", { nodeId: listed.id, newName: "x" })).toMatchObject({ isError: true, error: expect.stringContaining("was deleted") });
+	it.each<[string, () => any]>([["fails", boom], ["doesn't have it", () => []]])("a search that %s leaves the refusal there was, but for a layer that was found before", async (_, search) => {
+		const { call, main, listed, instance, rect } = await back();
+		const other = main.createInstance();
+		const [slot] = slotsOf(other);
+		rect("Own", slot);
+		slot.children;
+		slot.resetSlot();
+		for (const searched of [instance, other]) searched.findAllWithCriteria = search;
+		expect(await call("figma_rename_node", { nodeId: slot.kids[0].id, newName: "x" })).toMatchObject({ isError: true, error: expect.stringContaining("was deleted") });
+		expect(await call("figma_rename_node", { nodeId: listed.id, newName: "x" })).toMatchObject({ isError: false });
 	});
 });
 

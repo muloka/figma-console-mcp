@@ -568,23 +568,70 @@ function isDeletedNode(node) {
   }
 }
 
-// After some resets of a slot, Figma's look-up gives a removed node for a layer
-// that's back on the canvas, until the plugin is closed. Its search has the live
-// one. The ID says where: "I12:3;45:6" is a layer in instance 12:3, and so is
-// "I12:3;45:6;7:8", in an instance nested there. So only that instance is searched,
-// and only when the look-up gave a removed node. When it gave nothing, that's the
-// answer: a search in an instance has a second ID for a layer that was added to a
-// slot, and a handler that compares IDs would take it for another.
+// After some resets of a slot, until the plugin is closed, Figma gives removed nodes
+// for the layers that are back on the canvas, both in children and in a look-up. A
+// layer inside one of those throws when it's asked for its parent. Figma's search has
+// the live ones, so they're kept here, each with the node it's in, by the ID it had
+// when it was found. A kept node stays live, and its ID is worth keeping: the next
+// edit in the slot gives all its layers new ones, and a caller still has the first.
+var cameBack = new Map();
+
+function layersIn(node) {
+  return typeof node.findAllWithCriteria === 'function' ? node.findAllWithCriteria({ types: SLOT_CONTENT_TYPES }) : [];
+}
+
+// Keeps every layer in a node, and returns the node's children. A search gives a
+// layer, then all that's in it, then the next one, which says what's in which.
+function keepLayersIn(node) {
+  var found = layersIn(node);
+  function keep(parent, from, to) {
+    var children = [];
+    for (var i = from; i < to;) {
+      var layer = found[i];
+      var end = i + 1 + layersIn(layer).length;
+      cameBack.set(layer.id, { layer: layer, parent: parent });
+      children.push(layer);
+      keep(layer, i + 1, end);
+      i = end;
+    }
+    return children;
+  }
+  return keep(node, 0, found.length);
+}
+
+// The node a layer is in. Code that can meet a layer in a slot asks here.
+function parentOf(node) {
+  try {
+    return node.parent;
+  } catch (e) {
+    var kept = cameBack.get(node.id);
+    if (!kept) throw e;
+    return kept.parent;
+  }
+}
+
+// Whether it, or a node around it, can't say what it's in.
+function isCutOff(node) {
+  try {
+    for (var n = node; n && n.type !== 'DOCUMENT';) n = n.parent;
+    return false;
+  } catch (e) {
+    return true;
+  }
+}
+
+// The ID says where to search: "I12:3;45:6" is a layer in instance 12:3, and so is
+// "I12:3;45:6;7:8", in an instance nested there. When the look-up gives nothing,
+// that's the answer.
 async function lookUpNodeAsync(id) {
   var node = await figma.getNodeByIdAsync(id);
-  var inInstance = node && isDeletedNode(node) && /^I([^;]+);/.exec(id);
-  if (!inInstance) return node;
+  var inInstance = node && /^I([^;]+);/.exec(id);
+  if (!inInstance || !(isDeletedNode(node) || isCutOff(node))) return node;
   try {
-    var instance = await figma.getNodeByIdAsync(inInstance[1]);
-    return instance.findAllWithCriteria({ types: SLOT_CONTENT_TYPES }).find(function(layer) { return layer.id === id; }) || node;
-  } catch (e) {
-    return node;
-  }
+    keepLayersIn(await figma.getNodeByIdAsync(inInstance[1]));
+  } catch (e) { /* it may have been kept before */ }
+  var kept = cameBack.get(id);
+  return kept && !isDeletedNode(kept.layer) ? kept.layer : node;
 }
 
 // A null node is never reported as deleted: a FigJam table cell's text resolves
@@ -626,7 +673,9 @@ function isThere(node) {
 // empty list would read as "no slots here".
 function slotsIn(root) {
   if (!root || typeof root.findAllWithCriteria !== 'function') return [];
-  return root.findAllWithCriteria({ types: ['SLOT'] }).filter(isThere);
+  var slots = root.findAllWithCriteria({ types: ['SLOT'] }).filter(isThere);
+  if (slots.some(isCutOff)) keepLayersIn(root);
+  return slots;
 }
 
 // The slot this layer is, as the search gives it, or null. In an instance that's
@@ -635,9 +684,13 @@ function slotsIn(root) {
 // a layer on a page or at the top of the document isn't one, and those aren't
 // searched.
 function asSlot(node) {
-  var parent = node.parent;
+  var parent = parentOf(node);
   if (!parent || parent.type === 'PAGE' || parent.type === 'DOCUMENT') return null;
-  return slotsIn(parent).find(function(slot) { return slot.id === node.id; }) || null;
+  var found = slotsIn(parent).find(function(slot) { return slot.id === node.id; });
+  if (found) return found;
+  // A kept one comes from a search too, and its ID can be an earlier one.
+  var kept = cameBack.get(node.id);
+  return kept && kept.layer === node && node.type === 'SLOT' ? node : null;
 }
 
 function isSlotNode(node) {
@@ -658,7 +711,7 @@ function slotKeyOf(node) {
 
 // The nearest instance this layer is in, or null.
 function instanceAround(node) {
-  for (var n = node.parent; n; n = n.parent) {
+  for (var n = parentOf(node); n; n = parentOf(n)) {
     if (n.type === 'INSTANCE') return n;
   }
   return null;
@@ -676,19 +729,15 @@ function ownSlotsIn(root) {
 // What a slot can hold. A search refuses a type it doesn't know.
 var SLOT_CONTENT_TYPES = ['SLICE', 'FRAME', 'GROUP', 'INSTANCE', 'BOOLEAN_OPERATION', 'VECTOR', 'RECTANGLE', 'LINE', 'ELLIPSE', 'POLYGON', 'STAR', 'TEXT', 'SLOT'];
 
-// The layers that are in a node. When the plugin has read an edited slot's
-// children, a reset leaves removed nodes in that list until the plugin is closed,
-// where the main slot's layers are back on the canvas. The search has the live
-// ones in the same order, so each stands in for the removed one at its place. It
-// gives added layers other IDs than the list does, so IDs can't match the two up.
-// If the counts differ, which one belongs where isn't known, and none is added.
+// The layers that are in a node. Where children has a removed one, after a reset (see
+// cameBack), the live one stands in for it. IDs can't match the two up, but the order
+// is the same. If the counts differ, which one belongs where isn't known, and none is
+// added.
 function liveChildren(node) {
   var children = node.children || [];
   var live = children.filter(isThere);
-  if (live.length === children.length || typeof node.findAllWithCriteria !== 'function') return live;
-  var found = node.findAllWithCriteria({ types: SLOT_CONTENT_TYPES }).filter(function(layer) {
-    return isThere(layer) && layer.parent && layer.parent.id === node.id;
-  });
+  if (live.length === children.length) return live;
+  var found = keepLayersIn(node);
   if (found.length !== children.length) return live;
   return children.map(function(child, i) { return isThere(child) ? child : found[i]; });
 }
@@ -2396,9 +2445,10 @@ function tokenRoleOf(name, roles) {
         // Recurse into children
         if (n.children && currentDepth < maxDepth) {
           nodeData.children = [];
-          for (var i = 0; i < n.children.length; i++) {
+          var layers = liveChildren(n);
+          for (var i = 0; i < layers.length; i++) {
             try {
-              nodeData.children.push(await walkNode(n.children[i], currentDepth + 1));
+              nodeData.children.push(await walkNode(layers[i], currentDepth + 1));
             } catch (e) {
               // Skip inaccessible slot sublayers
             }
@@ -3226,8 +3276,9 @@ function tokenRoleOf(name, roles) {
       if (includeChildren && 'children' in node && node.children) {
         function walkChildren(parent, currentDepth) {
           if (currentDepth > maxDepth) return;
-          for (var i = 0; i < parent.children.length; i++) {
-            var child = parent.children[i];
+          var layers = liveChildren(parent);
+          for (var i = 0; i < layers.length; i++) {
+            var child = layers[i];
             try {
               var anns = extractAnnotations(child);
               if (anns.length > 0) {
@@ -4816,7 +4867,7 @@ function tokenRoleOf(name, roles) {
       // to read, so there the walk up decides. A slice draws nothing itself,
       // but exports what's behind it.
       var hiddenBy = node;
-      while (hiddenBy && hiddenBy.visible !== false && hiddenBy.opacity !== 0) hiddenBy = hiddenBy.parent;
+      while (hiddenBy && hiddenBy.visible !== false && hiddenBy.opacity !== 0) hiddenBy = parentOf(hiddenBy);
       var isBlank = 'absoluteRenderBounds' in node
         ? node.absoluteRenderBounds === null && node.type !== 'SLICE'
         : !!hiddenBy;
@@ -5141,7 +5192,7 @@ function tokenRoleOf(name, roles) {
 
       // Walk up ancestors to find nearest solid fill background color
       function lintGetEffectiveBg(node) {
-        var current = node.parent;
+        var current = parentOf(node);
         while (current) {
           try {
             if (current.fills && current.fills.length > 0) {
@@ -5158,7 +5209,7 @@ function tokenRoleOf(name, roles) {
           } catch (e) {
             // Slot sublayer — skip
           }
-          current = current.parent;
+          current = parentOf(current);
         }
         // Default to white if no bg found
         return { r: 1, g: 1, b: 1, opacity: 1 };
@@ -5358,7 +5409,7 @@ function tokenRoleOf(name, roles) {
             }
           } catch (e) { /* skip */ }
           if (p === rootNode) break;
-          p = p.parent;
+          p = parentOf(p);
         }
         return false;
       }
@@ -5399,13 +5450,13 @@ function tokenRoleOf(name, roles) {
       function lintHasInteractiveAncestor(node) {
         // Includes the lint root: linting a single control (a Checkbox) must not
         // treat its inner control-named parts as separate targets.
-        var p = node.parent;
+        var p = parentOf(node);
         while (p && p.type !== 'PAGE') {
           // A component set's variants are separate targets, so the set never absorbs them.
           if (p === rootNode && p.type === 'COMPONENT_SET') break;
           try { if (lintIsControlNode(p)) return true; } catch (e) { return false; }
           if (p === rootNode) break;
-          p = p.parent;
+          p = parentOf(p);
         }
         return false;
       }
@@ -6363,11 +6414,10 @@ function tokenRoleOf(name, roles) {
 
         // ---- Recurse into children ----
         try {
-          if (node.children) {
-            for (var ci = 0; ci < node.children.length; ci++) {
-              if (truncated) break;
-              walkNode(node.children[ci], depth + 1);
-            }
+          var layers = liveChildren(node);
+          for (var ci = 0; ci < layers.length; ci++) {
+            if (truncated) break;
+            walkNode(layers[ci], depth + 1);
           }
         } catch (e) { /* no children or slot sublayer */ }
       }
@@ -6560,7 +6610,7 @@ function tokenRoleOf(name, roles) {
         var ubChanges = new Map();
         try {
           var ubAround = [];
-          for (var ubOuter = rootNode.parent; ubOuter && ubOuter.type !== 'PAGE'; ubOuter = ubOuter.parent) ubAround.unshift(ubOuter);
+          for (var ubOuter = parentOf(rootNode); ubOuter && ubOuter.type !== 'PAGE'; ubOuter = parentOf(ubOuter)) ubAround.unshift(ubOuter);
           ubChanges = ubAround.reduce(function(changes, outer) { return ubChangesAt(outer, changes); }, null);
         } catch (e) { /* a layer that can't be read */ }
         ubWalk(rootNode, 0, ubChanges);

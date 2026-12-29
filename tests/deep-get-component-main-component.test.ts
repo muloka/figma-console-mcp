@@ -38,7 +38,7 @@ async function deepGet(root: FakeNode, depth?: number) {
 			getLocalVariableCollectionsAsync: async () => [],
 		},
 	};
-	const sent = await runHandler("DEEP_GET_COMPONENT", { msg: { nodeId: root.id, depth }, figma, sections: ["live-node"], globals: { extractSlots: () => [] } });
+	const sent = await runHandler("DEEP_GET_COMPONENT", { msg: { nodeId: root.id, depth }, figma, sections: ["live-node", "slot-nodes"], globals: { extractSlots: () => [] } });
 	expect(sent).toEqual([expect.objectContaining({ type: "DEEP_GET_COMPONENT_RESULT", requestId: "r1", success: true })]);
 	return sent[0].data;
 }
