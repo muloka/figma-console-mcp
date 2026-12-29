@@ -582,8 +582,8 @@ function serializeSlotsFromNode(rootNode) {
 // deleted local component, with removed false, remote false and no parent, and
 // throws on most reads of a removed node, so each step reads removed first.
 // The exceptions: a library component has no parent either, so remote means
-// "present"; a document ends the walk; and a walk that throws (slot sublayers,
-// table cells) behaves as before rather than refusing a node that is there.
+// "present"; a document ends the walk; and a walk that throws (table cells)
+// behaves as before rather than refusing a node that is there.
 function isDeletedNode(node) {
   try {
     var n = node;
@@ -591,7 +591,7 @@ function isDeletedNode(node) {
       if (n.removed) return true;
       if (n.remote === true) return false;
       if (n.type === 'DOCUMENT') return false;
-      n = n.parent;
+      n = parentOf(n);
     }
     return true;
   } catch (e) {
@@ -727,9 +727,10 @@ function asSlot(node) {
   if (!parent || parent.type === 'PAGE' || parent.type === 'DOCUMENT') return null;
   var found = slotsIn(parent).find(function(slot) { return slot.id === node.id; });
   if (found) return found;
-  // A kept one comes from a search too, and its ID can be an earlier one.
+  // A kept one comes from a search too, and its ID can be an earlier one. It keeps its
+  // type as well, but not its link when its property is deleted.
   var kept = cameBack.get(node.id);
-  return kept && kept.layer === node && node.type === 'SLOT' ? node : null;
+  return kept && kept.layer === node && node.type === 'SLOT' && slotKeyOf(node) ? node : null;
 }
 
 function isSlotNode(node) {
@@ -3991,7 +3992,6 @@ function tokenRoleOf(name, roles) {
       var content = null;
       var contentInfo;
       var slotLayout;
-      var oldChildren = [];
       // A node made here goes again when the slot doesn't take it. One the
       // caller asked to move never does.
       var madeHere = !(source && msg.clone === false);
@@ -4017,9 +4017,8 @@ function tokenRoleOf(name, roles) {
         }
         contentInfo = { id: content.id };
         slotLayout = slotNode.layoutMode;
-        if (msg.clearExisting) {
-          oldChildren = liveChildren(slotNode).filter(function(child) { return child.id !== content.id; });
-        }
+        // When Figma can't list the old layers, that's said before anything changes.
+        if (msg.clearExisting) liveChildren(slotNode);
         slotNode.appendChild(content);
       } catch (error) {
         var refusal = error && error.message ? error.message : String(error);
@@ -4043,14 +4042,24 @@ function tokenRoleOf(name, roles) {
         try { content.x = 0; content.y = 0; } catch (e) { /* locked/readonly — leave as-is */ }
       }
 
+      // The new content comes last. Its ID can't tell it from the others: a layer that
+      // was in this slot already can have another one in this list (see cameBack).
       var notRemoved = [];
-      oldChildren.forEach(function(child) {
+      if (msg.clearExisting) {
+        var oldChildren = [];
         try {
-          if (!child.removed) child.remove();
+          oldChildren = liveChildren(slotNode).slice(0, -1);
         } catch (e) {
-          notRemoved.push({ id: child.id, error: e && e.message ? e.message : String(e) });
+          slotInfo.notCleared = e && e.message ? e.message : String(e);
         }
-      });
+        oldChildren.forEach(function(child) {
+          try {
+            if (!child.removed) child.remove();
+          } catch (e) {
+            notRemoved.push({ id: child.id, error: e && e.message ? e.message : String(e) });
+          }
+        });
+      }
 
       var addFields = function(reply, node, fields) {
         fields.forEach(function(field) {
@@ -4524,7 +4533,9 @@ function tokenRoleOf(name, roles) {
         var searchFailed = function(error) {
           return new Error('Nothing was deleted, because looking for main components in "' + node.name + '" failed: ' + (error && error.message ? error.message : String(error)));
         };
-        var page = pageOf(node);
+        // One that can't say what it's in is in a slot that this run has read, so its
+        // page is loaded.
+        var page = isCutOff(node) ? null : pageOf(node);
         try { if (page) await page.loadAsync(); } catch (loadError) { throw searchFailed(loadError); }
         if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
         if (node.type === 'PAGE' && !node.isPageDivider && figma.root.children.filter(function(p) { return !p.isPageDivider; }).length === 1) {

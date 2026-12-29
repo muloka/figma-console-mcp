@@ -586,13 +586,15 @@ describe("a layer that came back after a reset is found by its ID", () => {
 	 * A Card with a slot holding Default, a Box with Deep in it, and a Badge with a slot of its own, and an
 	 * instance of it whose slot was edited, read and reset.
 	 */
-	async function back(nest = false) {
+	async function back(nest = false, prepare: (t: any, box: any) => void = () => {}) {
 		const t = await start();
 		const main = t.component("Card");
 		const body = main.createSlot();
 		body.name = "Body";
 		t.rect("Default", body);
-		t.rect("Deep", t.frame("Box", body));
+		const frame = t.frame("Box", body);
+		t.rect("Deep", frame);
+		prepare(t, frame);
 		const badge = t.component("Badge");
 		const icon = badge.createSlot();
 		icon.name = "Icon";
@@ -768,6 +770,104 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		expect(mine.id).toContain(`${slot.id};`);
 		expect(await call("figma_append_to_slot", { slotId: slot.id, sourceNodeId: mine.id, clone: false, clearExisting: true })).toMatchObject({ isError: false });
 		expect(canvas(slot)).toEqual(["Mine"]);
+	});
+
+	it("moved to the front of its own slot by an ID from before an edit, it's kept when the rest is cleared", async () => {
+		const { call, slot, listed } = await back();
+		await call("figma_append_to_slot", { slotId: slot.id, nodeType: "RECTANGLE", properties: { name: "Mine" } });
+		expect(slot.findAllWithCriteria({ types: ["RECTANGLE"] })[0].id).not.toBe(listed.id);
+		expect(await call("figma_append_to_slot", { slotId: slot.id, sourceNodeId: listed.id, clone: false, clearExisting: true })).toMatchObject({ isError: false });
+		expect(canvas(slot)).toEqual(["Default"]);
+	});
+
+	it("a frame deep in one can be deleted, from the main component or put in since", async () => {
+		const { call, slot, box, instance } = await back(false, (t, frame) => t.rect("Dot", t.frame("Inner", frame)));
+		expect(await call("figma_create_child", { parentId: box.id, nodeType: "FRAME", properties: { name: "Mine" } })).toMatchObject({ isError: false });
+		const idOf = (name: string) => instance.findAllWithCriteria({ types: ["FRAME"] }).find((layer: any) => layer.name === name).id;
+		expect(slot.all().map((kid: any) => kid.name)).toEqual(["Default", "Box", "Deep", "Inner", "Dot", "Mine", "Badge", "Icon", "Star"]);
+		for (const name of ["Inner", "Mine"]) expect(await call("figma_delete_node", { nodeId: idOf(name) })).toMatchObject({ isError: false, deleted: { name } });
+		expect(slot.all().map((kid: any) => kid.name)).toEqual(["Default", "Box", "Deep", "Badge", "Icon", "Star"]);
+	});
+
+	it("in a component that was deleted, it's refused, and nothing is moved into it", async () => {
+		const t = await start();
+		const main = t.component("Card");
+		const body = main.createSlot();
+		body.name = "Body";
+		const badge = t.component("Badge");
+		const icon = badge.createSlot();
+		icon.name = "Icon";
+		t.rect("Star", icon);
+		badge.createInstance().put(body);
+		const owner = t.component("Owner");
+		const use = main.createInstance();
+		use.put(owner);
+		const [slot] = slotsOf(use);
+		t.rect("Own", slot);
+		await t.call("figma_lint_design", { nodeId: use.id });
+		await t.call("figma_reset_slot", { slotId: slot.id });
+		const { slots } = await t.call("figma_get_slots", { nodeId: owner.id });
+		const inIcon = slots.find((s: any) => s.name === "Icon");
+		// Figma keeps a deleted component, with all that's in it, and without a parent.
+		owner.leave();
+		owner.parent = null;
+		const keep = t.rect("Keep");
+		expect(await t.call("figma_append_to_slot", { slotId: inIcon.id, sourceNodeId: keep.id, clone: false })).toMatchObject({ isError: true, error: expect.stringContaining("deleted") });
+		expect(names(t.page)).toContain("Keep");
+		expect(await t.call("figma_rename_node", { nodeId: inIcon.children[0].id, newName: "x" })).toMatchObject({ isError: true, error: expect.stringContaining("deleted") });
+		const [star] = inIcon.children;
+		expect((await t.figma.getNodeByIdAsync(star.id))?.removed).toBe(true);
+		expect(await t.call("figma_set_fills", { nodeId: star.id, fills: [] })).toMatchObject({ isError: true, error: expect.stringContaining("deleted") });
+	});
+
+	it("a main component's frame that was a slot isn't cleared, also after a search has kept it", async () => {
+		const t = await start();
+		const owner = t.component("Owner");
+		const plain = owner.createSlot();
+		plain.name = "Plain";
+		t.rect("Keep", plain);
+		const main = t.component("Card");
+		main.createSlot().name = "Body";
+		const badge = t.component("Badge");
+		const icon = badge.createSlot();
+		icon.name = "Icon";
+		t.rect("Star", icon);
+		badge.createInstance().put(main.kids[0]);
+		const use = main.createInstance();
+		use.put(owner);
+		const [slot] = slotsOf(use);
+		t.rect("Own", slot);
+		await t.call("figma_lint_design", { nodeId: use.id });
+		await t.call("figma_reset_slot", { slotId: slot.id });
+		await t.call("figma_get_slots", { nodeId: owner.id });
+		expect(await t.call("figma_delete_component_property", { nodeId: owner.id, propertyName: plain.refs.slotContentId })).toMatchObject({ isError: false });
+		expect(await t.call("figma_append_to_slot", { slotId: plain.id, nodeType: "RECTANGLE", clearExisting: true })).toMatchObject({ isError: true, error: expect.stringContaining("not a SLOT any more") });
+		expect(names(plain)).toEqual(["Keep"]);
+	});
+
+	it("a paint asks for each layer once, all at the same time, and for none when the ID is still its own", async () => {
+		const { call, instance, listed, plugin } = await back();
+		const many = Array.from({ length: 500 }, (_, i) => ({ id: `I1:1;3:${i}`, removed: false }));
+		const search = instance.findAllWithCriteria.bind(instance);
+		instance.findAllWithCriteria = (criteria: any) => [...many, ...search(criteria)];
+		const known = new Map(many.map((layer) => [layer.id, layer]));
+		const lookUp = plugin.figma.getNodeByIdAsync;
+		let [asked, open, most] = [0, 0, 0];
+		plugin.figma.getNodeByIdAsync = async (id: string) => {
+			asked++;
+			most = Math.max(most, ++open);
+			await Promise.resolve();
+			open--;
+			return known.get(id) ?? lookUp(id);
+		};
+		const paint = () => call("figma_set_fills", { nodeId: listed.id, fills: [] });
+		expect(await paint()).toMatchObject({ isError: false });
+		expect(asked).toBeLessThan(5);
+		await call("figma_rename_node", { nodeId: listed.id, newName: "Mine" });
+		[asked, most] = [0, 0];
+		expect(await paint()).toMatchObject({ isError: false });
+		expect(asked).toBeLessThan(520);
+		expect(most).toBeGreaterThan(500);
 	});
 
 	it("read tools find it too", async () => {
@@ -1452,6 +1552,18 @@ describe("figma_append_to_slot", () => {
 			warning: `The new content is in, but 1 of the old layers couldn't be removed: ${stuck.id}. Remove them by hand, or with figma_delete_node.`,
 		});
 		expect(names(body)).toEqual(["Stuck", "New"]);
+	});
+
+	it("old layers that can't be listed once the new one is in don't make it a failure", async () => {
+		const { append, body } = await card();
+		const put = body.appendChild.bind(body);
+		body.appendChild = (child: any) => (put(child), intercept(body, "children", { get: boom }));
+		expect(await append(body, { nodeType: "RECTANGLE", properties: { name: "New" }, clearExisting: true })).toMatchObject({
+			isError: false,
+			slot: { notCleared: "Figma said no" },
+			warning: expect.stringContaining("the old layers are still there, because Figma couldn't list them: Figma said no"),
+		});
+		expect(canvas(body)).toEqual(["Default", "New"]);
 	});
 
 	it("clearExisting after a reset takes every old layer, and never the new one", async () => {

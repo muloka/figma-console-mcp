@@ -48,6 +48,8 @@ interface FilledSlot {
 	inInstance?: boolean;
 	needsReopen?: boolean;
 	notRemoved?: Array<{ id: string; error: string }>;
+	/** Why none of the old layers could be found. */
+	notCleared?: string;
 }
 
 /** What an append did to an instance's slot. Undefined for a main component's, which follows nothing. */
@@ -59,6 +61,7 @@ function appendNote(slot: FilledSlot | undefined): string | undefined {
 }
 
 function notRemovedWarning(slot: FilledSlot | undefined): string | undefined {
+	if (slot?.notCleared) return `The new content is in, but the old layers are still there, because Figma couldn't list them: ${slot.notCleared.replace(/\.$/, "")}. Find them with figma_get_slots, and remove them with figma_delete_node.`;
 	if (!slot?.notRemoved?.length) return undefined;
 	const ids = slot.notRemoved.map(({ id }) => id).join(", ");
 	return `The new content is in, but ${slot.notRemoved.length} of the old layers couldn't be removed: ${ids}. Remove them by hand, or with figma_delete_node.`;

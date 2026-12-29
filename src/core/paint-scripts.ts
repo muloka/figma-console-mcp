@@ -14,7 +14,7 @@
  * It runs under documentAccess "dynamic-page": only the async lookups, and
  * Variable objects, never ids, go to setBoundVariable.
  */
-import { IS_DELETED_NODE_SOURCE, LOOK_UP_NODE_SOURCE } from "./deleted-node-script.js";
+import { LOOK_UP_NODE_SOURCE } from "./deleted-node-script.js";
 import { HEX_TO_RGBA_HELPER, sandboxSafeJson } from "./plugin-script-helpers.js";
 
 export interface PaintInput {
@@ -74,7 +74,7 @@ for (const field of ${JSON.stringify(STROKE_WEIGHT_FIELDS)}) {
 	return `const nodeId = ${json(nodeId)};
 const inputs = ${json(paints)};
 ${isStrokes ? `const strokeWeight = ${strokeWeight === undefined ? "null" : json(strokeWeight)};\n` : ""}${HEX_TO_RGBA_HELPER}
-${IS_DELETED_NODE_SOURCE}${LOOK_UP_NODE_SOURCE}
+${LOOK_UP_NODE_SOURCE}
 const node = await lookUpNode(nodeId);
 if (!node) throw new Error('Node not found: ' + nodeId);
 // A deleted node, or one inside a deleted component, still resolves by id.

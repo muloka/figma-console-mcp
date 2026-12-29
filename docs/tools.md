@@ -1870,7 +1870,7 @@ figma_append_to_slot({
 
 **Which slot.** `slotName` means one of the instance's own slots. When a nested instance has a slot with that name, or two of the instance's own slots do, the error lists the IDs to use as `slotId`.
 
-**A refused append changes nothing** (*fork behaviour, from plugin revision 5*). The new content goes in first, and only then does `clearExisting` remove the old layers. If Figma refuses the content, the slot keeps what it had, and a copy or a new layer made for the call is removed again. If an old layer can't be removed afterwards, the new content stays in, and `slot.notRemoved` and `warning` name what's left.
+**A refused append changes nothing** (*fork behaviour, from plugin revision 5*). The new content goes in first, and only then does `clearExisting` remove the old layers. If Figma refuses the content, the slot keeps what it had, and a copy or a new layer made for the call is removed again. If an old layer can't be removed afterwards, the new content stays in, and `slot.notRemoved` and `warning` name what's left. A layer that was in this slot already can be moved to its end with `clone: false`, and `clearExisting` keeps it.
 
 **What a slot doesn't take:**
 - a main component or a component set. Put in an instance of it.
