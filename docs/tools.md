@@ -813,6 +813,7 @@ figma_rename_node({
 
 **A plugin that's too old:** a new server can meet an older Toko Relay that would ignore part of a command without saying so. The server refuses such a command before it's sent, in the file the command was for. The error names the revision the command needs and the one that's running, says "so nothing was sent", and gives the steps and the path to [re-import the plugin](troubleshooting.md#re-importing-the-plugin). The command never left the server, so it's safe to run again after the re-import. Today this covers:
 - `figma_lint_design` with your own `tokenRoles`, which needs revision 4.
+- `figma_lint_design` with `hardcoded-stroke-color` or `unbound-dimension` in `rules`, which needs revision 5. An older plugin skips a rule it doesn't know, so the lint would read as clean. With `rules: ["all"]` an older plugin runs, without these two.
 - `figma_create_slot` and `figma_append_to_slot`, which need revision 5. An older plugin gives each variant's slot a property of its own, and can empty a slot before Figma refuses the new content.
 - `figma_reset_slot` with `instanceId` and `slotName`, which needs revision 5. An older plugin can reset a nested instance's slot of the same name. With `slotId` it runs as before.
 - `figma_create_component_set`, which needs revision 5. When it fails, an older plugin can leave components renamed and copies on the page.
@@ -886,7 +887,7 @@ On a plugin older than revision 5, one undo can take back everything Toko Relay 
 - `fills`, `strokes` and `effects` are frozen: copy, change, reassign. Bind paint variables with `figma.variables.setBoundVariableForPaint`.
 - Append to an auto-layout parent before setting `layoutSizingHorizontal`/`layoutSizingVertical` to `'FILL'`, and set it after any `resize()`, which resets FILL and HUG to FIXED.
 - Load fonts before editing text. `fontName` can be `figma.mixed`, and style names are exact (`"Semi Bold"`).
-- A reply with `scriptRan: true` means the script's changes are in the file, so don't run it again. `resultAnalysis.warning` flags values that came back as `{ id }` only.
+- A reply with `scriptRan: true` means the script's changes are in the file, so don't run it again. `resultAnalysis.warning` flags values that came back as `{ id }` only. From plugin revision 5 it means nodes, pages, variables and styles, not an `{ id: n.id }` that your script returned on purpose.
 - A reply with `outcomeUnknown: true` means the connection to Toko Relay was replaced or lost while the script ran, so the script may have run. Check the file before running it again. See "Cancelled commands" in [Targeting a file](#targeting-a-file-filekey).
 - `await` everything the script starts, so the whole call is one undo step. See [Undo](#undo).
 - `figma.skipInvisibleInstanceChildren` lasts for one script: afterwards it goes back to what it was when the plugin started (*from plugin revision 5*). So set it in each script that wants it. While two scripts run at once, one can see the other's value, or lose its own when the other ends.
@@ -1840,6 +1841,8 @@ List slots on a COMPONENT, COMPONENT_SET (aggregated across variants, each tagge
 
 A slot on an instance also has `limitViolations`: which of the slot's limits its content breaks (`BELOW_MIN`, `ABOVE_MAX`, `HAS_NON_PREFERRED`), or `[]` for none. Figma reports the limits and doesn't enforce them. A main component's slot has none to report. For a layer that became a slot after Toko Relay was opened, Figma sometimes can't say yet. Then `needsReopen: true` stands in for them: close Toko Relay and run it again.
 
+*Fork behaviour, from plugin revision 5:* a slot inside a nested instance is listed too, with that instance's ID and name in `nestedInstanceId` and `nestedInstanceName`. To use such a slot by name, give that ID as `instanceId`. A slot without the two is the node's own.
+
 **Mode:** Local (requires Toko Relay)
 
 ### `figma_append_to_slot`
@@ -1879,7 +1882,7 @@ A slot without auto layout puts the new content at its top left corner.
 
 ### `figma_reset_slot`
 
-Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it. If the main component's slot has something in it, that comes back: the slot isn't left empty. Takes `slotId`, or `instanceId` and `slotName`. The reply's `childCount` is how many layers are in the slot afterwards.
+Reset a slot on an instance to the main component's slot content, dropping the instance's edits to it. If the main component's slot has something in it, that comes back: the slot isn't left empty. Takes `slotId`, or `instanceId` and `slotName`. The reply's `childCount` is how many layers are in the slot afterwards. When Figma resets the slot and then can't read it, the reply is still a success, without `childCount` and with the reason in `warnings`.
 
 It works only on an instance's slot. A main component's has nothing to reset to, so that's refused. Sometimes Figma can't reset a layer that became a slot after Toko Relay was opened. Then the error says to close Toko Relay and run it again.
 
@@ -2914,7 +2917,7 @@ figma_lint_design({
 
 **Parameters:**
 - `nodeId` (optional): Node ID to lint (defaults to current page)
-- `rules` (optional): Rule filter — `["wcag", "design-system", "layout"]` (default), `["wcag"]` (9 rules), `["best-practice"]`, `["all"]`, `["design-system"]`, `["layout"]`, or specific rule IDs
+- `rules` (optional): Rule filter — `["wcag", "design-system", "layout"]` (default), `["wcag"]` (9 rules), `["best-practice"]`, `["all"]`, `["design-system"]`, `["layout"]`, or specific rule IDs. A name that isn't a rule or a group is refused, and the error lists the ones there are. An empty list counts as left out
 - `maxDepth` (optional): Maximum tree depth to traverse (default: 10)
 - `maxFindings` (optional): Maximum findings before stopping (default: 100)
 - `tokenRoles` (optional): The word lists `token-misuse` reads a variable's role from, as `{ background, foreground, neither }`, each an array of single words (compared in lowercase). Defaults: background `bg`, `background`, `surface`, `container`; foreground `text`, `fg`, `foreground`, `font`; neither `stroke`, `border`, `outline`, `divider`, `ring`, `shadow`. A list you give replaces its default, and its words leave the other defaults. A word can't be in two lists.
@@ -2932,6 +2935,7 @@ figma_lint_design({ rules: ["token-misuse"], tokenRoles: { background: ["bg", "b
 | `best-practice` | `wcag-text-size`, `wcag-line-height`, `wcag-letter-spacing`, `wcag-paragraph-spacing`, `wcag-disabled-no-context` | Opt-in readability and documentation hints (not WCAG failures) |
 | `design-system` | `hardcoded-color`, `no-text-style`, `default-name`, `detached-component`, `token-misuse` | Design system hygiene |
 | `layout` | `no-autolayout`, `empty-container` | Layout quality |
+| `all` | Every rule, `hardcoded-stroke-color` and `unbound-dimension` included | Everything |
 
 Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so teams can filter by their target conformance level.
 
@@ -2960,6 +2964,13 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 | `detached-component` | warning | — | Frames with component naming but not a component |
 | `no-autolayout` | warning | — | Frames with 2+ children without auto-layout |
 | `empty-container` | info | — | Frames with zero children |
+| `hardcoded-stroke-color` | warning | — | A stroke that's drawn, with a color not bound to a variable or style. Runs only by name or with `all` |
+| `unbound-dimension` | warning | — | Padding, item spacing, corner radius or stroke weight not bound to a variable. One finding for a layer, with each number in `values`. Runs only by name or with `all` |
+
+**Strokes and dimensions without a variable:** *Fork behaviour, from plugin revision 5.* `hardcoded-stroke-color` and `unbound-dimension` are for files that have variables for borders, spacing and radii. In other files they'd report most layers, so no group but `all` has them.
+- They run after the other rules, and count toward `maxFindings` too. When the limit is reached before one of them found anything, `skippedRules` says so. Ask for them by name, or raise `maxFindings`, to see more.
+- An instance is reported only for what was changed in it. The rest comes from its main component, and is reported there. Layers that were put into an instance's slot are checked like any other.
+- `unbound-dimension` leaves out zeros, a stroke weight without a stroke, item spacing that's automatic, in a grid or in a frame with fewer than two layers in its flow, a component set's own frame, a section, and vectors, stars, polygons and boolean groups, which icons are made of. Four corners or sides with the same number are one value, as in `{ "cornerRadius": 8 }`.
 
 **Returns:**
 ```json
@@ -2990,8 +3001,9 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 `skippedRules` (present only when a rule was skipped, or couldn't check everything) lists `{ rule, reason }`:
 - `token-misuse`, when no token role lists came with the call.
 - `wcag-color-only`, when a set has no neutral variant to compare with. The reason names the variants that weren't checked, up to ten of them.
+- `hardcoded-stroke-color` and `unbound-dimension`, when `maxFindings` was reached before the rule found anything, and on a FigJam board, which has no variables.
 
-**What a state is compared with:** *Fork behaviour, from plugin revision 5.* A variant's state is read from its values, or from the property when the value is `True`, `Yes` or `On`, as in `Error=True`. It's compared with the neutral variant that shares most of its other values, so `Size=L, State=Error` goes with `Size=L, State=Rest`. A neutral variant is one that shows no state and has a value like `Default`, `Rest`, `Enabled`, `Idle`, `Normal` or `Base`, or a state that's off, as in `Error=False`. Without one, it's the set's default variant, unless that shows a state too: then there's nothing to compare with, and the check says so instead of guessing. `figma_audit_component_accessibility` compares in the same way.
+**What a state is compared with:** *Fork behaviour, from plugin revision 5.* A variant's state is read from its values, or from the property when the value is `True`, `Yes` or `On`, as in `Error=True`. It's compared with the neutral variant that shares most of its other values, so `Size=L, State=Error` goes with `Size=L, State=Rest`. A neutral variant is one that shows no state and has a value like `Default`, `Rest`, `Enabled`, `Idle`, `Normal` or `Base`, or a state that's off, as in `Error=False`, `State=No error` or `State=Not selected`. `Enabled=False` is a disabled variant. Without one, it's the set's default variant, unless that shows a state too: then there's nothing to compare with, and the check says so instead of guessing. `figma_audit_component_accessibility` and `figma_analyze_component_set` compare in the same way, and the lint's exemption for disabled layers reads states the same way too.
 
 **Natural language triggers:**
 - "Check my design for accessibility issues"
@@ -3038,7 +3050,7 @@ figma_audit_component_accessibility()
 
 | Category (weight) | What It Checks |
 |---|---|
-| State Coverage (20%) | Presence of default, hover, focus, disabled, error, active, loading variants |
+| State Coverage (20%) | Presence of default, hover, focus, disabled, error, active, loading variants, read from the variants' values: `Error=False` isn't an error variant, and `State=Rest` is a default one |
 | Focus Indicator (20%) | Focus variant exists + has visible stroke or shadow |
 | Color Differentiation (15%) | Status states use more than just color |
 | Target Size (15%) | All variants meet minimum touch target |
