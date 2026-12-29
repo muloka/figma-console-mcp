@@ -567,7 +567,7 @@ function serializeSlotsFromNode(rootNode) {
 
     // A nested instance's slot isn't the node's own, and goes by that instance's ID
     var around = instanceAround(slot);
-    if (around && around.id !== rootNode.id) {
+    if (around && !isOwnSlot(slot, rootNode)) {
       slotInfo.nestedInstanceId = around.id;
       try { slotInfo.nestedInstanceName = around.name; } catch (e) { /* left out */ }
     }
@@ -680,6 +680,18 @@ async function lookUpNodeAsync(id) {
   return kept && !isDeletedNode(kept.layer) ? kept.layer : node;
 }
 
+// The live layer for a removed node in the selection, or null. When the slot was reset
+// in Figma itself, none is kept yet.
+function liveSelected(node) {
+  var inInstance = /^I([^;]+);/.exec(node.id);
+  if (inInstance && !cameBack.has(node.id)) {
+    var around = figma.currentPage.findAllWithCriteria({ types: ['INSTANCE'] }).find(function(instance) { return instance.id === inInstance[1]; });
+    if (around) keepLayersIn(around);
+  }
+  var kept = cameBack.get(node.id);
+  return kept ? kept.layer : null;
+}
+
 // A null node is never reported as deleted: a FigJam table cell's text resolves
 // to null too, so each handler keeps its own message.
 async function getLiveNodeAsync(id) {
@@ -725,12 +737,17 @@ function slotsIn(root) {
 function asSlot(node) {
   var parent = parentOf(node);
   if (!parent || parent.type === 'PAGE' || parent.type === 'DOCUMENT') return null;
-  var found = slotsIn(parent).find(function(slot) { return slot.id === node.id; });
+  var slots = slotsIn(parent);
+  var found = slots.find(function(slot) { return slot.id === node.id; });
   if (found) return found;
-  // A kept one comes from a search too, and its ID can be an earlier one. It keeps its
-  // type as well, but not its link when its property is deleted.
-  var kept = cameBack.get(node.id);
-  return kept && kept.layer === node && node.type === 'SLOT' && slotKeyOf(node) ? node : null;
+  // An edit around a slot in an instance gives it another ID in a search. The look-up
+  // still finds it by the one it was listed with, and then it's the slot on the same
+  // property in the same instance.
+  var key = slotKeyOf(node);
+  if (!key) return null;
+  var depth = instancesAround(node);
+  var same = slots.filter(function(slot) { return slotKeyOf(slot) === key && instancesAround(slot) === depth; });
+  return same.length === 1 ? same[0] : null;
 }
 
 function isSlotNode(node) {
@@ -757,13 +774,22 @@ function instanceAround(node) {
   return null;
 }
 
-// The slots that belong to root itself: a slot inside a nested instance
+// How many instances it's in. Between a node and what's in it, this says whether another
+// instance comes in between, whatever IDs the two have by now.
+function instancesAround(node) {
+  var count = 0;
+  for (var around = instanceAround(node); around; around = instanceAround(around)) count++;
+  return count;
+}
+
+// Whether a slot found in root belongs to root itself: one inside a nested instance
 // belongs to that instance.
+function isOwnSlot(slot, root) {
+  return instancesAround(slot) === instancesAround(root) + (root.type === 'INSTANCE' ? 1 : 0);
+}
+
 function ownSlotsIn(root) {
-  return slotsIn(root).filter(function(slot) {
-    var around = instanceAround(slot);
-    return root.type === 'INSTANCE' ? around !== null && around.id === root.id : around === null;
-  });
+  return slotsIn(root).filter(function(slot) { return isOwnSlot(slot, root); });
 }
 
 // What a slot can hold. A search refuses a type it doesn't know.
@@ -1956,7 +1982,7 @@ function tokenRoleOf(name, roles) {
           // Get children info (lightweight) — include SLOT nodes; skip unresolvable slot sublayers
           children: node.children ? liveChildren(node).reduce((acc, child) => {
             try {
-              var isSlot = slotIds !== null && slotIds.indexOf(child.id) !== -1;
+              var isSlot = slotIds !== null && (slotIds.indexOf(child.id) !== -1 || (slotKeyOf(child) !== null && isSlotNode(child)));
               var childInfo = { id: child.id, name: child.name, type: isSlot ? 'SLOT' : (slotIds !== null && child.type === 'SLOT' ? 'FRAME' : child.type) };
               if (isSlot) {
                 childInfo.isSlot = true;
@@ -6968,7 +6994,8 @@ function tokenRoleOf(name, roles) {
         // Try current selection
         var sel = figma.currentPage.selection;
         if (sel && sel.length === 1) {
-          targetNode = sel[0];
+          targetNode = sel[0].removed ? liveSelected(sel[0]) : sel[0];
+          if (!targetNode) throw new Error("The selected layer can't be read. Select its component set, or provide a nodeId.");
         } else {
           throw new Error('No nodeId provided and no single node selected. Select a component set or provide a nodeId.');
         }
@@ -8238,9 +8265,7 @@ function getSelectionSnapshot() {
   var selectedNodes = [];
   for (var i = 0; i < Math.min(selection.length, 50); i++) {
     try {
-      var node = selection[i];
-      // A layer that a slot reset brought back can be a removed node here too (see cameBack)
-      if (node.removed) node = cameBack.get(node.id).layer;
+      var node = selection[i].removed ? liveSelected(selection[i]) : selection[i];
       selectedNodes.push({
         id: node.id,
         name: node.name,

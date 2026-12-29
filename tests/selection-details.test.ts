@@ -47,6 +47,13 @@ describe("buildSelectionDetailsScript", () => {
 		expect(out.map((n: any) => n.id)).toEqual(["1:1"]);
 	});
 
+	it("one that can't be read doesn't hide the others", async () => {
+		const gone = { id: "1:2", removed: true, get name(): string { throw new Error("in get_name: The node does not exist"); } };
+		const stuck = { id: "1:3", get name(): string { throw new Error("in get_name: no"); } };
+		const out = await run(["1:2", "1:3", "1:1"], { "1:2": gone, "1:3": stuck, "1:1": { id: "1:1", name: "A", type: "FRAME" } });
+		expect(out.map((n: any) => n.id)).toEqual(["1:1"]);
+	});
+
 	it("passes an id containing a quote through intact", async () => {
 		const id = 'a"b\\c';
 		const out = await run([id], { [id]: { id, name: "Q", type: "FRAME" } });

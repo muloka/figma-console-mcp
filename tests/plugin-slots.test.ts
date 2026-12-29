@@ -581,6 +581,70 @@ describe("slot reads", () => {
 	});
 });
 
+describe("a slot in a nested instance goes on working by the IDs from before an edit around it", () => {
+	/** An instance of Card, whose slot holds a Badge with a slot of its own. All of it was listed, and then the outer slot got a layer. */
+	async function listedThenEdited() {
+		const t = await start();
+		const badge = t.component("Badge");
+		const icon = badge.createSlot();
+		icon.name = "Icon";
+		t.rect("Star", icon);
+		badge.createSlot().name = "Label";
+		const main = t.component("Card");
+		const body = main.createSlot();
+		body.name = "Body";
+		badge.createInstance().put(body);
+		const instance = main.createInstance();
+		const { slots } = await t.call("figma_get_slots", { nodeId: instance.id });
+		const inner = slots.find((s: any) => s.name === "Icon");
+		await t.call("figma_lint_design", { nodeId: instance.id });
+		expect(await t.call("figma_append_to_slot", { slotId: slots[0].id, nodeType: "RECTANGLE" })).toMatchObject({ isError: false });
+		const now = slotsOf(instance).find((s: any) => s.name === "Icon");
+		expect(now.id).not.toBe(inner.id);
+		expect((await t.figma.getNodeByIdAsync(inner.id)).id).toBe(inner.id);
+		return { ...t, badge, icon, instance, inner, now, badgeId: inner.nestedInstanceId as string };
+	}
+
+	it.each<[string, (t: Awaited<ReturnType<typeof listedThenEdited>>) => Record<string, unknown>]>([
+		["its ID", (t) => ({ slotId: t.inner.id })],
+		["its name", (t) => ({ instanceId: t.badgeId, slotName: "Icon" })],
+	])("filled and reset by %s", async (_what, target) => {
+		const t = await listedThenEdited();
+		expect(await t.call("figma_append_to_slot", { ...target(t), nodeType: "RECTANGLE", properties: { name: "Mine" } })).toMatchObject({ isError: false, slot: { name: "Icon", inInstance: true } });
+		expect(canvas(t.now)).toEqual(["Star", "Mine"]);
+		expect(await t.call("figma_reset_slot", target(t))).toMatchObject({ isError: false, slot: { name: "Icon", childCount: 1 } });
+		expect(canvas(t.now)).toEqual(["Star"]);
+	});
+
+	it("also with another instance of the same component in it, which has a slot on the same property", async () => {
+		const { call, badge, inner, now } = await listedThenEdited();
+		const other = badge.createInstance();
+		other.name = "Other";
+		expect(await call("figma_append_to_slot", { slotId: inner.id, sourceNodeId: other.id, clone: false })).toMatchObject({ isError: false });
+		expect(await call("figma_append_to_slot", { slotId: inner.id, nodeType: "RECTANGLE", properties: { name: "Mine" } })).toMatchObject({ isError: false });
+		expect(canvas(now)).toEqual(["Star", "Other", "Mine"]);
+	});
+
+	it("read, it's a slot of its instance", async () => {
+		const { call, badgeId } = await listedThenEdited();
+		const { slots } = await call("figma_get_slots", { nodeId: badgeId });
+		expect(slots).toMatchObject([{ name: "Icon", type: "SLOT" }, { name: "Label", type: "SLOT" }]);
+		expect(await call("figma_get_component", { nodeId: badgeId })).toMatchObject({
+			component: { children: [{ name: "Icon", type: "SLOT", isSlot: true, childCount: 1 }, { name: "Label", type: "SLOT", isSlot: true, childCount: 0 }] },
+		});
+		expect(slots[0]).not.toHaveProperty("nestedInstanceId");
+	});
+
+	it("not once its property is gone", async () => {
+		const { call, icon, inner, now } = await listedThenEdited();
+		expect(await call("figma_delete_component_property", { nodeId: icon.parent.id, propertyName: icon.refs.slotContentId })).toMatchObject({ isError: false });
+		for (const reply of [await call("figma_append_to_slot", { slotId: inner.id, nodeType: "RECTANGLE", clearExisting: true }), await call("figma_reset_slot", { slotId: inner.id })]) {
+			expect(reply).toMatchObject({ isError: true, error: expect.stringContaining("not a SLOT any more") });
+		}
+		expect(canvas(now)).toEqual(["Star"]);
+	});
+});
+
 describe("a layer that came back after a reset is found by its ID", () => {
 	/**
 	 * A Card with a slot holding Default, a Box with Deep in it, and a Badge with a slot of its own, and an
@@ -710,6 +774,27 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		for (const nodeId of ids) expect(await call("figma_resize_node", { nodeId, width: 40, height: 40 })).toMatchObject({ isError: false });
 		const details = await call("figma_execute", { code: buildSelectionDetailsScript(ids) });
 		expect(details.result.map((n: any) => n.name)).toEqual(["Box", "Deep mine", "Box", "Deep mine"]);
+	});
+
+	it("when the slot was reset in Figma itself, what's selected is listed and audited too", async () => {
+		const t = await start();
+		const main = t.component("Card");
+		const body = main.createSlot();
+		t.rect("Default", body);
+		t.component("Badge").createInstance().put(body);
+		const instance = main.createInstance();
+		const [slot] = slotsOf(instance);
+		t.rect("Own", slot);
+		await t.call("figma_lint_design", { nodeId: instance.id });
+		slot.resetSlot();
+		const [first, badge] = slot.kids.map((layer: any) => layer.seenById());
+		expect([first.removed, badge.removed]).toEqual([true, true]);
+		t.page.selection = [badge];
+		expect(await t.call("figma_audit_component_accessibility", {})).toMatchObject({ isError: false, component: { name: "Badge" } });
+		t.page.selection = [first];
+		t.plugin.posted.length = 0;
+		t.plugin.emit("selectionchange");
+		expect(t.plugin.posted[0].data).toMatchObject({ count: 1, nodes: [{ name: "Default", type: "RECTANGLE" }] });
 	});
 
 	it("checks that look into a frame see what's in it", async () => {
