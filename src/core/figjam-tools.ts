@@ -1,5 +1,6 @@
 import { PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { IS_DELETED_NODE_SOURCE } from "./deleted-node-script.js";
+import { reviewExecuteReply } from "./execute-reply.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
@@ -540,7 +541,7 @@ Nodes must exist on the board (stickies, shapes, etc.). Use their node IDs from 
 
 				const result = await connector.executeCodeViaUI(code, NODE_LOOKUP_TIMEOUT_MS);
 				return {
-					content: [{ type: "text" as const, text: JSON.stringify(result) }],
+					content: [{ type: "text" as const, text: JSON.stringify(reviewExecuteReply(result)) }],
 				};
 			} catch (error) {
 				logger.error({ error }, "figjam_auto_arrange failed");

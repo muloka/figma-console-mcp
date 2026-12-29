@@ -1,4 +1,7 @@
 import { reviewExecuteReply } from "../src/core/execute-reply.js";
+import { fakeSlots } from "./helpers/fake-slots";
+import { joinedTools } from "./helpers/joined-tools";
+import { loadWholePlugin } from "./helpers/whole-plugin";
 
 const EMPTY_OBJ =
 	"Code returned an empty object. The operation may not have found what it was looking for.";
@@ -134,5 +137,91 @@ describe("reviewExecuteReply", () => {
 		const before = JSON.stringify(reply);
 		reviewExecuteReply(reply);
 		expect(JSON.stringify(reply)).toBe(before);
+	});
+});
+
+/** Plugin revision 5 says where it saw a node, so the server doesn't guess (#139). */
+describe("a script's result, through the plugin", () => {
+	/** Stripped to `{ id }` on the way out, as Figma does it: everything but the ID is on the prototype. */
+	class FigmaValue {
+		constructor(readonly id: string) {}
+		get name(): string {
+			throw new Error("in get_name: The node does not exist");
+		}
+		getPluginData() {
+			return "";
+		}
+	}
+	async function run(code: string) {
+		const file = fakeSlots();
+		const real = (id: string) => new FigmaValue(id);
+		const { call } = await joinedTools({ ...file.figma, real });
+		return call("figma_execute", { code });
+	}
+	const stripped = async (code: string) => (await run(code)).resultAnalysis.strippedValues;
+
+	it("an { id } that the script built gets no warning, and the reply has nothing about it", async () => {
+		const reply = await run("return { id: '1:2' };");
+		expect(reply.result).toEqual({ id: "1:2" });
+		expect(reply.resultAnalysis).toEqual({ type: "object", isNull: false, isUndefined: false, isEmpty: false, warning: null });
+	});
+
+	it("a node beside one does, by its path alone", async () => {
+		const reply = await run("return { made: { id: '1:2' }, node: figma.real('1:3'), list: [{ id: '1:4' }, figma.real('1:5')] };");
+		expect(reply.resultAnalysis.strippedValues).toEqual({ count: 2, paths: ["result.node", "result.list[1]"] });
+		expect(reply.resultAnalysis.warning).toMatch(/^2 value\(s\) came back as \{ id \} only \(at result\.node, result\.list\[1\]\)/);
+		expect(reply.resultAnalysis).not.toHaveProperty("figmaValues");
+	});
+
+	it("more than five are counted, and five named", async () => {
+		const { count, paths } = await stripped("return Array.from({ length: 7 }, (_, i) => figma.real('1:' + i));");
+		expect([count, paths.length]).toEqual([7, 5]);
+	});
+
+	it.each([
+		["a node by itself", "return figma.real('1:2');", ["result"]],
+		["a style, whose ID has another form", "return [figma.real('S:abc,')];", ["result[0]"]],
+		["the same node twice", "const n = figma.real('1:2'); return { a: n, b: n };", ["result.a", "result.b"]],
+		["in a frozen object", "return Object.freeze({ a: figma.real('1:2') });", ["result.a"]],
+		["a frozen { id }", "return Object.freeze({ id: '1:2' });", undefined],
+	])("%s", async (_, code, paths) => {
+		expect(await stripped(code)).toEqual(paths && { count: paths.length, paths });
+	});
+
+	it("a result that goes round in circles, or is very deep or wide, still comes back", async () => {
+		const plugin = await loadWholePlugin();
+		await plugin.send({ type: "EXECUTE_CODE", requestId: "r1", code: "const a = { b: {} }; a.b.a = a; return a;", timeout: 5000 });
+		expect(plugin.posted.at(-1)).toMatchObject({ success: true, resultAnalysis: { figmaValues: { count: 0 } } });
+		// Each of these would add 5,000 more to look at
+		await plugin.send({ type: "EXECUTE_CODE", requestId: "r2", code: "const a = []; for (let i = 0; i < 5000; i++) a.push(a); return a;", timeout: 5000 });
+		expect(plugin.posted.at(-1)).toMatchObject({ success: true, resultAnalysis: { figmaValues: { count: 0, truncated: true } } });
+		expect((await stripped("let deep = figma.real('1:2'); for (let i = 0; i < 60; i++) deep = { next: deep }; return deep;")).count).toBe(1);
+		const wide = await run("return Array.from({ length: 6000 }, (_, i) => figma.real('1:' + i));");
+		expect(wide.resultAnalysis.strippedValues).toMatchObject({ count: 5000 });
+		expect(wide.resultAnalysis.warning).toMatch(/^At least 5000 /);
+	});
+
+	it("a getter runs once, as it did without marks, and what's behind it isn't marked", async () => {
+		expect((await run("let reads = 0; return { get late() { if (++reads > 1) throw new Error('again'); return reads; } };")).result).toEqual({ late: 1 });
+		expect(await stripped("return { get node() { return figma.real('1:2'); }, other: figma.real('1:3') };")).toEqual({ count: 1, paths: ["result.other"] });
+	});
+
+	it("an image's bytes aren't searched", async () => {
+		expect(await stripped("return { bytes: new Uint8Array(6000), list: [figma.real('1:2')] };")).toEqual({ count: 1, paths: ["result.list[0]"] });
+	});
+
+	it("a value that can't be looked at doesn't make the finished script a failure", async () => {
+		const reply = await run("const odd = Object.create(new Proxy({}, { has() { throw new Error('no'); } })); odd.id = '1:2'; return odd;");
+		expect(reply).toMatchObject({ success: true, result: { id: "1:2" } });
+	});
+
+	it("an object of a class of the script's own isn't Figma's", async () => {
+		expect(await stripped("class Row { constructor(id) { this.id = id; } get name() { return 'x'; } } return new Row('1:2');")).toBeUndefined();
+	});
+
+	it("an older plugin sends no marks, so the server guesses as before", () => {
+		expect(reviewExecuteReply(ok({ id: "1:2" })).resultAnalysis?.strippedValues).toEqual({ count: 1, paths: ["result"] });
+		const marks = { count: 0, paths: [], truncated: false };
+		expect(reviewExecuteReply({ success: true, result: { id: "1:2" }, resultAnalysis: { warning: null, figmaValues: marks } })).toEqual({ success: true, result: { id: "1:2" }, resultAnalysis: { warning: null } });
 	});
 });

@@ -92,7 +92,19 @@ function findStripped(root: unknown): {
 	return { count, paths, truncated };
 }
 
-/** Returns a copy with notes added; never removes or rewrites what the plugin sent. */
+interface Found {
+	count: number;
+	paths: string[];
+	truncated: boolean;
+}
+
+/** Where the plugin saw a node, page, style or variable (plugin revision 5). Older ones don't say. */
+function figmaValues(analysis: ExecuteReply["resultAnalysis"]): Found | undefined {
+	const marks = analysis?.figmaValues as Partial<Found> | undefined;
+	return typeof marks?.count === "number" && Array.isArray(marks.paths) ? { count: marks.count, paths: marks.paths, truncated: marks.truncated === true } : undefined;
+}
+
+/** Returns a copy with notes added, and without the plugin's own marks (`figmaValues`). Nothing else is removed or rewritten. */
 export function reviewExecuteReply(reply: ExecuteReply): ExecuteReply & {
 	scriptRan?: true;
 	hint?: string;
@@ -104,7 +116,12 @@ export function reviewExecuteReply(reply: ExecuteReply): ExecuteReply & {
 		if (analysis && analysis.warning === EMPTY_OBJECT_WARNING) {
 			out.resultAnalysis = { ...analysis, warning: analysis.warning + MAP_NOTE };
 		}
-		const { count, paths, truncated } = findStripped(reply.result);
+		const marks = figmaValues(analysis);
+		const { count, paths, truncated } = marks ?? findStripped(reply.result);
+		if (marks) {
+			const { figmaValues: _, ...rest } = (out.resultAnalysis ?? {}) as Record<string, unknown>;
+			out.resultAnalysis = rest;
+		}
 		if (count > 0) {
 			const base = out.resultAnalysis ?? analysis ?? {};
 			const lead = truncated ? `At least ${count}` : `${count}`;

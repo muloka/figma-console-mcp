@@ -400,6 +400,13 @@ describe("FigJam Tools", () => {
 			expect(codeArg).toContain("JSON.parse");
 		});
 
+		it("the reply has no internal marks", async () => {
+			const figmaValues = { count: 0, paths: [], truncated: false };
+			mockConnector.executeCodeViaUI.mockResolvedValue({ success: true, result: { arranged: 1 }, resultAnalysis: { warning: null, figmaValues } });
+			const reply = await server._getTool("figjam_auto_arrange").handler({ nodeIds: ["1:1"], layout: "grid", spacing: 40 });
+			expect(JSON.parse(reply.content[0].text)).toEqual({ success: true, result: { arranged: 1 }, resultAnalysis: { warning: null } });
+		});
+
 		describe("a deleted node", () => {
 			const DOC = { type: "DOCUMENT", removed: false, parent: null };
 			const PAGE = { type: "PAGE", removed: false, parent: DOC };

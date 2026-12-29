@@ -1118,6 +1118,10 @@ function tokenRoleOf(name, roles) {
         resultAnalysis.warning = 'Code returned undefined. Make sure your code has a return statement.';
       }
 
+      // Only here is a node still a node: it arrives as { id }, like an object that
+      // the script built itself.
+      try { resultAnalysis.figmaValues = figmaValuesIn(result); } catch (e) { /* the server guesses, as it did before */ }
+
       if (resultAnalysis.warning) {
         console.warn('🌉 [Desktop Bridge] ⚠️ Result warning:', resultAnalysis.warning);
       }
@@ -1163,6 +1167,33 @@ function tokenRoleOf(name, roles) {
       // Also here, for a script that has run past its time limit or never ends
       resetSkipHidden();
     }
+  }
+
+  // Where a result holds a node, page, style, variable or collection. Each has only its
+  // id as a property of its own, and all else behind that, so `getPluginData` is in it
+  // and not among its keys. Looks at no more than 5,000 values. A getter isn't called: it's the
+  // script's code, and it runs once more when the result is sent.
+  function figmaValuesIn(result) {
+    var found = { count: 0, paths: [], truncated: false };
+    var left = 5000;
+    var stack = [{ value: result, path: 'result' }];
+    while (stack.length > 0) {
+      var here = stack.pop();
+      if (typeof here.value !== 'object' || here.value === null || ArrayBuffer.isView(here.value)) continue;
+      var keys = Object.keys(here.value);
+      if (keys.length === 1 && keys[0] === 'id' && 'getPluginData' in here.value) {
+        found.count++;
+        if (found.paths.length < 5) found.paths.push(here.path);
+        continue;
+      }
+      if (keys.length > left) { found.truncated = true; keys.length = left; }
+      left -= keys.length;
+      for (var i = keys.length - 1; i >= 0; i--) {
+        var property = Object.getOwnPropertyDescriptor(here.value, keys[i]);
+        stack.push({ value: property.value, path: here.path + (Array.isArray(here.value) ? '[' + keys[i] + ']' : '.' + keys[i]) });
+      }
+    }
+    return found;
   }
 
   // A direct eval sees the variables around it. In here there are none, so a
