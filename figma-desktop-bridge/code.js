@@ -279,6 +279,8 @@ function textState(node) {
   return JSON.stringify([node.characters, textParts(node)]);
 }
 
+var TEXT_CHANGED = 'The text changed while this was getting ready, so nothing was changed. Try again.';
+
 /** True for the same family and style. A variable font's axis values don't count: a caller can't ask for them. */
 function sameFont(a, b) {
   return a.family === b.family && a.style === b.style;
@@ -295,11 +297,12 @@ function looseFontName(name) {
 
 /**
  * Loads `family` in `style` and returns its name as Figma has it. "Semibold"
- * finds "Semi Bold". A style the family lacks is refused, unless the caller
- * asked only for the family: then Regular does, and `fallbacks` gets
+ * finds "Semi Bold". `asked` says which of the two the caller gave: the other is
+ * the text's own. A style the family lacks is refused, unless the caller asked
+ * only for the family: then Regular does, and `fallbacks` gets
  * `{ text }`, the warning. `listFonts` gives the fonts this computer has.
  */
-async function loadNamedFont(family, style, styleGiven, fallbacks, listFonts) {
+async function loadNamedFont(family, style, asked, fallbacks, listFonts) {
   try {
     await figma.loadFontAsync({ family: family, style: style });
     return { family: family, style: style };
@@ -308,12 +311,15 @@ async function loadNamedFont(family, style, styleGiven, fallbacks, listFonts) {
   var all = await listFonts();
   var wanted = all.find(function(font) { return font.family === family; }) ||
     all.find(function(font) { return looseFontName(font.family) === looseFontName(family); });
-  if (!wanted) throw new Error('No font family is called "' + family + '" here, so nothing was changed.');
+  if (!wanted) {
+    throw new Error('No font family is called "' + family + '" here, so nothing was changed.' +
+      (asked.family ? '' : ' The text uses it, so give a fontFamily too.'));
+  }
   var fonts = all.filter(function(font) { return font.family === wanted.family; });
   var styles = ' Its styles: ' + fonts.map(function(font) { return font.style; }).join(', ') + '.';
   var found = fonts.find(function(font) { return font.style === style; }) ||
     fonts.find(function(font) { return looseFontName(font.style) === looseFontName(style); });
-  if (!found && !styleGiven) {
+  if (!found && !asked.style) {
     found = fonts.find(function(font) { return font.style === 'Regular'; });
     if (found) fallbacks.push({ text: '"' + wanted.family + '" has no style "' + style + '", so its Regular was used.' + styles });
   }
@@ -360,7 +366,7 @@ async function loadTextFonts(node, family, style, fallbacks) {
       next.push(await loadNamedFont(
         family === undefined ? now[i].family : family,
         style === undefined ? now[i].style : style,
-        style !== undefined, fallbacks, listFonts));
+        { family: family !== undefined, style: style !== undefined }, fallbacks, listFonts));
       if (fallbacks.length > known) fallbacks[known].from = now[i];
     }
   }
@@ -3907,6 +3913,7 @@ function tokenRoleOf(name, roles) {
   // RESIZE_NODE - Resize any node
   // ============================================================================
   async function handleResizeNode(msg) {
+    var resized = false;
     try {
       console.log('🌉 [Desktop Bridge] Resizing node:', msg.nodeId);
 
@@ -3927,8 +3934,11 @@ function tokenRoleOf(name, roles) {
         return msg.height === undefined && (node.textAutoResize === 'WIDTH_AND_HEIGHT' || node.textAutoResize === 'HEIGHT');
       };
       if (setsOwnHeight()) {
+        var textBefore = textState(node);
         await loadTextFonts(node, undefined, undefined, []);
         if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
+        // Another font by now isn't loaded, and the resize would stop halfway.
+        if (textState(node) !== textBefore) throw new Error(TEXT_CHANGED);
       }
 
       // Nothing is awaited from here on: this goes by the sizing the layer has now.
@@ -3936,11 +3946,13 @@ function tokenRoleOf(name, roles) {
       var modes = ['layoutSizingHorizontal', 'layoutSizingVertical', 'textAutoResize'].filter(function(mode) { return mode in node; });
       var modesBefore = modes.map(function(mode) { return node[mode]; });
       var height = msg.height === undefined ? node.height : msg.height;
+      var isFlat = msg.height === undefined && height === 0;
       if (msg.withConstraints) {
         node.resize(msg.width, height);
       } else {
         node.resizeWithoutConstraints(msg.width, height);
       }
+      resized = true;
       if (grows && node.textAutoResize !== 'HEIGHT') node.textAutoResize = 'HEIGHT';
       var sizingChanged = modes.map(function(mode, i) {
         return { mode: mode, from: modesBefore[i], to: node[mode] };
@@ -3957,6 +3969,13 @@ function tokenRoleOf(name, roles) {
 
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);
+      if (isFlat && /height|0\.01/i.test(errorMsg)) errorMsg = errorMsg.replace(/\.$/, '') + '. The layer is 0 px high, so it needs a height too.';
+      if (resized) {
+        var size = '';
+        // Reading the layer can be what failed, and the reply has to go out.
+        try { size = ', to ' + node.width + ' x ' + node.height; } catch (e) { /* the sentence will do */ }
+        errorMsg += ' (The size had already changed' + size + '.)';
+      }
       console.error('🌉 [Desktop Bridge] Resize node error:', errorMsg);
       figma.ui.postMessage({
         type: 'RESIZE_NODE_RESULT',
@@ -4424,15 +4443,17 @@ function tokenRoleOf(name, roles) {
       // Nothing is awaited from here on, so no edit can come in between. One
       // that came in until now stays.
       if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
-      if (textState(node) !== before) throw new Error('The text changed while this was getting ready, so nothing was changed. Try again.');
+      if (textState(node) !== before) throw new Error(TEXT_CHANGED);
 
       var firstFont = textParts(node)[0].fontName;
       // The font goes first: that way a text in a font this computer lacks can
       // be given another one.
       formatParts(node, 'fontName', fontOf, sameFont, changed, 'font');
-      if (node.characters !== msg.text) {
+      // Its own characters, given back, are no change, whatever line breaks they have.
+      var text = msg.text === node.characters ? msg.text : msg.text.replace(/\r\n/g, '\n');
+      if (node.characters !== text) {
         var textBefore = node.characters;
-        node.characters = msg.text;
+        node.characters = text;
         if (node.characters === textBefore) {
           throw new Error('Figma left the text as it was. When a property of an instance sets this text, use figma_set_instance_properties.');
         }

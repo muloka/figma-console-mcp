@@ -64,6 +64,13 @@ describe("figma_set_text finds the font before it changes anything", () => {
 		expect(t.writes).toEqual([]);
 	});
 
+	it("the text's own family isn't there, and only a style is given: the error says to give a family too", async () => {
+		const t = await start();
+		const layer = t.text("Label", { fontName: { family: "Gone", style: "Regular" } });
+		expect((await setText(t, layer, { text: "New", fontStyle: "Bold" })).error).toBe('No font family is called "Gone" here, so nothing was changed. The text uses it, so give a fontFamily too.');
+		expect(t.writes).toEqual([]);
+	});
+
 	it("a font that's listed and won't load changes nothing", async () => {
 		const t = await start();
 		const load = t.figma.loadFontAsync;
@@ -247,6 +254,21 @@ describe("figma_set_text leaves what already matches", () => {
 		const reply = await setText(t, layer, { text: "Big deal", fontSize });
 		expect(t.writes).toEqual(where === "a part" ? [`fontSize ${fontSize} at 3-8`] : []);
 		expect(reply.warnings).toBeUndefined();
+	});
+
+	it("line breaks from another system are the ones Figma has", async () => {
+		const t = await start();
+		const layer = t.text("a\nb\nc");
+		expect((await setText(t, layer, { text: "a\r\nb\r\nc" })).node).toMatchObject({ characters: "a\nb\nc", changed: [] });
+		expect((await setText(t, layer, { text: "a\r\nb\r\nc!" })).node).toMatchObject({ characters: "a\nb\nc!", changed: ["text"] });
+	});
+
+	it("a text's own characters, given back, change nothing, whatever its line breaks", async () => {
+		const t = await start();
+		const layer = t.text("a\r\nb");
+		layer.format(0, 1, { fontName: { family: "Inter", style: "Bold" } });
+		expect((await setText(t, layer, { text: "a\r\nb" })).node).toMatchObject({ characters: "a\r\nb", changed: [] });
+		expect(t.writes).toEqual([]);
 	});
 
 	it("emptying a text writes the empty text", async () => {
@@ -602,6 +624,33 @@ describe("figma_resize_node without a height (#82)", () => {
 		expect(layer.textAutoResize).toBe("NONE");
 	});
 
+	it("someone gives the text another font while its own loads: nothing is changed", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		const load = t.figma.loadFontAsync;
+		t.figma.loadFontAsync = async (font: unknown) => {
+			await load(font);
+			layer.format(0, 5, { fontName: { family: "Roboto", style: "Bold" } });
+		};
+		const reply = await resize(t, layer, { width: 100 });
+		expect(reply).toMatchObject({ isError: true, error: expect.stringContaining("The text changed while this was getting ready, so nothing was changed. Try again.") });
+		expect(t.writes).toEqual([]);
+	});
+
+	it("a layer that's 0 px high: the error says to give a height", async () => {
+		const t = await start();
+		const flat = t.frame();
+		flat.h = 0;
+		expect((await resize(t, flat, { width: 100 })).error).toMatch(/at least 0\.01.*The layer is 0 px high, so it needs a height too\.$/);
+		// However Figma words it. Another error keeps to itself.
+		for (const [said, reply] of [["Expected number to be at least 0.01", "Expected number to be at least 0.01. The layer"], ["The height is too small.", "The height is too small. The layer"], ["This layer is locked", "This layer is locked"]]) {
+			flat.resize = flat.resizeWithoutConstraints = () => { throw new Error(said); };
+			const { error } = await resize(t, flat, { width: 100 });
+			expect(error).toContain(reply);
+			expect(error.includes("0 px high")).toBe(reply.endsWith("The layer"));
+		}
+	});
+
 	it("the text is deleted while its font loads: that's the error", async () => {
 		const t = await start();
 		const layer = t.text(LONG);
@@ -612,6 +661,16 @@ describe("figma_resize_node without a height (#82)", () => {
 		};
 		expect((await resize(t, layer, { width: 100 })).error).toContain(`Node ${layer.id} isn't on a page: it was deleted`);
 		expect(t.writes).toEqual([]);
+	});
+
+	it("the size is set and the sizing isn't: the error says so", async () => {
+		const t = await start();
+		const layer = t.text(LONG);
+		Object.defineProperty(layer, "textAutoResize", { get: () => "WIDTH_AND_HEIGHT", set: () => { throw new Error("Figma said no"); } });
+		expect((await resize(t, layer, { width: 100 })).error).toMatch(/Figma said no \(The size had already changed, to 100 x \d+\.\)$/);
+		// The reply goes out also when the size can't be read any more.
+		Object.defineProperty(layer, "width", { get: () => { throw new Error("The node does not exist"); } });
+		expect((await resize(t, layer, { width: 100 })).error).toMatch(/Figma said no \(The size had already changed\.\)$/);
 	});
 
 	it("a resize that Figma refuses leaves the text's sizing as it was", async () => {
@@ -664,6 +723,7 @@ describe("figma_resize_node without a height (#82)", () => {
 		const t = await start();
 		const reply = await resize(t, t.frame(), { width: 250, height: 0 });
 		expect(reply.error).toContain('Property "height" failed validation');
+		expect(reply.error).not.toContain("0 px high");
 		expect(t.writes).toEqual([]);
 	});
 });
