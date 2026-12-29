@@ -84,8 +84,17 @@ describe("figma_create_component_set", () => {
 			expect(reply).toMatchObject({ isError: true, error: expect.stringContaining(`Figma can't read "${bad}"`) });
 			expectUntouched();
 		});
-		it("Size=a, State=b is fine, with or without the space", async () => {
-			expect((await combine("Size=a, State=b", "Size=a,State=c")).reply).toMatchObject({ isError: false, variantCount: 2 });
+		it("Size=a, State=b is fine, with or without the space, and in any order", async () => {
+			expect((await combine("Size=a, State=b", "Size=a,State=c", "State=d, Size=a")).reply).toMatchObject({ isError: false, variantCount: 3 });
+		});
+		it.each([
+			[["Size=a", "State=b"], '"Size=a" has Size, and "State=b" has State'],
+			[["Size=a", "Size=b", "Size=c, State=d"], '"Size=a" has Size, and "Size=c, State=d" has Size, State'],
+			[["Size=a", "Plain"], '"Size=a" has Size, and "Plain" has Property 1'],
+		])("%j have different properties, which Figma finds errors in, so they're refused", async (given, which) => {
+			const { reply, expectUntouched } = await combine(...given);
+			expect(reply).toMatchObject({ isError: true, error: `The variants of a set all need the same properties, so nothing was changed: ${which}. Pass variantProperties with a value for each property.` });
+			expectUntouched();
 		});
 		it("plain names work, with a note", async () => {
 			const { reply } = await combine("Primary", "constructor");
@@ -151,9 +160,16 @@ describe("figma_create_component_set", () => {
 		expect(two.name).toBe("Two");
 	});
 
+	/** Makes Figma find errors in the next set. */
+	function errorsIn(t: Started) {
+		const combine = t.figma.combineAsVariants;
+		t.figma.combineAsVariants = (...args) => Object.defineProperty(combine(...args), "componentPropertyDefinitions", { get: boom });
+	}
+
 	it("a set Figma finds errors in is a failure that names the set, and isn't arranged", async () => {
 		const t = await start();
-		const ids = [t.component("Size=a").id, t.component("State=b, Size=c").id];
+		const ids = [t.component("Size=a").id, t.component("Size=b").id];
+		errorsIn(t);
 		const reply = await make(t, { componentIds: ids, name: "Button", autoArrange: true });
 		const set = t.page.children.at(-1);
 		expect(reply).toMatchObject({ isError: true, componentSet: { id: set.id, name: "Button" } });
@@ -164,7 +180,8 @@ describe("figma_create_component_set", () => {
 
 	it("such a failure still says what was noted before it", async () => {
 		const t = await start();
-		const ids = [t.component("Size=a").id, t.component("State=b, Size=c").id];
+		const ids = [t.component("Size=a").id, t.component("Size=b").id];
+		errorsIn(t);
 		expect(await make(t, { componentIds: ids, parentId: "9:9" })).toMatchObject({ isError: true, warnings: [expect.stringContaining('parentId "9:9" not found')] });
 		const plain = [t.component("One").id, t.component("Two").id];
 		Object.defineProperty(t.figma, "combineAsVariants", { value: boom });
@@ -383,6 +400,20 @@ describe("figma_delete_node", () => {
 		const button = t.component("Button");
 		expect(await remove(t, t.page, { deleteComponents: true })).toMatchObject({ isError: true, error: expect.stringContaining("only page") });
 		expect(button.removed).toBe(false);
+	});
+
+	it("so is the page in view, which Figma can't delete, and another page can go", async () => {
+		const t = await start();
+		const other = t.addPage("Other");
+		const button = t.component("Button");
+		expect(await remove(t, t.page, { deleteComponents: true })).toEqual({
+			isError: true,
+			error: `"Page 1" is the page in view, which Figma can't delete, so nothing was deleted. Open another page first: figma.setCurrentPageAsync(page) in figma_execute does that.`,
+		});
+		expect(button.removed).toBe(false);
+		t.figma.currentPage = other;
+		expect(await remove(t, t.page, { deleteComponents: true })).toMatchObject({ isError: false });
+		expect(button.removed).toBe(true);
 	});
 });
 

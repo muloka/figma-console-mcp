@@ -1699,7 +1699,7 @@ Create a component set with variants in one declarative call — replaces hand-w
 1. **Generate from a base component** — pass `baseComponentId` + `properties` (the variant axes matrix). The base is cloned for every combination of the axes, each variant named `Prop=Value` comma-joined (e.g. `State=hover, Size=sm`), then combined into a set. The base component itself becomes the **first variant** (same node ID), so existing instances of the base survive as instances of that variant.
 2. **Combine existing components** — pass `componentIds`, optionally with `variantProperties` (aligned 1:1 by index) to rename each component to `Prop=Value` form before combining. Property names and values must not contain `=` or `,`.
 
-**When it fails:** *Fork behaviour, from plugin revision 5.* Everything is checked before anything changes: the components, their names, and that no two variants have the same values. If Figma then refuses to make the set, the components get their names back and the copies are removed. If cleaning up fails too, the error says what's left, with its ID. When the set was made and a later step failed, the reply is an error with the set's ID, in `componentSet`, and the set stays: look at it before you call the tool again.
+**When it fails:** *Fork behaviour, from plugin revision 5.* Everything is checked before anything changes: the components, their names, that all variants have the same properties, and that no two have the same values. If Figma then refuses to make the set, the components get their names back and the copies are removed. If cleaning up fails too, the error says what's left, with its ID. When the set was made and a later step failed, the reply is an error with the set's ID, in `componentSet`, and the set stays: look at it before you call the tool again.
 
 **How a name is read:** Figma splits a variant's name on each `,`, and each part needs one `=`, with a property before it and a value after it. A name without either character goes under `Property 1`. Any other name, such as `Size=S, Hover`, is refused: Figma would make a set with errors from it, and then its properties can't be read.
 
@@ -2049,7 +2049,7 @@ figma_delete_node({
 
 **Main components inside:** *Fork behaviour, from plugin revision 5.* Deleting a frame, group, section or page that holds a main component turns that component's instances into plain frames, on every page. So the tool refuses, and names the components with their IDs. Move them out first, or pass `deleteComponents: true`: the components then go first, which keeps their instances instances, and `deleted.components` lists them. Deleting a component or a component set itself doesn't have this effect.
 
-**Also refused:** the document, and the only page in the file. If a page takes too long to load, nothing is deleted, so a time-out never hides a delete.
+**Also refused:** the document, the only page in the file, and the page in view, which Figma can't delete: open another one first. If a page takes too long to load, nothing is deleted, so a time-out never hides a delete.
 
 **Undo:** one undo in Figma brings everything back.
 

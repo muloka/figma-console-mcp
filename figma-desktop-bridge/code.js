@@ -3023,6 +3023,15 @@ function tokenRoleOf(name, roles) {
         }
         return values;
       });
+      // Figma makes a set of these too, and then finds errors in it.
+      var odd = combinations.findIndex(function(values) {
+        return values.size !== combinations[0].size || Array.from(values.keys()).some(function(property) { return !combinations[0].has(property); });
+      });
+      if (odd !== -1) {
+        throw new Error('The variants of a set all need the same properties, so nothing was changed: ' + [0, odd].map(function(i) {
+          return '"' + variantNames[i] + '" has ' + Array.from(combinations[i].keys()).join(', ');
+        }).join(', and ') + '. Pass variantProperties with a value for each property.');
+      }
       combinations.forEach(function(values, i) {
         for (var other = 0; other < i; other++) {
           if (sameValues(values, combinations[other])) {
@@ -4423,6 +4432,9 @@ function tokenRoleOf(name, roles) {
         if (isDeletedNode(node)) throw deletedNodeError(msg.nodeId);
         if (node.type === 'PAGE' && !node.isPageDivider && figma.root.children.filter(function(p) { return !p.isPageDivider; }).length === 1) {
           throw new Error('"' + node.name + '" is the only page in the file, and Figma needs one, so nothing was deleted.');
+        }
+        if (node.id === figma.currentPage.id) {
+          throw new Error('"' + node.name + '" is the page in view, which Figma can\'t delete, so nothing was deleted. Open another page first: figma.setCurrentPageAsync(page) in figma_execute does that.');
         }
         try {
           held = node.findAllWithCriteria({ types: ['COMPONENT', 'COMPONENT_SET'] });
