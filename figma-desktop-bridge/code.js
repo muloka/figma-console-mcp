@@ -4086,6 +4086,11 @@ function tokenRoleOf(name, roles) {
         }
       }
 
+      // When Figma can't list the old layers, that's said before anything is made.
+      if (msg.clearExisting && !knowsAllChildren(slotNode)) {
+        throw new Error("After a reset, Figma can't say which layers are in this slot, so nothing was changed. Close and reopen the plugin in this file, and try again.");
+      }
+
       var content = null;
       var contentInfo;
       var slotLayout;
@@ -4114,10 +4119,6 @@ function tokenRoleOf(name, roles) {
         }
         contentInfo = { id: content.id };
         slotLayout = slotNode.layoutMode;
-        // When Figma can't list the old layers, that's said before anything changes.
-        if (msg.clearExisting && !knowsAllChildren(slotNode)) {
-          throw new Error("After a reset, Figma can't say which layers are in this slot, so nothing was changed. Close and reopen the plugin in this file, and try again.");
-        }
         slotNode.appendChild(content);
       } catch (error) {
         var refusal = error && error.message ? error.message : String(error);
@@ -4824,9 +4825,9 @@ function tokenRoleOf(name, roles) {
     } catch (error) {
       var errorMsg = error && error.message ? error.message : String(error);
       if (changed.length) {
-        var had = ['The ' + changed.join(' and ') + ' had already changed, at least in part.'];
+        var had = ['The ' + changed.join(' and ') + ' had already changed, at least in part.'].concat(partsLost);
         // Reading the text can be what failed, and the reply has to go out.
-        try { had = had.concat(partsLost, lostStyles(node, stylesBefore), lostVariables(node, variablesBefore)); } catch (e) { /* the first sentence will do */ }
+        try { had = had.concat(lostStyles(node, stylesBefore), lostVariables(node, variablesBefore)); } catch (e) { /* what's known will do */ }
         errorMsg += ' (' + had.join(' ') + ')';
       }
       console.error('🌉 [Desktop Bridge] Set text content error:', errorMsg);

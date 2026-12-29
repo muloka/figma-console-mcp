@@ -1694,10 +1694,12 @@ describe("figma_append_to_slot", () => {
 			return { ...t, miss: () => (t.slot.findAllWithCriteria = (criteria: any) => search(criteria).filter((n: any) => n.name !== "Default")) };
 		}
 		it("nothing is put in", async () => {
-			const { append, slot, miss, page } = await unclear();
+			const { append, slot, miss, page, plugin } = await unclear();
 			miss();
 			const before = names(page);
+			const make = jest.spyOn(plugin.figma, "createRectangle");
 			expect(await append(slot, { nodeType: "RECTANGLE", clearExisting: true })).toMatchObject({ isError: true, error: expect.stringMatching(/can't say which layers are in this slot, so nothing was changed. Close and reopen/) });
+			expect(make).not.toHaveBeenCalled();
 			expect(canvas(slot)).toEqual(["Default"]);
 			expect(names(page)).toEqual(before);
 		});

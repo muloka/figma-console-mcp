@@ -144,6 +144,16 @@ describe("figma_set_text says when new text drops formatting on parts", () => {
 		};
 		expect((await setText(t, layer, { text: "New", fontSize: 22 })).error).toBe(`range refused (The text had already changed, at least in part. ${PARTS_LOST})`);
 	});
+	it("and so does one after which the text can't be read", async () => {
+		const t = await start();
+		const layer = bigDeal(t, { hyperlink: { type: "URL", value: "https://example.com" } });
+		const read = layer.getStyledTextSegments.bind(layer);
+		layer.getStyledTextSegments = (fields: any) => {
+			if (layer.characters === "New") throw new Error("can't read");
+			return read(fields);
+		};
+		expect((await setText(t, layer, { text: "New" })).error).toBe(`can't read (The text had already changed, at least in part. ${PARTS_LOST})`);
+	});
 	it("text that looks the same throughout gives no warning", async () => {
 		const t = await start();
 		expect((await setText(t, t.text("Label"), { text: "New" })).warnings).toBeUndefined();
