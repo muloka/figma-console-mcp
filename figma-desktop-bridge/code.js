@@ -3192,12 +3192,19 @@ function tokenRoleOf(name, roles) {
         throw new Error('Node type ' + node.type + ' does not support description');
       }
 
+      // Markdown in one spelling, to compare what it says. Figma writes a bullet as "-",
+      // bold and italics with "*", puts a "\" before a "*" or "_" that's meant as text,
+      // and drops blanks at the end.
+      function oneSpelling(markdown) {
+        return markdown.replace(/\r\n/g, '\n').replace(/^([ \t]*)[*+] /gm, '$1- ').replace(/\\([*_])/g, '$1').replace(/_/g, '*').replace(/[ \t]+$/gm, '').trimEnd();
+      }
+
       // One write: Figma makes the plain text from the markdown.
       var warnings;
       if (msg.descriptionMarkdown) {
         node.descriptionMarkdown = msg.descriptionMarkdown;
-        if (node.descriptionMarkdown !== msg.descriptionMarkdown) {
-          warnings = ['Figma changed the markdown it was given: descriptionMarkdown in this reply is what it kept. It flattens a list nested by 2 spaces (4 work), and escapes a * with a space on both sides.'];
+        if (oneSpelling(node.descriptionMarkdown) !== oneSpelling(msg.descriptionMarkdown)) {
+          warnings = ["Figma changed the markdown it was given: descriptionMarkdown in this reply is what it kept. It has headings with # and ## only, a list needs 4 spaces for each level (2 don't nest it), and a code block needs a language, or its first word is taken for one."];
         }
       } else {
         node.description = msg.description || '';
@@ -4876,12 +4883,12 @@ function tokenRoleOf(name, roles) {
 
       // Figma exports a blank image, not an error, for a layer that isn't drawn
       // (#78). Its render bounds say so, whatever hides it. A section has none
-      // to read, so there the walk up decides. A slice draws nothing itself,
-      // but exports what's behind it.
+      // to read, and a slice, which exports what's behind it, never has any, so
+      // for those the walk up decides.
       var hiddenBy = node;
       while (hiddenBy && hiddenBy.visible !== false && hiddenBy.opacity !== 0) hiddenBy = parentOf(hiddenBy);
-      var isBlank = 'absoluteRenderBounds' in node
-        ? node.absoluteRenderBounds === null && node.type !== 'SLICE'
+      var isBlank = 'absoluteRenderBounds' in node && node.type !== 'SLICE'
+        ? node.absoluteRenderBounds === null
         : !!hiddenBy;
       var warnings;
       if (isBlank) {

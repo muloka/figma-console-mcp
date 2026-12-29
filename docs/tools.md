@@ -1941,11 +1941,11 @@ figma_set_description({
 - `description` (required): Plain text
 - `descriptionMarkdown` (optional): Markdown, which takes the place of `description`: Figma keeps one text and makes the plain one from it. An empty one counts as left out.
 
-**What Figma changes:** *Fork addition, from plugin revision 5.* Figma flattens a list nested by 2 spaces, so nest by 4. It also escapes a `*` with a space on both sides. The reply has the markdown as Figma kept it, and a warning when that isn't what was sent.
+**What Figma changes:** *Fork addition, from plugin revision 5.* Figma has headings with `#` and `##` only, and makes plain text of the smaller ones. It flattens a list nested by 2 spaces, so nest by 4. It takes the first word of a code block without a language for its language. The reply has the markdown as Figma kept it, and a warning when that says something else than what was sent. Another spelling, such as `-` for a `*` bullet, gets none.
 
 **Returns:**
 - `node`: `id`, `name`, `description` and `descriptionMarkdown`, as Figma has them now
-- `warnings`, when Figma changed the markdown
+- `warnings`, when Figma changed what the markdown says
 
 **Note:** Descriptions appear in Figma's Dev Mode for developers.
 

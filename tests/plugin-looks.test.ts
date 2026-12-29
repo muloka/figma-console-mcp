@@ -76,7 +76,18 @@ describe("figma_set_description", () => {
 			set descriptionMarkdown(value: string) {
 				this.writes.push("descriptionMarkdown");
 				plain = null;
-				markdown = value.replace(/\n {2}- /g, "\n- ").replace(/ \* /g, " \\* ");
+				// As measured in live check 3.
+				markdown = value
+					.replace(/\r\n/g, "\n")
+					.replace(/(?: +|\n)$/, "")
+					.replace(/^#{3,} /gm, "")
+					.replace(/^```(\w+) (.*)$/gm, "```$1\n$2")
+					.replace(/^( *)[*+] /gm, "$1- ")
+					.replace(/\n {2}- /g, "\n- ")
+					.replace(/ \* /g, " \\* ")
+					.replace(/__(\w+?)__/g, "**$1**")
+					.replace(/(^| )_(\w+?)_/g, "$1*$2*")
+					.replace(/(\w)_(\w)/g, "$1\\_$2");
 			},
 			...extra,
 		};
@@ -92,17 +103,42 @@ describe("figma_set_description", () => {
 		expect(reply.warnings).toEqual([expect.stringContaining("Figma changed the markdown")]);
 	});
 
-	it.each(["- a\n    - b", "**bold**"])("%j is kept, so there's no warning", async (descriptionMarkdown) => {
+	it.each(["- a\n    - b", "**bold**", "# One\n\n## Two"])("%j is kept, so there's no warning", async (descriptionMarkdown) => {
 		expect((await describeIt(component(), { descriptionMarkdown })).warnings).toBeUndefined();
 	});
 
-	it("any difference counts, blanks at either end too", async () => {
+	it.each([
+		["* a\n* b", "- a\n- b"],
+		["+ a\n    + b", "- a\n    - b"],
+		["- a\n", "- a"],
+		["text  ", "text"],
+		["a\r\nb", "a\nb"],
+		["2 * 3", "2 \\* 3"],
+		["snake_case", "snake\\_case"],
+		["_it_ and __bold__", "*it* and **bold**"],
+	])("%j says the same as %j, so there's no warning", async (descriptionMarkdown, kept) => {
+		const reply = await describeIt(component(), { descriptionMarkdown });
+		expect(reply.node.descriptionMarkdown).toBe(kept);
+		expect(reply.warnings).toBeUndefined();
+	});
+
+	it.each([
+		["### Small", "Small"],
+		["```code here\n```", "```code\nhere\n```"],
+		["- a\n  - b", "- a\n- b"],
+	])("%j says something else as %j, so there is one", async (descriptionMarkdown, kept) => {
+		const reply = await describeIt(component(), { descriptionMarkdown });
+		expect(reply.node.descriptionMarkdown).toBe(kept);
+		expect(reply.warnings).toEqual([
+			"Figma changed the markdown it was given: descriptionMarkdown in this reply is what it kept. It has headings with # and ## only, a list needs 4 spaces for each level (2 don't nest it), and a code block needs a language, or its first word is taken for one.",
+		]);
+	});
+
+	it("blanks at the start count, since four of them make a code block", async () => {
 		const node = component();
 		const stored = Object.getOwnPropertyDescriptor(node, "descriptionMarkdown")!;
 		Object.defineProperty(node, "descriptionMarkdown", { ...stored, get: () => stored.get!.call(node).trim() });
-		const reply = await describeIt(node, { descriptionMarkdown: "    code\n" });
-		expect(reply.node.descriptionMarkdown).toBe("code");
-		expect(reply.warnings).toHaveLength(1);
+		expect((await describeIt(node, { descriptionMarkdown: "    code\n" })).warnings).toHaveLength(1);
 	});
 
 	it("markdown that Figma refuses leaves the description as it was", async () => {
@@ -201,6 +237,16 @@ describe("a screenshot of a layer that draws nothing (#78)", () => {
 	it("a layer Figma draws nothing for, for another reason", async () => {
 		const reply = await capture({ "1:2": layer("Empty group", nothing) });
 		expect(reply.warnings).toEqual(['Figma draws nothing for "Empty group" (1:2), so the image may be blank.']);
+	});
+
+	// Its render bounds are always null, and one that's shown exports what's behind it.
+	it("a slice that's hidden, or in something that is", async () => {
+		const slice = { type: "SLICE", ...nothing, opacity: undefined };
+		expect((await capture({ "1:2": layer("Area", { ...slice, visible: false }) })).warnings).toEqual(['"Area" (1:2) is hidden, so the image is blank.']);
+		for (const [parent, why] of [[{ visible: false }, "is hidden"], [{ opacity: 0 }, "has 0 opacity"]] as const) {
+			const reply = await capture({ "1:1": layer("Card", { ...parent, ...nothing }), "1:2": layer("Area", { ...slice, parent: "1:1" }) });
+			expect(reply.warnings).toEqual([`"Area" (1:2) is inside "Card" (1:1), which ${why}, so the image is blank.`]);
+		}
 	});
 
 	it("a visible layer, a slice and a page have no warning", async () => {
