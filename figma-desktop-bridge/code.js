@@ -844,19 +844,26 @@ function readWords(words, off) {
   };
 }
 
-// The same for one property. For Error=True, the property is the state.
-function readState(property, value) {
-  var off = /^(false|no|off)$/i.test(value);
-  return readWords(wordsIn(off || /^(true|yes|on)$/i.test(value) ? property : value), off);
+// Whether a value only turns its property on or off, as in Error=True.
+function isOnOrOff(value) {
+  return /^(true|yes|on|false|no|off)$/i.test(value);
 }
 
-function readStates(variant) {
-  return Array.from(variantValues(variant.name) || []).map(function(pair) { return readState(pair[0], pair[1]); });
+// The same for one property. For Error=True, the property is the state.
+function readState(property, value) {
+  return readWords(wordsIn(isOnOrOff(value) ? property : value), /^(false|no|off)$/i.test(value));
+}
+
+// For every property, or for those that counts(property, value) is true for.
+function readStates(variant, counts) {
+  return Array.from(variantValues(variant.name) || [])
+    .filter(function(pair) { return !counts || counts(pair[0], pair[1]); })
+    .map(function(pair) { return readState(pair[0], pair[1]); });
 }
 
 // The states a variant's values show, in STATE_WORDS' order.
-function statesOf(variant) {
-  var read = readStates(variant);
+function statesOf(variant, counts) {
+  var read = readStates(variant, counts);
   return Object.keys(STATE_WORDS).filter(function(state) {
     return read.some(function(one) { return one.states.indexOf(state) !== -1; });
   });
@@ -864,20 +871,20 @@ function statesOf(variant) {
 
 // Whether one of a variant's values says that it's the plain one, as in State=Rest
 // or Error=False.
-function saysNeutral(variant) {
-  return readStates(variant).some(function(one) { return one.plain; });
+function saysNeutral(variant, counts) {
+  return readStates(variant, counts).some(function(one) { return one.plain; });
 }
 
 // Gives a function that finds what to compare a variant with when it shows a state:
 // the neutral variant that's closest to it, such as the one of the same size. When
 // none says it's neutral, the default variant, unless that shows a state too. Then
 // there's nothing to compare with, and it gives null.
-function neutralFinder(set) {
+function neutralFinder(set, counts) {
   var standard = set.defaultVariant;
   var neutral = set.children
-    .filter(function(variant) { return statesOf(variant).length === 0 && saysNeutral(variant); })
+    .filter(function(variant) { return statesOf(variant, counts).length === 0 && saysNeutral(variant, counts); })
     .map(function(variant) { return { variant: variant, values: variantValues(variant.name) }; });
-  var otherwise = statesOf(standard).length === 0 ? standard : null;
+  var otherwise = statesOf(standard, counts).length === 0 ? standard : null;
   return function(variant) {
     var values = variantValues(variant.name) || new Map();
     // On a tie, the default one: half a value more
@@ -885,6 +892,38 @@ function neutralFinder(set) {
       return sharedValues(values, other.values) + (other.variant.id === standard.id ? 0.5 : 0);
     });
     return closest ? closest.variant : otherwise;
+  };
+}
+
+// The properties that give the state by their name: State, Status and Interaction. Of
+// several, those with a resting value. Beside State=Default, Status=Error or
+// Status=Success says what kind it is.
+function stateProperties(set) {
+  var values = set.children.map(function(variant) { return variantValues(variant.name) || new Map(); });
+  var named = Array.from((variantValues(set.defaultVariant.name) || new Map()).keys()).filter(function(property) {
+    return /^(state|status|interaction)$/i.test(property);
+  });
+  var resting = named.filter(function(property) {
+    return values.some(function(its) { return its.has(property) && readState(property, its.get(property)).plain; });
+  });
+  return resting.length > 0 ? resting : named;
+}
+
+// Like neutralFinder, for what a variant looks like at rest, whatever kind it is. In a set
+// with a property for the state, only that one and true/false ones say whether a variant
+// is at rest: "Type=Danger, State=Default" is. To compare colors, use neutralFinder: a
+// variant in the color of danger has to differ from one that isn't.
+function restingFinder(set) {
+  var properties = stateProperties(set);
+  var neutralFor = neutralFinder(set);
+  if (properties.length === 0) return neutralFor;
+  var restingFor = neutralFinder(set, function(property, value) {
+    return properties.indexOf(property) !== -1 || isOnOrOff(value);
+  });
+  return function(variant) {
+    var resting = restingFor(variant);
+    // One that's at rest itself goes with the plain one, when the set has that too
+    return resting && resting.id === variant.id ? neutralFor(variant) || variant : resting;
   };
 }
 
@@ -1977,26 +2016,47 @@ function tokenRoleOf(name, roles) {
 
       // Analyze variants grouped by axes
       var variants = node.children || [];
-      var stateAxis = Object.keys(variantAxes).filter(function(axis) {
-        return /^(state|status|interaction)$/i.test(axis);
-      }).pop();
+      var stateAxis = stateProperties(node).pop();
 
       function axesOf(variant) {
         return Object.fromEntries(variantValues(variant.name) || []);
       }
+      function selectorOf(state) {
+        return stateMapping.get(state.toLowerCase()) || null;
+      }
+
+      // A variant's state and its selector. Without a property for the state, it's what the
+      // values show, under its own word where there's a selector for that: Selected=True is
+      // "selected", not "active". True/false properties come first. A status in another one,
+      // as in Type=Danger, comes last, and has no selector: it can say what kind it is.
       function stateOf(variant) {
-        return (stateAxis ? axesOf(variant)[stateAxis] : statesOf(variant)[0]) || 'default';
+        if (stateAxis) {
+          var value = axesOf(variant)[stateAxis] || 'default';
+          return { name: value, selector: selectorOf(value) };
+        }
+        var shown = Array.from(variantValues(variant.name) || []).map(function(pair) {
+          var isSwitch = isOnOrOff(pair[1]);
+          var state = readState(pair[0], pair[1]).states[0];
+          var isStatus = !isSwitch && /^(error|warning|success)$/.test(state);
+          var word = state && wordsIn(pair[isSwitch ? 0 : 1]).find(function(one) { return STATE_WORDS[state].test(one); });
+          var name = word && (isStatus || selectorOf(word)) ? word : state;
+          // Of several that rank the same, the first in STATE_WORDS: disabled before selected
+          var rank = !state ? 0 : (isStatus ? 1 : isSwitch ? 3 : 2) - Object.keys(STATE_WORDS).indexOf(state) / 10;
+          return { name: name, selector: name && !isStatus ? selectorOf(name) : null, rank: rank };
+        });
+        var first = bestOf(shown, function(one) { return one.rank; });
+        return first && first.rank > 0 ? first : { name: 'default', selector: null };
       }
 
       // Each variant is compared with the resting one that's closest to it, whatever
       // its state is called. With none, nothing is compared, and the reply says so.
-      var neutralFor = neutralFinder(node);
-      var standard = neutralFor(node.defaultVariant);
+      var restingFor = restingFinder(node);
+      var standard = restingFor(node.defaultVariant);
       var signatures = new Map(variants.map(function(variant) { return [variant.id, extractSignature(variant)]; }));
 
       var stateMachine = { states: {}, defaultState: null, cssMapping: {} };
       if (standard) {
-        var standardState = stateOf(standard);
+        var standardState = stateOf(standard).name;
         stateMachine.defaultState = /^default$/i.test(standardState) ? 'default' : standardState;
         stateMachine.defaultSignature = signatures.get(standard.id);
       } else {
@@ -2005,10 +2065,11 @@ function tokenRoleOf(name, roles) {
 
       var states = new Map();
       var variantDiffs = variants.map(function(variant) {
-        var state = stateOf(variant);
-        var cssSelector = stateMapping.get(state.toLowerCase()) || null;
-        var neutral = neutralFor(variant);
-        var compared = neutral && neutral.id !== variant.id ? neutral : null;
+        var its = stateOf(variant);
+        var state = its.name;
+        var cssSelector = its.selector;
+        var resting = restingFor(variant);
+        var compared = resting && resting.id !== variant.id ? resting : null;
         if (cssSelector) stateMachine.cssMapping[state] = cssSelector;
         states.set(state, (states.get(state) || []).concat(variant.id));
         return {
@@ -2034,7 +2095,7 @@ function tokenRoleOf(name, roles) {
         slots: extractSlots(node),
         stateMachine: stateMachine,
         variants: variantDiffs,
-        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes from the variant in comparedWith (the resting one closest to it; both are null when there is none, or for that variant itself) — apply these as CSS pseudo-class or attribute overrides. A color is under fillToken, strokeToken or textToken when a variable sets it, under fillHex, strokeHex or textHex when it is hardcoded (an 8-digit hex is see-through, and a gradient is its type and colors). null in diffFromDefault means that the resting variant has it and this one does not. self is the variant\'s own layer, when the rest describes a layer inside it. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance\'s content breaks them is in figma_get_slots on that instance. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
+        ai_instruction: 'Use cssMapping to implement interaction states. diffFromDefault shows only what changes from the variant in comparedWith (the resting one closest to it; both are null when there is none, or for that variant itself, and diffFromDefault alone is null when nothing this tool reads differs) — apply these as CSS pseudo-class or attribute overrides. A color is under fillToken, strokeToken or textToken when a variable sets it, under fillHex, strokeHex or textHex when it is hardcoded (an 8-digit hex is see-through, and a gradient is its type and colors). null in diffFromDefault means that the resting variant has it and this one does not. self is the variant\'s own layer, when the rest describes a layer inside it. componentProps maps to React/Vue component props (BOOLEAN → boolean prop, TEXT → string prop, INSTANCE_SWAP → ReactNode/slot prop). slots lists Figma SLOT properties — implement each as a named slot / children prop (React: {children} or a named ReactNode prop; Web Components: <slot name>); preferredValues lists the components a slot prefers (Figma takes others too), and slotSettings holds its limits (null when none are set). Whether an instance\'s content breaks them is in figma_get_slots on that instance. To populate a slot on an instance, use figma_append_to_slot (not figma_set_instance_properties).'
       };
 
       console.log('🌉 [Desktop Bridge] Component set analysis complete. ' + variants.length + ' variants, ' + Object.keys(stateMachine.cssMapping).length + ' CSS mappings');
@@ -6422,10 +6483,9 @@ function tokenRoleOf(name, roles) {
       // to fields, or null for a layer that's no copy. The rest comes from the main
       // component, and is reported there. around is the same for the layer around it.
       function ubChangesAt(node, around) {
-        // What was put into an instance's slot is nobody's copy. Its ID has no "I", or
-        // starts with the slot's.
-        var own = node.id.charAt(0) !== 'I' || (node.parent.type !== 'INSTANCE' && node.id.indexOf(node.parent.id + ';') === 0);
-        if (!own && around) return around;
+        // What was put into an instance's slot is nobody's copy, and its ID has no "I". What
+        // the slot has from the main component does have one, also once the slot was edited.
+        if (node.id.charAt(0) === 'I' && around) return around;
         if (node.type !== 'INSTANCE') return null;
         try {
           return new Map(node.overrides.map(function(change) { return [change.id, change.overriddenFields]; }));
@@ -6835,7 +6895,7 @@ function tokenRoleOf(name, roles) {
           var showing;
           if (state === 'default') {
             // The variant that people see at rest, or the component itself
-            showing = isComponentSet ? neutralFor(componentSet.defaultVariant) : componentSet;
+            showing = isComponentSet ? restingFinder(componentSet)(componentSet.defaultVariant) : componentSet;
           } else {
             showing = variants.find(function(variant) {
               return (isComponentSet ? statesOf(variant) : readWords(wordsIn(variant.name), false).states).indexOf(state) !== -1;

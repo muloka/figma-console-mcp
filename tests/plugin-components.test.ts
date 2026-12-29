@@ -776,6 +776,24 @@ describe("the accessibility checks compare with a neutral variant", () => {
 	])("audit: %s", async (_, names, found) => {
 		expect(Object.keys((await states(names))[0])).toEqual(found);
 	});
+	it("audit: a kind called Error is at rest when its state is (#141)", async () => {
+		const names = ["Type=Error, State=Default", "Type=Error, State=Hover", "Type=Success, State=Default", "Type=Success, State=Hover"];
+		expect((await states(names))[0]).toEqual({ default: names[0], hover: names[1], error: names[0] });
+	});
+	it("its color is still compared with a variant that shows no status, by both checks", async () => {
+		const variants: Array<[string, string]> = [["Type=Primary, State=Default", GREY], ["Type=Danger, State=Default", RED], ["Type=Danger, State=Hover", RED]];
+		const expected = variants.slice(1).map(([name]) => [name, "Type=Primary, State=Default"]);
+		expect((await colorOnly(variants)).found).toEqual(expected.map(([name, base]) => [`Button / ${name}`, base]));
+		expect((await audit(variants)).colorDifferentiation.issues.map((issue: any) => [issue.variant, issue.comparedWith])).toEqual(expected);
+		const none: Array<[string, string]> = [["Type=Error, State=Default", RED], ["Type=Success, State=Default", GREY]];
+		expect((await colorOnly(none)).skipped).toEqual([{ rule: "wcag-color-only", reason: expect.stringContaining("Button / Type=Error, State=Default") }]);
+		expect((await audit(none)).colorDifferentiation).toMatchObject({ checked: 0, notCompared: none.map(([name]) => name) });
+	});
+	it("audit: the default state is Figma's default variant, not the first layer", async () => {
+		for (const rest of ["", ", State=Rest"]) {
+			expect((await audit([[`Size=S${rest}`, GREY], [`Size=L${rest}`, GREY]], "Button", 1)).variantCoverage.found.default).toBe(`Size=L${rest}`);
+		}
+	});
 	it("audit: a component on its own covers the default state, and what its name says", async () => {
 		for (const [name, found] of [["Button", ["default"]], ["Button Disabled", ["default", "disabled"]], ["Button Not selected", ["default"]]] as const) {
 			const component = box(name, { type: "COMPONENT", fills: solid(GREY) });
@@ -1015,6 +1033,72 @@ describe("figma_analyze_component_set compares each variant with the resting one
 		const { state, of } = await analyze(["Enabled=True", "Enabled=False"], (variant, name) => /False/.test(name) && Object.assign(variant, { fills: RED }));
 		expect(state).toMatchObject({ defaultState: "default", states: { default: [of("Enabled=True").id], disabled: [of("Enabled=False").id] } });
 		expect(of("Enabled=False")).toMatchObject({ state: "disabled", cssSelector: ':disabled, [aria-disabled="true"]' });
+	});
+
+	it.each<[string, string, string, string | null]>([
+		["Selected=False", "Selected=True", "selected", '[aria-selected="true"]'],
+		["isPressed=No", "isPressed=Yes", "pressed", ":active"],
+		["Error=False", "Error=True", "error", '[aria-invalid="true"]'],
+		["Not selected=True", "Not selected=False", "selected", '[aria-selected="true"]'],
+		["Property 1=Default", "Property 1=Hovered", "hover", ":hover"],
+		["Property 1=Default", "Property 1=Selected", "selected", '[aria-selected="true"]'],
+		["Type=Primary", "Type=Danger", "danger", null],
+		["Type=Info", "Type=Error", "error", null],
+		["Type=Danger, Error=False", "Type=Danger, Error=True", "error", '[aria-invalid="true"]'],
+		["Type=Danger, Disabled=False", "Type=Danger, Disabled=True", "disabled", ':disabled, [aria-disabled="true"]'],
+		["Selected=False, Disabled=False", "Selected=True, Disabled=True", "disabled", ':disabled, [aria-disabled="true"]'],
+		["Type=Danger, Property 1=Default", "Type=Danger, Property 1=Hover", "hover", ":hover"],
+	])("beside %s, %s is %s, with the selector %s", async (rest, name, expected, selector) => {
+		const { state, of } = await analyze([rest, name]);
+		expect(of(name)).toMatchObject({ state: expected, cssSelector: selector });
+		expect(state.states[expected]).toContain(of(name).id);
+		expect(state.cssMapping).toEqual(selector ? { [expected]: selector } : {});
+	});
+
+	/** Each kind at rest and on hover, the first kind at rest at the top left. */
+	const kinds = (property: string, values: string[], states = ["Default", "Hover"]) => values.flatMap((value) => states.map((state) => `${property}=${value}, State=${state}`));
+	it.each([["Type", "Error", "Success"], ["Status", "Error", "Success"]])("with a property for the state, %s=%s and %s say what kind it is", async (property, ...values) => {
+		const names = kinds(property, values);
+		const { state, base, diff } = await analyze(names, redOnHover);
+		expect(names.map(base)).toEqual([null, names[0], null, names[2]]);
+		expect([diff(names[1]), diff(names[3])]).toEqual([{ fillHex: "#ff0000" }, { fillHex: "#ff0000" }]);
+		expect(state).toMatchObject({ defaultState: "default", cssMapping: { Hover: ":hover" } });
+		expect(state).not.toHaveProperty("note");
+	});
+
+	it.each([["Type", "Primary", "Danger"], ["Validation", "None", "Error"]])("%s=%s beside %s: on hover each goes with its own, and at rest the second goes with the plain one", async (property, ...values) => {
+		const names = kinds(property, values);
+		expect(names.map((await analyze(names)).base)).toEqual([null, names[0], names[0], names[2]]);
+	});
+
+	it("also when no state has a word for being at rest", async () => {
+		const names = kinds("Type", ["Danger", "Primary"], ["Empty", "Hover"]);
+		expect(names.map((await analyze(names)).base)).toEqual([null, names[0], names[0], names[0]]);
+	});
+
+	it.each([
+		["a true/false property", "Disabled=False", "Disabled=True"],
+		["a second state property with a resting value", "Status=Default", "Status=Error"],
+	])("%s still counts beside State", async (_, rest, shown) => {
+		const names = [rest, shown].flatMap((value) => ["Default", "Hover"].map((state) => `${value}, State=${state}`));
+		expect(names.map((await analyze(names)).base)).toEqual([null, names[0], names[0], names[0]]);
+	});
+
+	it("the default variant is Figma's, not the first layer", async () => {
+		const largeFirst = (variant: any, name: string) => Object.assign(variant, /L/.test(name) ? { y: 0, fills: RED } : { y: 200 });
+		const { base } = await analyze(["Size=S", "Size=L"], largeFirst);
+		expect([base("Size=S"), base("Size=L")]).toEqual(["Size=L", null]);
+		const { state, of } = await analyze(["Size=S, State=Rest", "Size=L, State=Rest"], largeFirst);
+		expect(state.defaultSignature).toMatchObject({ fillHex: "#ff0000" });
+		expect(state.defaultSignature).toEqual(of("Size=L, State=Rest").signature);
+	});
+
+	it("how a layer looks while it's hidden isn't a difference", async () => {
+		const { diff } = await analyze(["State=Rest", "State=Hover"], (variant, name, t) => {
+			const hover = /Hover/.test(name);
+			Object.assign(t.frame("Glow", variant), { fills: hover ? RED : GREY, strokes: RED, effects: [], opacity: 1, strokeWeight: 1, visible: hover });
+		});
+		expect(diff("State=Hover")).toEqual({ visibilityChanges: { Glow: true } });
 	});
 
 	it("names that every object has are names like any other", async () => {

@@ -175,14 +175,36 @@ describe("in an instance, only what was changed there", () => {
 		expect(await both(nested)).toEqual([[], [["Deep", { cornerRadius: 6 }]]]);
 	});
 
-	it.each([["an ID of its own", ""], ["the ID a search gives", "I5:1;1:9;"]])("layers put into a slot are the caller's own, with %s", async (_, prefix) => {
-		const id = prefix ? `${prefix}7:2;3:3` : "I7:2;3:3";
-		const inner = frame("Inner", { id, radius: 3, strokes: BLUE });
-		const badge = frame("Badge", { id: `${prefix}7:2`, type: "INSTANCE", radius: 9, children: [inner], more: { overrides: [{ id, overriddenFields: ["strokes"] }] } });
-		const own = frame("Own", { id: `${prefix}7:1`, radius: 5, children: [badge] });
-		const slot = node("Slot", { id: "I5:1;1:9", type: "SLOT", children: [frame("Default", { id: "I5:1;1:10", radius: 4 }), own] });
-		for (const root of [card({}, [slot]).page, slot, own]) expect(await both(root)).toEqual([["Inner"], [["Own", { cornerRadius: 5 }]]]);
+	/** The Card with an edited slot: a Default that it has from the main component, and a frame that was put in, with an instance in it. */
+	function edited(changes: Record<string, string[]> = {}) {
+		const inner = frame("Inner", { id: "I7:2;3:3", radius: 3, strokes: BLUE });
+		const badge = frame("Badge", { id: "7:2", type: "INSTANCE", radius: 9, children: [inner], more: { overrides: [{ id: "I7:2;3:3", overriddenFields: ["strokes"] }] } });
+		const own = frame("Own", { id: "7:1", radius: 5, children: [badge] });
+		const copy = frame("Default", { id: "I5:1;1:9;1:10", radius: 4 });
+		const slot = node("Slot", { id: "I5:1;1:9", type: "SLOT", children: [copy, own] });
+		return { page: card(changes, [slot]).page, slot, copy, own, badge, inner };
+	}
+
+	it("layers put into a slot are the caller's own, and the ones it has from the main component aren't", async () => {
+		const { page, slot, copy, own, badge, inner } = edited();
+		for (const root of [page, slot, own]) expect(await both(root)).toEqual([["Inner"], [["Own", { cornerRadius: 5 }]]]);
 		for (const root of [badge, inner]) expect(await both(root)).toEqual([["Inner"], []]);
+		expect(await both(copy)).toEqual([[], []]);
+	});
+
+	it("a layer the slot has from the main component is reported once it's changed", async () => {
+		const { page, slot, copy } = edited({ "I5:1;1:9;1:10": ["cornerRadius"] });
+		for (const root of [page, slot]) expect(await both(root)).toEqual([["Inner"], [["Default", { cornerRadius: 4 }], ["Own", { cornerRadius: 5 }]]]);
+		expect(await both(copy)).toEqual([[], [["Default", { cornerRadius: 4 }]]]);
+	});
+
+	it("after a reset, the live layers count where Figma's list has removed ones", async () => {
+		const gone = () => Object.defineProperty({ id: "I5:1;1:9;1:10", removed: true }, "layoutPositioning", { get() { throw new Error("in get_layoutPositioning: The node does not exist"); } });
+		const [one, other] = ["1:10", "1:11"].map((id) => frame("Default", { id: `I5:1;1:9;${id}`, radius: 4 }));
+		const slot = row({ itemSpacing: 8 }, [one, other]);
+		Object.assign(slot, { id: "I5:1;1:9", name: "Slot", children: [gone(), gone()], findAllWithCriteria: () => [one, other] });
+		const { page } = card({ "I5:1;1:9": ["itemSpacing"], "I5:1;1:9;1:11": ["cornerRadius"] }, [slot]);
+		expect(await both(page)).toEqual([[], [["Slot", { itemSpacing: 8 }], ["Default", { cornerRadius: 4 }]]]);
 	});
 
 	it("when Figma can't say where a copy is, nothing of it is reported", async () => {

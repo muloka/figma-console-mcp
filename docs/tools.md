@@ -2969,7 +2969,7 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 
 **Strokes and dimensions without a variable:** *Fork behaviour, from plugin revision 5.* `hardcoded-stroke-color` and `unbound-dimension` are for files that have variables for borders, spacing and radii. In other files they'd report most layers, so no group but `all` has them.
 - They run after the other rules, and count toward `maxFindings` too. When the limit is reached before one of them found anything, `skippedRules` says so. Ask for them by name, or raise `maxFindings`, to see more.
-- An instance is reported only for what was changed in it. The rest comes from its main component, and is reported there. Layers that were put into an instance's slot are checked like any other.
+- An instance is reported only for what was changed in it. The rest comes from its main component, and is reported there. Layers that were put into an instance's slot are checked like any other, and the ones that the slot has from the main component aren't.
 - `unbound-dimension` leaves out zeros, a stroke weight without a stroke, item spacing that's automatic, in a grid or in a frame with fewer than two layers in its flow, a component set's own frame, a section, and vectors, stars, polygons and boolean groups, which icons are made of. Four corners or sides with the same number are one value, as in `{ "cornerRadius": 8 }`.
 
 **Returns:**
@@ -3003,7 +3003,12 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 - `wcag-color-only`, when a set has no neutral variant to compare with. The reason names the variants that weren't checked, up to ten of them.
 - `hardcoded-stroke-color` and `unbound-dimension`, when `maxFindings` was reached before the rule found anything, and on a FigJam board, which has no variables.
 
-**What a state is compared with:** *Fork behaviour, from plugin revision 5.* A variant's state is read from its values, or from the property when the value is `True`, `Yes` or `On`, as in `Error=True`. It's compared with the neutral variant that shares most of its other values, so `Size=L, State=Error` goes with `Size=L, State=Rest`. A neutral variant is one that shows no state and has a value like `Default`, `Rest`, `Enabled`, `Idle`, `Normal` or `Base`, or a state that's off, as in `Error=False`, `State=No error` or `State=Not selected`. `Enabled=False` is a disabled variant. Without one, it's the set's default variant, unless that shows a state too: then there's nothing to compare with, and the check says so instead of guessing. `figma_audit_component_accessibility` and `figma_analyze_component_set` compare in the same way, and the lint's exemption for disabled layers reads states the same way too.
+**What a state is compared with:** *Fork behaviour, from plugin revision 5.* A variant's state is read from its values, or from the property when the value is `True`, `Yes` or `On`, as in `Error=True`. It's compared with the neutral variant that shares most of its other values, so `Size=L, State=Error` goes with `Size=L, State=Rest`. A neutral variant is one that shows no state and has a value like `Default`, `Rest`, `Enabled`, `Idle`, `Normal` or `Base`, or a state that's off, as in `Error=False`, `State=No error` or `State=Not selected`. `Enabled=False` is a disabled variant. Without a neutral variant, it's the set's default variant, unless that shows a state too: then there's nothing to compare with, and the check says so instead of guessing. `figma_audit_component_accessibility` compares in the same way, and the lint's exemption for disabled layers reads states the same way too.
+
+`figma_analyze_component_set` does as well, with these differences:
+- **A set with a property named `State`, `Status` or `Interaction`:** that property and true/false ones say whether a variant is at rest, and other values say what kind it is. So `Type=Danger, State=Hover` is compared with `Type=Danger, State=Default`, and not with another type.
+- **A set without one:** the state is what the values show, by their own word, so `Selected=True` is `selected` and gets `[aria-selected="true"]`. A status in a property that isn't true/false, as in `Type=Danger`, gets no selector, since it can be a kind of component.
+- **`diffFromDefault` is `null`** where `comparedWith` is, and also when nothing that the tool reads differs. It doesn't read which image a fill has, a blend mode, or the opacity of a color that has a variable.
 
 **Natural language triggers:**
 - "Check my design for accessibility issues"

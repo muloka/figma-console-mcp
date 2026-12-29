@@ -138,7 +138,7 @@ export function registerDeepComponentTools(
 								analysis: data,
 								metadata: {
 									purpose: "variant_state_machine",
-									note: "Use cssMapping to implement interaction states as CSS pseudo-classes/attributes. diffFromDefault shows only what changes from the variant in comparedWith — apply as style overrides. It's null for a resting variant, and for all of them when the set has none (stateMachine.note says so). componentProps maps to your component's TypeScript interface.",
+									note: "Use cssMapping to implement interaction states as CSS pseudo-classes/attributes. diffFromDefault shows only what changes from the variant in comparedWith — apply as style overrides. It's null where comparedWith is, as for a plain resting variant, or for all of them when the set has none (stateMachine.note says so), and also when nothing this tool reads differs. componentProps maps to your component's TypeScript interface.",
 								},
 							}),
 						},
