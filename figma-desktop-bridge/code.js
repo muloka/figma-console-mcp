@@ -444,6 +444,37 @@ function lostStyles(node, stylesBefore) {
   });
   return sentences;
 }
+
+var TEXT_VARIABLES = { fontSize: 'size', fontFamily: 'font family', fontStyle: 'font style', fontWeight: 'font weight' };
+
+/**
+ * The variables that a text's font or size follows, on all or part of it:
+ * `{ field, id, label }`, with the variable's name in `label` when it can be read.
+ */
+async function textVariablesOn(node) {
+  var bound = node.boundVariables || {};
+  var variables = [];
+  Object.keys(TEXT_VARIABLES).forEach(function(field) {
+    (bound[field] || []).forEach(function(alias) { variables.push({ field: field, id: alias.id, label: alias.id }); });
+  });
+  for (var i = 0; i < variables.length; i++) {
+    try {
+      var variable = await figma.variables.getVariableByIdAsync(variables[i].id);
+      if (variable) variables[i].label = '"' + variable.name + '" (' + variable.id + ')';
+    } catch (e) { /* its ID will do */ }
+  }
+  return variables;
+}
+
+/** One sentence for each of `variablesBefore` that no part of the text follows any more. */
+function lostVariables(node, variablesBefore) {
+  var bound = node.boundVariables || {};
+  return variablesBefore.filter(function(variable) {
+    return !(bound[variable.field] || []).some(function(alias) { return alias.id === variable.id; });
+  }).map(function(variable) {
+    return "This text's " + TEXT_VARIABLES[variable.field] + ' no longer follows the variable ' + variable.label + '.';
+  });
+}
 // text-format:end
 
 // Pre-load every font used by a node's text descendants in ONE pass. Mutating
@@ -4552,6 +4583,7 @@ function tokenRoleOf(name, roles) {
   async function handleSetTextContent(msg) {
     var changed = [];
     var stylesBefore = [];
+    var variablesBefore = [];
     try {
       console.log('🌉 [Desktop Bridge] Setting text content on node:', msg.nodeId);
 
@@ -4570,6 +4602,7 @@ function tokenRoleOf(name, roles) {
       var fallbacks = [];
       var fontOf = await loadTextFonts(node, msg.fontFamily, msg.fontStyle, fallbacks);
       stylesBefore = await textStylesOn(node);
+      variablesBefore = await textVariablesOn(node);
 
       // Nothing is awaited from here on, so no edit can come in between. One
       // that came in until now stays.
@@ -4603,7 +4636,7 @@ function tokenRoleOf(name, roles) {
         return changed.indexOf('text') === -1 || sameFont(fallback.from, firstFont);
       }).map(function(fallback) { return fallback.text; }).filter(function(text, i, all) {
         return all.indexOf(text) === i;
-      }).concat(lostStyles(node, stylesBefore));
+      }).concat(lostStyles(node, stylesBefore), lostVariables(node, variablesBefore));
 
       console.log('🌉 [Desktop Bridge] Text content set');
 
@@ -4620,7 +4653,7 @@ function tokenRoleOf(name, roles) {
       if (changed.length) {
         var had = ['The ' + changed.join(' and ') + ' had already changed, at least in part.'];
         // Reading the text can be what failed, and the reply has to go out.
-        try { had = had.concat(lostStyles(node, stylesBefore)); } catch (e) { /* the first sentence will do */ }
+        try { had = had.concat(lostStyles(node, stylesBefore), lostVariables(node, variablesBefore)); } catch (e) { /* the first sentence will do */ }
         errorMsg += ' (' + had.join(' ') + ')';
       }
       console.error('🌉 [Desktop Bridge] Set text content error:', errorMsg);

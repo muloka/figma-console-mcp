@@ -365,6 +365,58 @@ describe("figma_set_text names a text style that a write takes off", () => {
 	});
 });
 
+describe("figma_set_text names a variable that a write takes off", () => {
+	const said = (what: string, { id, name }: { id: string; name: string }) => `This text's ${what} no longer follows the variable "${name}" (${id}).`;
+
+	it("the size's, on a new size, and the new text keeps the others", async () => {
+		const t = await start();
+		const [size, family] = [t.variable("Size/Body"), t.variable("Font/Body")];
+		const layer = t.text("Label", { variables: { fontSize: size.id, fontFamily: family.id } });
+		expect((await setText(t, layer, { text: "New", fontSize: 40 })).warnings).toEqual([said("size", size)]);
+		expect(Object.keys(layer.boundVariables)).toEqual(["fontFamily"]);
+	});
+
+	it.each([
+		[{ fontStyle: "Bold" }, ["font style", "font weight"]],
+		[{ fontFamily: "Roboto" }, ["font family"]],
+	])("the font's, on %j", async (args, lost) => {
+		const t = await start();
+		const bound = { "font family": t.variable("Font/Body"), "font style": t.variable("Style/Body"), "font weight": t.variable("Weight/Body") };
+		const layer = t.text("Label", { variables: { fontFamily: bound["font family"].id, fontStyle: bound["font style"].id, fontWeight: bound["font weight"].id } });
+		expect((await setText(t, layer, { text: "Label", ...args })).warnings).toEqual(lost.map((what) => said(what, bound[what as keyof typeof bound])));
+	});
+
+	it("off an empty text, and off a part that new text replaces", async () => {
+		const t = await start();
+		const size = t.variable("Size/Body");
+		expect((await setText(t, t.text("", { variables: { fontSize: size.id } }), { text: "", fontSize: 40 })).warnings).toEqual([said("size", size)]);
+		expect((await setText(t, t.text("Big deal").format(4, 8, { variables: { fontSize: size.id } }), { text: "New" })).warnings).toEqual([said("size", size)]);
+	});
+
+	it("none when it stays: the same size, or new text alone", async () => {
+		const t = await start();
+		const layer = t.text("Label", { variables: { fontSize: t.variable("Size/Body").id } });
+		expect((await setText(t, layer, { text: "Label", fontSize: 10 })).warnings).toBeUndefined();
+		expect((await setText(t, layer, { text: "New" })).warnings).toBeUndefined();
+	});
+
+	it("one that can't be read goes by its ID, and a failure after the write says it too", async () => {
+		const t = await start();
+		const layer = t.text("Label", { variables: { fontStyle: "VariableID:gone" } });
+		t.figma.variables!.getVariableByIdAsync = async () => {
+			throw new Error("no such library");
+		};
+		Object.defineProperty(layer, "characters", {
+			get: () => "Label",
+			set: () => {
+				throw new Error("Figma said no");
+			},
+		});
+		const { error } = await setText(t, layer, { text: "New", fontStyle: "Bold" });
+		expect(error).toBe("Figma said no (The font had already changed, at least in part. This text's font style no longer follows the variable VariableID:gone.)");
+	});
+});
+
 describe("figma_set_text when something is missing or goes wrong", () => {
 	const missing = { family: "Gone Sans", style: "Regular" };
 

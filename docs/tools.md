@@ -2111,11 +2111,13 @@ figma_set_text({
 
 **Text styles:** a new font or size takes the text style off the parts it changes. New text on its own can take off a style that only a part of the old text had. The warning names each style that's gone, with its ID.
 
+**Variables:** a new font or size also takes off the variable that set it, such as one for the size. The warning names it.
+
 **In an instance:** if Figma leaves a text as it was, which can happen when a component property sets it, the error says so. Use `figma_set_instance_properties` for that text.
 
 **Returns:**
 - `node`: `id`, `name`, `characters`, the `fonts` and `fontSizes` the text now has, and `changed`: which of `font`, `text` and `size` were written
-- `warnings`, for a text style that's gone, or a part that got Regular
+- `warnings`, for a text style or a variable that's gone, or a part that got Regular
 
 When a later step fails, the error says what had already changed. One undo takes it back.
 

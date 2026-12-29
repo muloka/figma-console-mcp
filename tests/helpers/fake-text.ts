@@ -5,7 +5,22 @@
  * the typings. What's assumed says so.
  */
 type Font = { family: string; style: string };
-type Format = { fontName: Font; fontSize: number; textStyleId: string; bold?: string };
+type Format = { fontName: Font; fontSize: number; textStyleId: string; bold?: string; variables?: Variables };
+/** The variable's ID by field. Measured (live check 3): a write takes the ones off that set what it changes. */
+type Variables = Partial<Record<"fontSize" | "fontFamily" | "fontStyle" | "fontWeight", string>>;
+
+/** What's left of a part's variables when it gets another font or size. */
+function without(format: Format, next: Partial<Format>): Variables | undefined {
+	const { fontSize, fontFamily, fontStyle, fontWeight } = format.variables ?? {};
+	const { fontName } = next;
+	const left = {
+		...(fontSize && next.fontSize === undefined && { fontSize }),
+		...(fontFamily && (!fontName || fontName.family === format.fontName.family) && { fontFamily }),
+		...(fontStyle && (!fontName || fontName.style === format.fontName.style) && { fontStyle }),
+		...(fontWeight && (!fontName || fontName.style === format.fontName.style) && { fontWeight }),
+	};
+	return Object.keys(left).length ? left : undefined;
+}
 
 /** Assumed: a size is a 32-bit number, as measured for opacity, which reads 0.4 as 0.4000000059604645. */
 const stored = (format: Format): Format => ({ ...format, fontSize: Math.fround(format.fontSize) });
@@ -17,6 +32,7 @@ export function fakeText() {
 	const nodes = new Map<string, any>();
 	const fonts: Record<string, string[]> = { Inter: INTER, Roboto: ["Regular", "Bold"], Pacifico: ["Regular"], "Avenir Next": ["Book", "Demi Bold"] };
 	const styles = new Map<string, { id: string; name: string; type: string }>();
+	const variables = new Map<string, { id: string; name: string }>();
 	const loaded = new Set<string>();
 	/** Every write to a layer, in order. */
 	const writes: string[] = [];
@@ -118,7 +134,7 @@ export function fakeText() {
 			if (!loaded.has(key(value))) throw new Error(`in set_fontName: Cannot use unloaded font "${value.family} ${value.style}"`);
 			writes.push(`fontName ${key(value)}`);
 			// Also when the value is the style's own.
-			this.formats = this.formats.map((f) => ({ ...f, fontName: { family: value.family, style: value.style }, textStyleId: "" }));
+			this.formats = this.formats.map((f) => ({ ...f, fontName: { family: value.family, style: value.style }, textStyleId: "", variables: without(f, { fontName: value }) }));
 			this.settle();
 		}
 		get fontSize() { return this.one("fontSize"); }
@@ -126,13 +142,14 @@ export function fakeText() {
 			this.needsFonts("set_fontSize");
 			if (!(value >= 1)) throw new Error('in set_fontSize: Property "fontSize" failed validation: Expected number to be at least 1');
 			writes.push(`fontSize ${value}`);
-			this.formats = this.formats.map((f) => ({ ...f, fontSize: Math.fround(value), textStyleId: "" }));
+			this.formats = this.formats.map((f) => ({ ...f, fontSize: Math.fround(value), textStyleId: "", variables: without(f, { fontSize: value }) }));
 			this.settle();
 		}
 		/** Measured: a range setter takes the style off its range, even when the value is the style's own. */
 		private range(field: "fontName" | "fontSize", start: number, end: number, value: any) {
 			if (start >= end || end > this.text.length) throw new Error(`in setRange: bad range ${start}-${end}`);
 			writes.push(`${field} ${field === "fontName" ? key(value) : value} at ${start}-${end}`);
+			this.formats = this.formats.map((f, i) => (i >= start && i < end ? { ...f, variables: without(f, { [field]: value }) } : f));
 			this.format(start, end, { [field]: value, textStyleId: "" });
 		}
 		setRangeFontName(start: number, end: number, value: Font) {
@@ -145,6 +162,17 @@ export function fakeText() {
 			this.range("fontSize", start, end, value);
 		}
 		get textStyleId() { return this.one("textStyleId"); }
+		/** Each field's variables, in the order the text has them. */
+		get boundVariables() {
+			const bound: Record<string, Array<{ type: string; id: string }>> = {};
+			for (const { variables: ofPart = {} } of this.formats) {
+				for (const [field, id] of Object.entries(ofPart)) {
+					const list = (bound[field] ??= []);
+					if (!list.some((alias) => alias.id === id)) list.push({ type: "VARIABLE_ALIAS", id });
+				}
+			}
+			return bound;
+		}
 		get textAutoResize() { return this.auto; }
 		set textAutoResize(value: string) {
 			this.needsFonts("set_textAutoResize");
@@ -199,6 +227,7 @@ export function fakeText() {
 			return node && !node.removed ? node : null;
 		},
 		getStyleByIdAsync: async (id: string) => styles.get(id) ?? null,
+		variables: { getVariableByIdAsync: async (id: string) => variables.get(id) ?? null },
 		listAvailableFontsAsync: async () => Object.entries(fonts).flatMap(([family, all]) => all.map((style) => ({ fontName: { family, style } }))),
 		loadFontAsync: async (font: Font) => {
 			if (!fonts[font.family]?.includes(font.style)) throw new Error(`in loadFontAsync: The font "${font.family} ${font.style}" could not be loaded`);
@@ -219,6 +248,11 @@ export function fakeText() {
 			const style = { id: `S:${++lastId},`, name, type: "TEXT" };
 			styles.set(style.id, style);
 			return style;
+		},
+		variable: (name: string) => {
+			const variable = { id: `VariableID:${++lastId}:1`, name };
+			variables.set(variable.id, variable);
+			return variable;
 		},
 		/** A text layer in one format, with its fonts not loaded yet. */
 		text: (characters: string, format: Partial<Format> = {}, parent = page) => {
