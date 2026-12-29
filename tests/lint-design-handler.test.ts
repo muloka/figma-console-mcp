@@ -406,6 +406,13 @@ describe("disabled without context", () => {
 		expect(cat.nodes.map((n: any) => n.id)).toEqual([root.id]);
 	});
 
+	it("a variant that isn't disabled doesn't count", async () => {
+		const plain = set();
+		plain.children = ["Disabled=False", "State=Not disabled"].map((name) => node(name, { type: "COMPONENT", w: 100, h: 40 }));
+		const { by } = await lint(plain, { rules: ["wcag-disabled-no-context"] });
+		expect(by["wcag-disabled-no-context"] ?? []).toEqual([]);
+	});
+
 	it("a description that explains the disabled state clears it", async () => {
 		const { by } = await lint(set("When a button is disabled, explain the state in the copy beside it."), { rules: ["wcag-disabled-no-context"] });
 		expect(by["wcag-disabled-no-context"] ?? []).toEqual([]);

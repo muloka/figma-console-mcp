@@ -747,6 +747,68 @@ describe("the accessibility checks compare with a neutral variant", () => {
 	it("audit: Inactive isn't active", async () => {
 		expect((await audit([["State=Rest", GREY], ["State=Inactive", RED]])).colorDifferentiation).toMatchObject({ checked: 1, issues: [{ state: "disabled" }] });
 	});
+	/** The states the audit found, each with the variant it named, and the missing ones. */
+	const foundIn = (coverage: any) => Object.fromEntries(Object.entries(coverage.found).filter(([, name]) => name !== null));
+	const states = async (names: string[]) => {
+		const { variantCoverage, scores } = await audit(names.map((name) => [name, GREY]));
+		const found = foundIn(variantCoverage);
+		expect(scores.variantCoverage).toBe(Math.round((Object.keys(found).length / 7) * 100));
+		return [found, variantCoverage.missing];
+	};
+	it("audit: states are counted from what the values say, whole (#140)", async () => {
+		const names = ["Size=Default, State=Focus", "Size=Default, State=Inactive"];
+		expect(await states(names)).toEqual([{ focus: names[0], disabled: names[1] }, ["default", "hover", "error", "active", "loading"]]);
+		expect((await audit(names.map((name) => [name, GREY]))).variantCoverage.coverage).toBe("2/7");
+	});
+	it("audit: a set with all seven", async () => {
+		const names = ["State=Rest", "State=Hovered", "State=Focus visible", "State=Disabled", "State=Invalid", "State=Pressed", "State=Loading"];
+		expect(await states(names)).toEqual([Object.fromEntries(["default", "hover", "focus", "disabled", "error", "active", "loading"].map((state, i) => [state, names[i]])), []]);
+	});
+	it.each<[string, string[], string[]]>([
+		["Enabled=False is disabled, and Enabled=True the plain one", ["Enabled=False", "Enabled=True"], ["default", "disabled"]],
+		["No error and Not selected are plain", ["Validation=No error, Choice=Not selected", "Validation=Error, Choice=Not selected"], ["default", "error"]],
+		["Not disabled=False is disabled", ["Not disabled=False", "Not disabled=True"], ["default", "disabled"]],
+		["a not is about the word after it", ["State=Focus without ring", "State=Disabled (no icon)", "State=Rest"], ["default", "focus", "disabled"]],
+		["Focus=False isn't a focus variant", ["Focus=False", "Focus=True"], ["default", "focus"]],
+		["sizes alone: the default variant is the plain one", ["Size=S", "Size=L"], ["default"]],
+		["one variant, and that one an error", ["State=Error"], ["error"]],
+		["a name Figma can't read says nothing", ["State=Rest", "State=Hover, Error"], ["default"]],
+	])("audit: %s", async (_, names, found) => {
+		expect(Object.keys((await states(names))[0])).toEqual(found);
+	});
+	it("audit: a component on its own covers the default state, and what its name says", async () => {
+		for (const [name, found] of [["Button", ["default"]], ["Button Disabled", ["default", "disabled"]], ["Button Not selected", ["default"]]] as const) {
+			const component = box(name, { type: "COMPONENT", fills: solid(GREY) });
+			component.parent = { type: "PAGE", parent: null };
+			const [reply] = await runHandler("AUDIT_COMPONENT_ACCESSIBILITY", { msg: { nodeId: component.id }, figma: { getNodeByIdAsync: async () => component } });
+			expect(Object.keys(foundIn(reply.data.variantCoverage))).toEqual(found);
+		}
+	});
+	it("audit: the focus ring is looked for on the focus variant, not on Focus=False", async () => {
+		const set = setOf("Button", [["Focus=False", GREY], ["Focus=True", GREY]]);
+		set.children[1].strokes = solid("#0000FF");
+		set.parent = { type: "PAGE", parent: null };
+		const [reply] = await runHandler("AUDIT_COMPONENT_ACCESSIBILITY", { msg: { nodeId: set.id }, figma: { getNodeByIdAsync: async () => set } });
+		expect(reply.data.focusIndicator).toMatchObject({ hasVariant: true, hasVisibleIndicator: true });
+	});
+	it("audit: No error isn't compared as an error", async () => {
+		expect((await audit([["Validation=No error", GREY], ["Validation=Error", RED]])).colorDifferentiation).toMatchObject({ checked: 1, issues: [{ variant: "Validation=Error", comparedWith: "Validation=No error" }] });
+	});
+	it("lint: a disabled variant is exempt from contrast however its name says it, and an enabled one isn't", async () => {
+		const pale = () => [box("Label", { type: "TEXT", fills: solid("#DDDDDD") })];
+		const names = ["Enabled=False", "State=Disabled", "Disabled=True", "State=Inactive", "Enabled=True", "State=Not disabled", "Disabled=False"];
+		const variants = names.map((name) => box(name, { type: "COMPONENT", fills: solid("#FFFFFF"), children: pale() }));
+		const instances = names.map((name) => {
+			const [property, value] = name.split("=");
+			return box(`Use of ${name}`, { type: "INSTANCE", fills: solid("#FFFFFF"), children: pale(), componentProperties: { [property]: { type: "VARIANT", value } } });
+		});
+		const checked = async (layers: any[], root: any) => {
+			const { by } = await lint(root, { rules: ["wcag-contrast"] });
+			return layers.filter((layer) => (by["wcag-contrast"] ?? []).some((f) => f.id === layer.children[0].id)).map((layer) => layer.name);
+		};
+		expect(await checked(variants, box("Button", { type: "COMPONENT_SET", children: variants }))).toEqual(["Enabled=True", "State=Not disabled", "Disabled=False"]);
+		expect(await checked(instances, box("Page", { type: "PAGE", children: instances }))).toEqual(["Use of Enabled=True", "Use of State=Not disabled", "Use of Disabled=False"]);
+	});
 	it("audit: a component on its own", async () => {
 		const component = box("Button", { type: "COMPONENT", fills: solid(GREY) });
 		component.parent = { type: "PAGE", parent: null };

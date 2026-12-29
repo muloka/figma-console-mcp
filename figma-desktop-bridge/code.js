@@ -817,31 +817,49 @@ function wordsIn(text) {
   return text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
 }
 
-function statesIn(text) {
-  var words = wordsIn(text);
-  return Object.keys(STATE_WORDS).filter(function(state) {
-    return words.some(function(word) { return STATE_WORDS[state].test(word); });
+// What these words say: the states they show, and whether they say that this is the
+// plain one. A "not" turns the word after it around, and off turns all of them. So "No
+// error" and Error=False are plain, and "Not enabled" and Enabled=False are disabled.
+function readWords(words, off) {
+  var shown = [];
+  var denied = [];
+  words.forEach(function(word, i) {
+    var isDenied = /^(no|not|non|without)$/.test(words[i - 1]) !== off;
+    (isDenied ? denied : shown).push(word);
   });
+  function statesIn(list) {
+    return Object.keys(STATE_WORDS).filter(function(state) {
+      return list.some(function(word) { return STATE_WORDS[state].test(word); });
+    });
+  }
+  return {
+    states: statesIn(shown).concat(denied.indexOf('enabled') !== -1 ? ['disabled'] : []),
+    plain: statesIn(denied).length > 0 || shown.some(function(word) { return NEUTRAL_WORD.test(word); })
+  };
 }
 
-// The states a variant's values show, in STATE_WORDS' order. For Error=True, the
-// property is the state.
+// The same for one property. For Error=True, the property is the state.
+function readState(property, value) {
+  var off = /^(false|no|off)$/i.test(value);
+  return readWords(wordsIn(off || /^(true|yes|on)$/i.test(value) ? property : value), off);
+}
+
+function readStates(variant) {
+  return Array.from(variantValues(variant.name) || []).map(function(pair) { return readState(pair[0], pair[1]); });
+}
+
+// The states a variant's values show, in STATE_WORDS' order.
 function statesOf(variant) {
-  var shown = [];
-  (variantValues(variant.name) || new Map()).forEach(function(value, property) {
-    shown = shown.concat(statesIn(/^(true|yes|on)$/i.test(value) ? property : value));
+  var read = readStates(variant);
+  return Object.keys(STATE_WORDS).filter(function(state) {
+    return read.some(function(one) { return one.states.indexOf(state) !== -1; });
   });
-  return Object.keys(STATE_WORDS).filter(function(state) { return shown.indexOf(state) !== -1; });
 }
 
 // Whether one of a variant's values says that it's the plain one, as in State=Rest
 // or Error=False.
 function saysNeutral(variant) {
-  var says = false;
-  (variantValues(variant.name) || new Map()).forEach(function(value, property) {
-    if (/^(false|no|off)$/i.test(value) ? statesIn(property).length > 0 : wordsIn(value).some(function(word) { return NEUTRAL_WORD.test(word); })) says = true;
-  });
-  return says;
+  return readStates(variant).some(function(one) { return one.plain; });
 }
 
 // Gives a function that finds what to compare a variant with when it shows a state:
@@ -5269,19 +5287,11 @@ function tokenRoleOf(name, roles) {
       // components from contrast. A state is a variant component named like
       // "State=Disabled", or an instance whose VARIANT component properties select one.
       // Instances are read through componentProperties: variantProperties is deprecated.
-      var lintDisabledValue = /^(disabled|inactive)$/i;
       function lintIsDisabledState(node) {
         var p = node;
         while (p && p.type !== 'PAGE') {
           try {
-            if (p.type === 'COMPONENT' && p.parent && p.parent.type === 'COMPONENT_SET') {
-              var parts = String(p.name).split(',');
-              for (var dpi = 0; dpi < parts.length; dpi++) {
-                var kv = parts[dpi].split('=');
-                var val = (kv[1] || kv[0] || '').trim();
-                if (lintDisabledValue.test(val) || (/disabled|inactive/i.test(kv[0]) && /^(true|yes|on)$/i.test(val))) return true;
-              }
-            }
+            if (isVariant(p) && statesOf(p).indexOf('disabled') !== -1) return true;
           } catch (e) { /* skip */ }
           try {
             if (p.type === 'INSTANCE') {
@@ -5290,8 +5300,7 @@ function tokenRoleOf(name, roles) {
                 for (var vk in cprops) {
                   var cp = cprops[vk];
                   if (!cp || cp.type !== 'VARIANT') continue;
-                  var vv = String(cp.value);
-                  if (lintDisabledValue.test(vv) || (/disabled|inactive/i.test(vk) && /^(true|yes|on)$/i.test(vv))) return true;
+                  if (readState(vk, String(cp.value)).states.indexOf('disabled') !== -1) return true;
                 }
               }
             }
@@ -6067,8 +6076,7 @@ function tokenRoleOf(name, roles) {
               for (var dci = 0; dci < csChildren.length && !truncated; dci++) {
                 var dcVariant = csChildren[dci];
                 try {
-                  var dcName = dcVariant.name || '';
-                  if (/(disabled|inactive)/i.test(dcName)) {
+                  if (statesOf(dcVariant).indexOf('disabled') !== -1) {
                     // Check if disabled variant has tooltip, helper text, or descriptive child
                     var hasContextChild = false;
                     try {
@@ -6702,16 +6710,11 @@ function tokenRoleOf(name, roles) {
         if (!isInteractive) isPresentational = true;
       }
 
+      // What a variant that shows a state is compared with
+      var neutralFor = isComponentSet ? neutralFinder(componentSet) : null;
+
       // 1. Coverage analysis — adapts to component classification
-      var stateKeywords = {
-        'default': /(default|rest|idle|normal|base)/i,
-        'hover': /(hover|hovered)/i,
-        'focus': /(focus|focused)/i,
-        'disabled': /(disabled|inactive)/i,
-        'error': /(error|invalid|danger)/i,
-        'active': /(active|pressed|selected)/i,
-        'loading': /(loading|spinner)/i
-      };
+      var coverageStates = ['default', 'hover', 'focus', 'disabled', 'error', 'active', 'loading'];
 
       var coveredCount = 0;
       var totalStates = 0;
@@ -6724,23 +6727,19 @@ function tokenRoleOf(name, roles) {
       if (isInteractive) {
         // Interactive components: check for interaction states
         coverageLabel = 'interactive-states';
-        for (var sk in stateKeywords) {
-          statesCovered[sk] = false;
-          statesFound[sk] = null;
-        }
-        for (var vi = 0; vi < variants.length; vi++) {
-          var vName = variants[vi].name;
-          for (var sk2 in stateKeywords) {
-            if (stateKeywords[sk2].test(vName)) {
-              statesCovered[sk2] = true;
-              if (!statesFound[sk2]) statesFound[sk2] = vName;
-            }
+        coverageStates.forEach(function(state) {
+          var showing;
+          if (state === 'default') {
+            // The variant that people see at rest, or the component itself
+            showing = isComponentSet ? neutralFor(componentSet.defaultVariant) : componentSet;
+          } else {
+            showing = variants.find(function(variant) {
+              return (isComponentSet ? statesOf(variant) : readWords(wordsIn(variant.name), false).states).indexOf(state) !== -1;
+            });
           }
-        }
-        if (variantCount === 1 && !statesCovered['default']) {
-          statesCovered['default'] = true;
-          statesFound['default'] = variants[0].name;
-        }
+          statesCovered[state] = !!showing;
+          statesFound[state] = showing ? showing.name : null;
+        });
         for (var sk3 in statesCovered) {
           totalStates++;
           if (statesCovered[sk3]) {
@@ -6783,7 +6782,7 @@ function tokenRoleOf(name, roles) {
       if (statesCovered['focus'] && isComponentSet) {
         focusAnalysis.hasVariant = true;
         for (var fvi = 0; fvi < variants.length; fvi++) {
-          if (/(focus|focused)/i.test(variants[fvi].name)) {
+          if (statesOf(variants[fvi]).indexOf('focus') !== -1) {
             var focusNode = variants[fvi];
             // Check for stroke (focus ring)
             var fStroke = auditGetStrokeColor(focusNode);
@@ -6822,7 +6821,6 @@ function tokenRoleOf(name, roles) {
       var colorDifferentiation = { issues: [], checked: 0 };
       if (isComponentSet) {
         var comparedStates = ['error', 'warning', 'success', 'disabled', 'active'];
-        var neutralFor = neutralFinder(componentSet);
         var notCompared = [];
         variants.forEach(function(variant) {
           var state = statesOf(variant).find(function(shown) { return comparedStates.indexOf(shown) !== -1; });
