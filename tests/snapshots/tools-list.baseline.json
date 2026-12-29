@@ -1486,7 +1486,7 @@
   },
   {
     "name": "figma_set_description",
-    "description": "Set the description text on a component or component set. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting. The reply has the markdown as Figma kept it, and a warning when that differs from what was sent.",
+    "description": "Set the description text on a component or component set. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting. The reply has the markdown as Figma kept it, and a warning when that says something else than what was sent.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

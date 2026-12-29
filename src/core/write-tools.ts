@@ -1893,7 +1893,7 @@ After instantiating components, use figma_take_screenshot to verify the result l
 	server.registerTool(
 		"figma_set_description",
 		{
-			description: "Set the description text on a component or component set. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting. The reply has the markdown as Figma kept it, and a warning when that differs from what was sent.",
+			description: "Set the description text on a component or component set. Descriptions appear in Dev Mode and help document design intent. Supports plain text and markdown formatting. The reply has the markdown as Figma kept it, and a warning when that says something else than what was sent.",
 			inputSchema: z.object({
 				nodeId: z
 					.string()
@@ -3043,8 +3043,14 @@ for (const key of Object.keys(propertyValues)) {
 }
 
 // Determine grid structure: columns = last property (usually State), rows = other properties
+if (propertyOrder.length === 0) {
+	return { error: 'The variants of "' + csOriginalName + '" have no names like "State=Hover", so there is nothing to arrange them by, and nothing was changed.' };
+}
+if (columnProperty && !propertyOrder.includes(columnProperty)) {
+	return { error: '"' + csOriginalName + '" has no property "' + columnProperty + '", so nothing was changed. Its properties: ' + propertyOrder.join(", ") + "." };
+}
 const columnProp = columnProperty || propertyOrder[propertyOrder.length - 1];
-const columnValues = propertyValues[columnProp] || [];
+const columnValues = propertyValues[columnProp];
 const rowProps = propertyOrder.filter(p => p !== columnProp);
 
 // Generate all row combinations

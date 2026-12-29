@@ -1779,7 +1779,7 @@ figma_arrange_component_set({
 - `options` (optional): Layout options
   - `gap`: Gap between grid cells (default: 24)
   - `cellPadding`: Padding inside each cell (default: 20)
-  - `columnProperty`: Property to use for columns (default: auto-detect, usually "State")
+  - `columnProperty`: Property to use for columns (default: auto-detect, usually "State"). One that the set doesn't have is refused, and nothing changes.
 
 **Returns:**
 - Arranged component set with:

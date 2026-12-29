@@ -588,6 +588,18 @@ describe("figma_arrange_component_set and the default variant", () => {
 		});
 	});
 
+	it.each<[string, string[], string | undefined, string]>([
+		["a column property the set doesn't have", VARIANTS, "state", '"Button" has no property "state", so nothing was changed. Its properties: Size, State.'],
+		["one that every object has", VARIANTS, "constructor", '"Button" has no property "constructor", so nothing was changed. Its properties: Size, State.'],
+		["names without properties", ["Blue", "Red"], undefined, 'The variants of "Button" have no names like "State=Hover", so there is nothing to arrange them by, and nothing was changed.'],
+	])("%s: refused, with everything left as it was", async (_what, names, columnProperty, error) => {
+		const { fake, set } = setWith(names);
+		const before = [positions(set), set.width, set.height];
+		expect(await arrange(fake, { componentSetId: set.id, options: { columnProperty } })).toEqual({ error });
+		expect([positions(set), set.width, set.height]).toEqual(before);
+		expect(containersAround(set)).toEqual([]);
+	});
+
 	it("names without a space after the comma are read too", async () => {
 		const { fake, set } = setWith(["Size=S,State=Hover", "Size=S,State=Rest"]);
 		expect((await arrange(fake, { componentSetId: set.id })).grid).toMatchObject({ rows: 1, columnValues: ["Rest", "Hover"], rowProperties: ["Size"] });
