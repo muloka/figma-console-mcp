@@ -222,6 +222,25 @@ describe("whole-word names, and disabled states (WCAG 1.4.3, 1.4.11)", () => {
 		expect(found[0].id).toBe(set.children[0].children[0].id);
 	});
 
+	it.each<[string, Record<string, string>, boolean]>([
+		["an icon that shows something disabled", { State: "Enabled", Icon: "Disabled bell" }, false],
+		["a value that only mentions it", { Kind: "Show disabled rows" }, false],
+		["a state in more than one word", { State: "Disabled (no icon)" }, true],
+		["a status", { Status: "Not enabled" }, true],
+		["a single word on any property", { Kind: "Inactive" }, true],
+		["a property that's off", { Size: "Extra large", Enabled: "False" }, true],
+	])("which values can say that a control is disabled: %s", async (_what, values, exempt) => {
+		const name = Object.entries(values).map((pair) => pair.join("=")).join(", ");
+		const variant = node(name, { type: "COMPONENT", w: 120, h: 40, fills: solid("#131311"), children: [label("#4A4945")] });
+		const set = node("Input", { type: "COMPONENT_SET", w: 300, h: 100, fills: solid("#131311"), children: [variant] });
+		const componentProperties = Object.fromEntries(Object.entries(values).map(([property, value]) => [property, { type: "VARIANT", value }]));
+		const instance = node("Input", { type: "INSTANCE", w: 200, h: 40, fills: solid("#1D1D1A"), componentProperties, children: [label("#4A4945")] });
+		for (const root of [set, node("Page", { fills: solid("#131311"), w: 400, h: 200, children: [instance] })]) {
+			expect((await lint(root)).by["wcag-contrast"] ?? []).toHaveLength(exempt ? 0 : 1);
+		}
+		expect((await lint(set, { rules: ["wcag-disabled-no-context"] })).by["wcag-disabled-no-context"] ?? []).toHaveLength(exempt ? 1 : 0);
+	});
+
 	it("Disabled=true in a variant name counts", async () => {
 		const variant = node("Size=Sm, Disabled=true", { type: "COMPONENT", w: 120, h: 40, fills: solid("#131311"), children: [label("#4A4945")] });
 		const set = node("Input", { type: "COMPONENT_SET", w: 300, h: 100, fills: solid("#131311"), children: [variant] });
@@ -328,6 +347,40 @@ describe("focus indicator (WCAG 2.4.7)", () => {
 		const found = by["wcag-focus-indicator"] ?? [];
 		expect(found.map((f: any) => f.issue)).toEqual(["no-visible-indicator"]);
 		expect(found[0].name).toBe("Checkbox / Focus=True, Size=Lg");
+	});
+
+	it("a Focus=True variant with the ring that Focus=False has too is flagged, and compared with that one", async () => {
+		const v = (focus: string, size: string) => node(`Focus=${focus}, Size=${size}`, { type: "COMPONENT", w: 26, h: 26, children: [ring()] });
+		const { by } = await lintSet([v("False", "Sm"), v("False", "Lg"), v("True", "Lg")]);
+		expect(by["wcag-focus-indicator"]).toMatchObject([{ name: "Checkbox / Focus=True, Size=Lg", issue: "no-visible-indicator", suggestion: expect.stringContaining('the same as "Focus=False, Size=Lg"') }]);
+	});
+
+	it.each([
+		["State=Focus, Error=True", "State=Default, Error=True"],
+		["State=Focus, Error=True", "State=None, Error=True"],
+		["Focus=True, State=Error", "Focus=False, State=Error"],
+	])("%s is compared with %s: the red border isn't a focus ring", async (focus, same) => {
+		const red = (name: string) => node(name, { type: "COMPONENT", w: 26, h: 26, strokes: solid("#FF0000") });
+		const rest = node("State=Default, Error=False", { type: "COMPONENT", w: 26, h: 26 });
+		const { by } = await lintSet([rest, red(same), red(focus)]);
+		expect(by["wcag-focus-indicator"]).toMatchObject([{ issue: "no-visible-indicator", suggestion: expect.stringContaining(`"${same}"`) }]);
+	});
+
+	it("without the same variant at rest, it's the closest resting one", async () => {
+		const v = (name: string) => node(name, { type: "COMPONENT", w: 26, h: 26, children: [ring()] });
+		const { by } = await lintSet([v("State=Default, Size=Sm"), v("State=Hover, Size=Lg"), v("State=Focus, Size=Lg")]);
+		expect(by["wcag-focus-indicator"]).toMatchObject([{ suggestion: expect.stringContaining('"State=Default, Size=Sm"') }]);
+	});
+
+	it("a ring that's as good as invisible doesn't count, and one after 500 layers does", async () => {
+		const layers = Array.from({ length: 500 }, (_, i) => node(`Row ${i}`));
+		const shadow = (a: number) => [{ type: "DROP_SHADOW", visible: true, color: { r: 0, g: 0, b: 0, a } }];
+		const flagged = async (...children: any[]) =>
+			((await lintSet([variant("Default", false), node("State=Focus", { type: "COMPONENT", w: 26, h: 26, children })])).by["wcag-focus-indicator"] ?? []).length;
+		expect(await flagged(node("Ring", { more: { opacity: 0.05 }, children: [ring()] }))).toBe(1);
+		expect(await flagged(node("Ring", { effects: shadow(0.05) }))).toBe(1);
+		expect(await flagged(node("Ring", { effects: shadow(0.2), more: { opacity: 0.5 } }))).toBe(0);
+		expect(await flagged(...layers, ring())).toBe(0);
 	});
 
 	it("State=Focus Visible counts as a focus variant", async () => {

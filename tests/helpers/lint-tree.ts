@@ -73,6 +73,8 @@ export function node(name: string, o: NodeOptions = {}): any {
 		c.parent = n;
 		n.children.push(c);
 	}
+	// Figma's own is the top-left one. A test that needs another sets it.
+	if (n.type === "COMPONENT_SET") n.defaultVariant ??= n.children[0];
 	if (n.type !== "TEXT") {
 		const find = (from: any, cb: (m: any) => boolean): any => {
 			for (const c of from.children ?? []) {

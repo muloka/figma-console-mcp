@@ -894,6 +894,10 @@ describe("the accessibility checks compare with a neutral variant", () => {
 			expect(await focusOf({ on: [icon()] }, { on: [icon()] })).toEqual(none);
 			expect(await focusOf({ on: [ring()] }, { on: [ring()] })).toEqual(none);
 		});
+		it("nor is what the same variant without focus shows", async () => {
+			const red = { on: [ring({ strokes: solid("#FF0000") })] };
+			expect(await focusOf(red, red, ["State=Default, Error=True", "State=Focus, Error=True"])).toEqual(none);
+		});
 		it("one that gets thicker or changes color is", async () => {
 			for (const now of [ring({ strokeWeight: 4 }), ring({ strokes: solid("#000000") })]) {
 				expect(await focusOf({ on: [ring()] }, { on: [now] })).toMatchObject({ hasVisibleIndicator: true, details: expect.stringContaining('"Focus ring"') });

@@ -958,6 +958,23 @@ function statesOf(variant, counts) {
   });
 }
 
+// Whether a property gives the state by its name.
+function isStateProperty(property) {
+  return /^(state|status|interaction)$/i.test(property);
+}
+
+// Whether a value says that a control is disabled, and not that something in it is:
+// "Icon=Disabled bell" shows a control's icon. So it has to be on a property for the
+// state or be a single word, as in Kind=Disabled and Disabled=True.
+function saysDisabled(property, value) {
+  if (!isStateProperty(property) && wordsIn(value).filter(Boolean).length > 1) return false;
+  return readState(property, value).states.indexOf('disabled') !== -1;
+}
+
+function isDisabledVariant(variant) {
+  return Array.from(variantValues(variant.name) || []).some(function(pair) { return saysDisabled(pair[0], pair[1]); });
+}
+
 // Whether one of a variant's values says that it's the plain one, as in State=Rest
 // or Error=False.
 function saysNeutral(variant, counts) {
@@ -989,9 +1006,7 @@ function neutralFinder(set, counts) {
 // Status=Success says what kind it is.
 function stateProperties(set) {
   var values = set.children.map(function(variant) { return variantValues(variant.name) || new Map(); });
-  var named = Array.from((variantValues(set.defaultVariant.name) || new Map()).keys()).filter(function(property) {
-    return /^(state|status|interaction)$/i.test(property);
-  });
+  var named = Array.from((variantValues(set.defaultVariant.name) || new Map()).keys()).filter(isStateProperty);
   var resting = named.filter(function(property) {
     return values.some(function(its) { return its.has(property) && readState(property, its.get(property)).plain; });
   });
@@ -1014,6 +1029,25 @@ function restingFinder(set) {
     // One that's at rest itself goes with the plain one, when the set has that too
     return resting && resting.id === variant.id ? neutralFor(variant) || variant : resting;
   };
+}
+
+// What to compare a variant that shows focus with: the one that's the same in all but
+// that, such as "State=Default, Error=True" for "State=Focus, Error=True". When there's
+// none, it's the closest one at rest, or null.
+function unfocused(set, variant) {
+  var values = Array.from(variantValues(variant.name) || []);
+  var same = set.children.find(function(other) {
+    var theirs = variantValues(other.name);
+    if (!theirs || !values.every(function(pair) { return theirs.has(pair[0]); })) return false;
+    var differ = values.filter(function(pair) { return theirs.get(pair[0]) !== pair[1]; });
+    return differ.length > 0 && differ.every(function(pair) {
+      var value = theirs.get(pair[0]);
+      return readState(pair[0], pair[1]).states.indexOf('focus') !== -1 && (/^none$/i.test(value) || readState(pair[0], value).plain);
+    });
+  });
+  if (same) return same;
+  var resting = restingFinder(set)(variant);
+  return resting && resting.id !== variant.id ? resting : null;
 }
 
 // The name for a copy of variant in set, from the one that was asked for, in the
@@ -1048,10 +1082,10 @@ function newVariantName(variant, set, asked) {
 function focusMarks(variant) {
   var marks = [];
   var queue = [{ layer: variant, path: '' }];
-  for (var i = 0; i < queue.length && i < 400; i++) {
+  for (var i = 0; i < queue.length; i++) {
     var layer = queue[i].layer;
     var path = queue[i].path;
-    if (layer.visible === false) continue;
+    if (layer.visible === false || layer.opacity < 0.1) continue;
     try {
       var strokes = layer.strokes || [];
       var weight = typeof layer.strokeWeight === 'number' ? layer.strokeWeight : 1;
@@ -1067,7 +1101,7 @@ function focusMarks(variant) {
     } catch (e) { /* mixed */ }
     try {
       (layer.effects || []).forEach(function(effect) {
-        if (effect.visible === false || (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW')) return;
+        if (effect.visible === false || (effect.color && effect.color.a < 0.1) || (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW')) return;
         marks.push({ kind: effect.type.toLowerCase().replace('_', ' '), layer: layer, color: null, key: path + '|effect|' + effect.type + '|' + (effect.spread || 0) });
       });
     } catch (e) { /* skip */ }
@@ -5523,7 +5557,7 @@ function tokenRoleOf(name, roles) {
         var p = node;
         while (p && p.type !== 'PAGE') {
           try {
-            if (isVariant(p) && statesOf(p).indexOf('disabled') !== -1) return true;
+            if (isVariant(p) && isDisabledVariant(p)) return true;
           } catch (e) { /* skip */ }
           try {
             if (p.type === 'INSTANCE') {
@@ -5532,7 +5566,7 @@ function tokenRoleOf(name, roles) {
                 for (var vk in cprops) {
                   var cp = cprops[vk];
                   if (!cp || cp.type !== 'VARIANT') continue;
-                  if (readState(vk, String(cp.value)).states.indexOf('disabled') !== -1) return true;
+                  if (saysDisabled(vk, String(cp.value))) return true;
                 }
               }
             }
@@ -6024,16 +6058,9 @@ function tokenRoleOf(name, roles) {
                   totalFindings++;
                 } else { truncated = true; }
               } else {
-                var byName = {};
-                for (var bi = 0; bi < csVariants.length; bi++) byName[csVariants[bi].name.toLowerCase()] = csVariants[bi];
                 for (var fi = 0; fi < focusVariants.length; fi++) {
                   var fv = focusVariants[fi];
-                  var counterpart = null;
-                  var restWords = ['default', 'rest', 'enabled', 'idle', 'normal', 'none', 'off'];
-                  for (var rw = 0; rw < restWords.length && !counterpart; rw++) {
-                    var candidateName = fv.name.toLowerCase().replace(/focus(ed)?(-visible)?/i, restWords[rw]);
-                    if (byName[candidateName] && byName[candidateName] !== fv) counterpart = byName[candidateName];
-                  }
+                  var counterpart = unfocused(node, fv);
                   var alsoAtRest = counterpart ? focusMarks(counterpart).map(function(mark) { return mark.key; }) : [];
                   if (focusMarks(fv).every(function(mark) { return alsoAtRest.indexOf(mark.key) !== -1; })) {
                     if (totalFindings < maxFindings) {
@@ -6270,7 +6297,7 @@ function tokenRoleOf(name, roles) {
               for (var dci = 0; dci < csChildren.length && !truncated; dci++) {
                 var dcVariant = csChildren[dci];
                 try {
-                  if (statesOf(dcVariant).indexOf('disabled') !== -1) {
+                  if (isDisabledVariant(dcVariant)) {
                     // Check if disabled variant has tooltip, helper text, or descriptive child
                     var hasContextChild = false;
                     try {
@@ -7087,7 +7114,7 @@ function tokenRoleOf(name, roles) {
           if (statesOf(variants[fvi]).indexOf('focus') !== -1) {
             var focusNode = variants[fvi];
             var marks = focusMarks(focusNode);
-            var atRest = restingFinder(componentSet)(focusNode);
+            var atRest = unfocused(componentSet, focusNode);
             var alsoAtRest = atRest ? focusMarks(atRest).map(function(mark) { return mark.key; }) : [];
             // What only focus shows, a border before a shadow. Or else one on the variant itself.
             var best = function(list) { return list.find(function(mark) { return mark.color; }) || list[0]; };
