@@ -5,6 +5,7 @@
  * schema validation, error handling, WCAG calculations,
  * and new WCAG 2.2 accessibility rules (Phase 1).
  */
+import { LINT_RULES, OPT_IN_LINT_RULES } from '../src/core/lint-rules';
 
 describe('figma_lint_design', () => {
 	// ========================================================================
@@ -68,17 +69,6 @@ describe('figma_lint_design', () => {
 	// ========================================================================
 
 	describe('rule groups', () => {
-		const ALL_RULES = [
-			'wcag-contrast', 'wcag-text-size', 'wcag-target-size', 'wcag-line-height',
-			'wcag-non-text-contrast', 'wcag-color-only', 'wcag-focus-indicator',
-			'wcag-letter-spacing', 'wcag-paragraph-spacing', 'wcag-image-alt',
-			'wcag-heading-hierarchy', 'wcag-reflow', 'wcag-reading-order',
-			'wcag-disabled-no-context',
-			'token-misuse',
-			'hardcoded-color', 'no-text-style', 'default-name', 'detached-component',
-			'no-autolayout', 'empty-container',
-		];
-
 		// 'wcag' group = genuine WCAG conformance criteria only. Readability "best practice"
 		// checks (text size, line/letter/paragraph spacing) were decoupled into their own
 		// opt-in group so a conformance audit (rules: ['wcag']) is not polluted by them.
@@ -92,10 +82,6 @@ describe('figma_lint_design', () => {
 		const BEST_PRACTICE_RULES = ['wcag-text-size', 'wcag-line-height', 'wcag-letter-spacing', 'wcag-paragraph-spacing', 'wcag-disabled-no-context'];
 		const DESIGN_SYSTEM_RULES = ['hardcoded-color', 'no-text-style', 'default-name', 'detached-component', 'token-misuse'];
 		const LAYOUT_RULES = ['no-autolayout', 'empty-container'];
-
-		it('should have 21 rules total', () => {
-			expect(ALL_RULES).toHaveLength(21);
-		});
 
 		it('should have 9 WCAG conformance rules (best-practice hints decoupled)', () => {
 			expect(WCAG_RULES).toHaveLength(9);
@@ -121,9 +107,9 @@ describe('figma_lint_design', () => {
 			expect(LAYOUT_RULES).toHaveLength(2);
 		});
 
-		it('should cover all rules across groups', () => {
-			const combined = [...WCAG_RULES, ...BEST_PRACTICE_RULES, ...DESIGN_SYSTEM_RULES, ...LAYOUT_RULES];
-			expect(combined.sort()).toEqual(ALL_RULES.sort());
+		it('should cover all rules across groups, except the two that only run by name or with all', () => {
+			const combined = [...WCAG_RULES, ...BEST_PRACTICE_RULES, ...DESIGN_SYSTEM_RULES, ...LAYOUT_RULES, ...OPT_IN_LINT_RULES];
+			expect(combined.sort()).toEqual([...LINT_RULES].sort());
 		});
 
 		it('should keep the 7 structural Phase 1 rules in the WCAG conformance group', () => {
@@ -164,6 +150,8 @@ describe('figma_lint_design', () => {
 			'detached-component': 'warning',
 			'no-autolayout': 'warning',
 			'empty-container': 'info',
+			'hardcoded-stroke-color': 'warning',
+			'unbound-dimension': 'warning',
 		};
 
 		it('should have 5 critical rules', () => {
@@ -171,9 +159,9 @@ describe('figma_lint_design', () => {
 			expect(critical).toHaveLength(5);
 		});
 
-		it('should have 12 warning rules', () => {
+		it('should have 14 warning rules', () => {
 			const warnings = Object.entries(SEVERITY_MAP).filter(([, s]) => s === 'warning');
-			expect(warnings).toHaveLength(12);
+			expect(warnings).toHaveLength(14);
 		});
 
 		it('should have 4 info rules', () => {

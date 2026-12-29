@@ -6,10 +6,11 @@
  * it, so a new server talks to an old plugin for a while. An old plugin runs
  * what it knows of a command and says nothing about the rest.
  *
- * Imports only plugin-name.ts, so the tool wrappers can use it without the
- * WebSocket server.
+ * Imports only plugin-name.ts and lint-rules.ts, so the tool wrappers can use
+ * it without the WebSocket server.
  */
 
+import { OPT_IN_LINT_RULES } from "./lint-rules.js";
 import { PLUGIN_NAME, pluginUpdateHint } from "./plugin-name.js";
 
 export interface PluginMinimum {
@@ -29,6 +30,14 @@ export interface PluginMinimum {
  * stops people from working until they re-import.
  */
 export const PLUGIN_MINIMUMS: readonly PluginMinimum[] = [
+	{
+		// Before the row for tokenRoles, which would name the lower revision.
+		method: "LINT_DESIGN",
+		needs: 5,
+		// An older one skips a rule it doesn't know, so the lint reads as clean.
+		what: `The lint rules ${OPT_IN_LINT_RULES.join(" and ")} need`,
+		when: (params) => Array.isArray(params.rules) && OPT_IN_LINT_RULES.some((rule) => (params.rules as unknown[]).includes(rule)),
+	},
 	{
 		method: "LINT_DESIGN",
 		needs: 4,

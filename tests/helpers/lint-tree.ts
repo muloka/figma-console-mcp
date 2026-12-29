@@ -41,6 +41,8 @@ export interface NodeOptions {
 	fontWeight?: number | symbol;
 	componentProperties?: Record<string, unknown>;
 	children?: any[];
+	/** Any other property, such as `layoutMode`. */
+	more?: Record<string, unknown>;
 }
 
 export function node(name: string, o: NodeOptions = {}): any {
@@ -66,6 +68,7 @@ export function node(name: string, o: NodeOptions = {}): any {
 	if (o.strokeWeight !== undefined) n.strokeWeight = o.strokeWeight;
 	for (const field of ["description", "fontSize", "fontWeight"] as const) if (o[field] !== undefined) n[field] = o[field];
 	if (o.componentProperties !== undefined) n.componentProperties = o.componentProperties;
+	Object.assign(n, o.more);
 	for (const c of o.children ?? []) {
 		c.parent = n;
 		n.children.push(c);

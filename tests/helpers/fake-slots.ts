@@ -64,6 +64,8 @@ export function fakeSlots() {
 		y = 0;
 		characters = "";
 		visible = true;
+		/** An instance's own changes. Nothing here fills it. */
+		overrides: Array<{ id: string; overriddenFields: string[] }> = [];
 		fontName: unknown = { family: "Inter", style: "Regular" };
 		private label: string;
 

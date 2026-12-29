@@ -70,6 +70,11 @@ describe("pluginTooOldMessage", () => {
 		expect(text).toMatch(/^Setting a variable's scopes needs revision 4 of the /);
 	});
 
+	it("names the lint rules an older plugin would skip, before the word lists it does know", () => {
+		const text = pluginTooOldMessage("LINT_DESIGN", { rules: ["unbound-dimension"], tokenRolesGiven: true }, { fileName: "Design", forkPluginRevision: 3 }, MANIFEST);
+		expect(text).toMatch(/^The lint rules hardcoded-stroke-color and unbound-dimension need revision 5 of the /);
+	});
+
 	it.each([null, undefined])("a plugin that reports no revision (%s) counts as 0, and is told to remove the old entry", (revision) => {
 		const text = pluginTooOldMessage("LINT_DESIGN", { tokenRolesGiven: true }, { fileName: "Design", forkPluginRevision: revision }, MANIFEST);
 		expect(text).toContain('the one running in "Design" is revision 0 (it reports none), so nothing was sent.');
@@ -98,6 +103,8 @@ const REVISIONS: Revision[] = [null, 3, 4, 5];
 /** A name, the command, and the first revision that carries it out. */
 const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
 	["LINT_DESIGN with the caller's own lists", "LINT_DESIGN", OWN_LISTS, 4],
+	["LINT_DESIGN with hardcoded-stroke-color", "LINT_DESIGN", { rules: ["wcag", "hardcoded-stroke-color"] }, 5],
+	["LINT_DESIGN with unbound-dimension and the caller's own lists", "LINT_DESIGN", { rules: ["unbound-dimension"], ...OWN_LISTS }, 5],
 	["UPDATE_VARIABLE with scopes", "UPDATE_VARIABLE", { variableId: "V:1", scopes: ["OPACITY"] }, 4],
 	["UPDATE_VARIABLE with scopes: []", "UPDATE_VARIABLE", { variableId: "V:1", scopes: [] }, 4],
 	["CREATE_SLOT", "CREATE_SLOT", { nodeId: "1:2" }, 5],
@@ -117,6 +124,7 @@ const HAS_MINIMUM: Array<[string, string, Record<string, unknown>, number]> = [
 ];
 const ALWAYS_SENT: Array<[string, string, Record<string, unknown>]> = [
 	["LINT_DESIGN with the default lists", "LINT_DESIGN", { tokenRoles: { background: ["bg"], foreground: [], neither: [] } }],
+	["LINT_DESIGN with all", "LINT_DESIGN", { rules: ["all"] }],
 	["UPDATE_VARIABLE without scopes", "UPDATE_VARIABLE", { variableId: "V:1", modeId: "1:0", value: 1 }],
 	["RENAME_NODE", "RENAME_NODE", { nodeId: "1:2", newName: "x" }],
 	["EXECUTE_CODE", "EXECUTE_CODE", { code: "return 1" }],

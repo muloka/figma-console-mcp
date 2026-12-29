@@ -5125,7 +5125,8 @@ function tokenRoleOf(name, roles) {
         'wcag-heading-hierarchy', 'wcag-reflow', 'wcag-reading-order',
         'wcag-disabled-no-context', 'token-misuse',
         'hardcoded-color', 'no-text-style', 'default-name', 'detached-component',
-        'no-autolayout', 'empty-container'
+        'no-autolayout', 'empty-container',
+        'hardcoded-stroke-color', 'unbound-dimension'
       ];
 
       var ruleGroups = {
@@ -5152,6 +5153,8 @@ function tokenRoleOf(name, roles) {
         ],
         'design-system': ['hardcoded-color', 'no-text-style', 'default-name', 'detached-component', 'token-misuse'],
         'layout': ['no-autolayout', 'empty-container']
+        // 'hardcoded-stroke-color' and 'unbound-dimension' are in 'all' alone: a file
+        // without spacing or border variables would get a finding on most layers.
       };
 
       var severityMap = {
@@ -5175,7 +5178,9 @@ function tokenRoleOf(name, roles) {
         'default-name': 'warning',
         'detached-component': 'warning',
         'no-autolayout': 'warning',
-        'empty-container': 'info'
+        'empty-container': 'info',
+        'hardcoded-stroke-color': 'warning',
+        'unbound-dimension': 'warning'
       };
 
       // WCAG conformance level per rule — lets teams filter by target level (AA vs AAA)
@@ -5200,7 +5205,9 @@ function tokenRoleOf(name, roles) {
         'default-name': 'design-system',
         'detached-component': 'design-system',
         'no-autolayout': 'design-system',
-        'empty-container': 'design-system'
+        'empty-container': 'design-system',
+        'hardcoded-stroke-color': 'design-system',
+        'unbound-dimension': 'design-system'
       };
 
       var ruleDescriptions = {
@@ -5224,7 +5231,9 @@ function tokenRoleOf(name, roles) {
         'default-name': 'Node has a default Figma name (e.g., "Frame 1")',
         'detached-component': 'Frame uses component naming convention but is not a component or instance',
         'no-autolayout': 'Frame with multiple children does not use auto-layout',
-        'empty-container': 'Frame has no children'
+        'empty-container': 'Frame has no children',
+        'hardcoded-stroke-color': 'Stroke color is not bound to a variable or style',
+        'unbound-dimension': 'Padding, item spacing, corner radius or stroke weight is a typed-in number, not bound to a variable. values has each one.'
       };
 
       var defaultNameRegex = /^(Frame|Rectangle|Ellipse|Line|Text|Group|Component|Instance|Vector|Polygon|Star|Section)(\s+\d+)?$/;
@@ -6366,6 +6375,119 @@ function tokenRoleOf(name, roles) {
             } else { truncated = true; }
           }
         }
+      }
+
+      // ---- Strokes and dimensions without a variable ----
+      // Both rules have a walk of their own, after everything else: with 'all' they could
+      // fill the limit by themselves, and the other rules' findings come first.
+      var ubRules = ['hardcoded-stroke-color', 'unbound-dimension'].filter(function(rule) { return activeRuleSet[rule]; });
+      if (!tmHasVariables) {
+        ubRules.forEach(function(rule) {
+          skippedRules.push({ rule: rule, reason: "FigJam has no variables, so there's nothing to bind here." });
+        });
+        ubRules = [];
+      }
+
+      function ubAdd(rule, finding) {
+        if (totalFindings < maxFindings) {
+          findings[rule].push(finding);
+          totalFindings++;
+        } else {
+          truncated = true;
+        }
+      }
+
+      // What was changed in the instance that a layer is a copy in, as a Map from layer ID
+      // to fields, or null for a layer that's no copy. The rest comes from the main
+      // component, and is reported there. around is the same for the layer around it.
+      function ubChangesAt(node, around) {
+        // What was put into an instance's slot is nobody's copy. Its ID has no "I", or
+        // starts with the slot's.
+        var own = node.id.charAt(0) !== 'I' || (node.parent.type !== 'INSTANCE' && node.id.indexOf(node.parent.id + ';') === 0);
+        if (!own && around) return around;
+        if (node.type !== 'INSTANCE') return null;
+        try {
+          return new Map(node.overrides.map(function(change) { return [change.id, change.overriddenFields]; }));
+        } catch (e) {
+          return new Map();
+        }
+      }
+
+      function ubCheck(node, type, changes) {
+        var bound = node.boundVariables || {};
+        var changed = changes && (changes.get(node.id) || []);
+        function isOwn(names) {
+          return !changed || names.some(function(name) { return changed.indexOf(name) !== -1; });
+        }
+
+        // A new layer has a stroke weight and no stroke, so only what's drawn counts.
+        var sides = 'strokeTopWeight' in node ? ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'] : null;
+        var strokes = (sides || ['strokeWeight']).every(function(side) { return node[side] === 0; }) ? [] : (node.strokes || []).filter(function(paint) {
+          return paint.visible !== false && lintPaintAlpha(paint) > 0;
+        });
+        if (activeRuleSet['hardcoded-stroke-color'] && !node.strokeStyleId && isOwn(['strokes', 'strokeStyleId'])) {
+          var typed = strokes.find(function(paint) { return paint.type === 'SOLID' && !(paint.boundVariables && paint.boundVariables.color); });
+          if (typed) ubAdd('hardcoded-stroke-color', { id: node.id, name: node.name, color: lintRgbToHex(typed.color.r, typed.color.g, typed.color.b) });
+        }
+
+        // An icon is drawn with these four, and its weights and radii are part of the drawing.
+        if (!activeRuleSet['unbound-dimension'] || /^(VECTOR|BOOLEAN_OPERATION|STAR|POLYGON)$/.test(type)) return;
+        var values = {};
+        function take(field, whole) {
+          // The typings spell one of the fields a change is listed under stokeTopWeight.
+          if (typeof node[field] !== 'number' || bound[field] || !isOwn([field, whole, field.replace('stroke', 'stoke')])) return;
+          var value = Math.round(node[field] * 100) / 100;
+          if (value !== 0) values[field] = value;
+        }
+        // Figma binds a radius on the four corners and a stroke weight on the four sides, and
+        // on a layer without those under its own name. Four typed-in ones that are the same
+        // are one value.
+        function takeWhole(whole, parts) {
+          if (!parts) return take(whole, whole);
+          parts.forEach(function(part) { take(part, whole); });
+          var value = values[parts[0]];
+          if (value === undefined || parts.some(function(part) { return values[part] !== value; })) return;
+          parts.forEach(function(part) { delete values[part]; });
+          values[whole] = value;
+        }
+        if (node.layoutMode && node.layoutMode !== 'NONE') {
+          ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].forEach(function(field) { take(field, field); });
+          // Automatic spacing doesn't use the number, and neither does a single layer.
+          var inFlow = liveChildren(node).filter(function(child) { return child.layoutPositioning !== 'ABSOLUTE'; });
+          if (node.layoutMode !== 'GRID' && !/^SPACE_/.test(node.primaryAxisAlignItems) && inFlow.length > 1) take('itemSpacing', 'itemSpacing');
+        }
+        takeWhole('cornerRadius', 'topLeftRadius' in node ? ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'] : null);
+        if (strokes.length > 0) takeWhole('strokeWeight', sides);
+        if (Object.keys(values).length > 0) ubAdd('unbound-dimension', { id: node.id, name: node.name, values: values });
+      }
+
+      function ubWalk(node, depth, changes) {
+        if (depth > maxDepth || truncated) return;
+        var children = [];
+        try {
+          var type = node.type;
+          children = liveChildren(node);
+          changes = ubChangesAt(node, changes);
+          // The dashed outline around a component set is Figma's.
+          if (type !== 'PAGE' && type !== 'SECTION' && type !== 'COMPONENT_SET') ubCheck(node, type, changes);
+        } catch (e) { /* a layer that can't be read */ }
+        children.forEach(function(child) { ubWalk(child, depth + 1, changes); });
+      }
+
+      if (ubRules.length > 0 && !truncated) {
+        // A lint can start inside an instance. When Figma can't say where, a copy has no changes.
+        var ubChanges = new Map();
+        try {
+          var ubAround = [];
+          for (var ubOuter = rootNode.parent; ubOuter && ubOuter.type !== 'PAGE'; ubOuter = ubOuter.parent) ubAround.unshift(ubOuter);
+          ubChanges = ubAround.reduce(function(changes, outer) { return ubChangesAt(outer, changes); }, null);
+        } catch (e) { /* a layer that can't be read */ }
+        ubWalk(rootNode, 0, ubChanges);
+      }
+      if (truncated) {
+        ubRules.filter(function(rule) { return findings[rule].length === 0; }).forEach(function(rule) {
+          skippedRules.push({ rule: rule, reason: 'The lint reached its limit of ' + maxFindings + ' findings before this rule found anything. Ask for the rule by itself, or raise maxFindings.' });
+        });
       }
 
       // ---- Build response ----

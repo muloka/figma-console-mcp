@@ -3889,13 +3889,14 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			"Note: line/paragraph spacing below 1.5x/2x is NOT a WCAG 1.4.12 failure — 1.4.12 requires supporting user spacing overrides without breaking (a code concern), not specific design values — so these are non-normative hints scoped to multi-line text only. " +
 			"Design system checks (5 rules): hardcoded colors, missing text styles, default names, detached components, and token misuse (a color variable whose name says one role, used for another: a bg, surface or container variable as a text fill, or a text or foreground variable as a frame's background). token-misuse reads the role from words anywhere in the variable's name; tokenRoles changes the word lists. " +
 			"Layout checks: missing auto-layout, empty containers. " +
-			"Default audit runs WCAG + design-system + layout (best-practice hints excluded). " +
+			"Two more rules run only when named in rules, or with ['all']: hardcoded-stroke-color (a stroke color with no variable or style) and unbound-dimension (padding, item spacing, corner radius and stroke weight with no variable). Both report an instance only for what was changed in it. " +
+			"Default audit runs WCAG + design-system + layout. " +
 			"Returns categorized findings with severity levels (critical/warning/info) and WCAG conformance level (a/aa/aaa/best-practice) so teams can filter by target level. " +
 			"Use natural language like 'check my design for accessibility issues' or 'lint this page'. " +
 			"Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeId: z.string().optional().describe("Node ID to lint (defaults to current page)"),
-				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (9 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing, disabled-no-context), ['all'] (everything incl. best-practice), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'wcag-focus-indicator', 'wcag-disabled-no-context']."),
+				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (9 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing, disabled-no-context), ['all'] (everything incl. best-practice and the two rules only 'all' has), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'unbound-dimension']."),
 				maxDepth: z.number().optional().describe("Maximum tree depth to traverse (default: 10)"),
 				maxFindings: z.number().optional().describe("Maximum findings before stopping (default: 100)"),
 				tokenRoles: z.object({
