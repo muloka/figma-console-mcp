@@ -23,3 +23,29 @@ function isDeletedNode(node) {
   }
 }
 `;
+
+/**
+ * `lookUpNode(id)`, for a script that works on a layer the caller named.
+ *
+ * After some resets of a slot, until the plugin is closed, Figma's look-up gives a
+ * removed node for a layer that's on the canvas, and its search the live one. The
+ * plugin's own look-up (lookUpNodeAsync in code.js) keeps the live ones, but a script
+ * can't see it: in Figma, a script gets none of the names in code.js. So this asks
+ * for each live layer by its ID: the one that gives the same removed node is it.
+ */
+export const LOOK_UP_NODE_SOURCE = `
+async function lookUpNode(id) {
+  const node = await figma.getNodeByIdAsync(id);
+  const inInstance = node && node.removed && /^I([^;]+);/.exec(id);
+  if (!inInstance) return node;
+  try {
+    const instance = await figma.getNodeByIdAsync(inInstance[1]);
+    const types = ['SLICE', 'FRAME', 'GROUP', 'INSTANCE', 'BOOLEAN_OPERATION', 'VECTOR', 'RECTANGLE', 'LINE', 'ELLIPSE', 'POLYGON', 'STAR', 'TEXT', 'SLOT'];
+    for (const layer of instance.findAllWithCriteria({ types })) {
+      const seen = await figma.getNodeByIdAsync(layer.id);
+      if (seen && seen.removed && seen.id === node.id) return layer;
+    }
+  } catch (error) {}
+  return node;
+}
+`;

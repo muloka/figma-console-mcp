@@ -1,13 +1,15 @@
+import { LOOK_UP_NODE_SOURCE } from "./deleted-node-script.js";
+
 /**
  * The script figma_get_selection sends for verbose details. It uses only
  * async lookups and never returns figma.mixed (a symbol the bridge cannot send).
  */
 export function buildSelectionDetailsScript(nodeIds: string[]): string {
-	return `var ids = ${JSON.stringify(nodeIds)};
+	return `${LOOK_UP_NODE_SOURCE}var ids = ${JSON.stringify(nodeIds)};
 var results = [];
 function clean(v) { return v === figma.mixed ? "MIXED" : v; }
 for (var i = 0; i < ids.length; i++) {
-	var node = await figma.getNodeByIdAsync(ids[i]);
+	var node = await lookUpNode(ids[i]);
 	if (!node) continue;
 	var info = { id: node.id, name: node.name, type: node.type };
 	if ('fills' in node) info.fills = clean(node.fills);

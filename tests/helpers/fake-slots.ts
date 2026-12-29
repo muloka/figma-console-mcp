@@ -22,7 +22,10 @@
  *   ID, they're dead, and what's in one of them throws when it's asked for its
  *   parent. What was read before the edit leaves no dead entry, and removing a
  *   layer clears its own. An object that a search gave stays live through later
- *   edits. (Not here: a write to such a layer clears its dead entry too.)
+ *   edits. (Not here: a write to such a layer clears its dead entry too.) A dead
+ *   entry says its ID and type and throws on the rest, and the layer's own ID gives
+ *   that same entry.
+ *   The page's selection has the dead ones too.
  *
  * Assumed, because the notes measured something close and not this:
  * - a cloned instance keeps its slots, and a cloned slot layer is a frame;
@@ -76,6 +79,10 @@ export function fakeSlots() {
 		y = 0;
 		characters = "";
 		visible = true;
+		fills: unknown[] = [];
+		strokes: unknown[] = [];
+		strokeWeight = 1;
+		exportAsync = async () => new Uint8Array([1, 2, 3]);
 		/** An instance's own changes. Nothing here fills it. */
 		overrides: Array<{ id: string; overriddenFields: string[] }> = [];
 		fontName: unknown = { family: "Inter", style: "Regular" };
@@ -120,7 +127,17 @@ export function fakeSlots() {
 		}
 		/** The object that `children` and a look-up give. */
 		seenById(): FakeNode {
-			return this.deadEntry ?? (this.isCutOff() ? this.differing({ parent: this.noParent }) : this);
+			return this.deadEntry?.asDead() ?? (this.isCutOff() ? this.differing({ parent: this.noParent }) : this);
+		}
+		private dead: FakeNode | null = null;
+		/** All that Figma still says about a dead entry is its ID, its type and that it's removed. */
+		private asDead(): FakeNode {
+			return (this.dead ??= new Proxy(this, {
+				get: (node, key) => {
+					if (typeof key === "symbol" || ["id", "type", "removed", "then", "toJSON", "asymmetricMatch"].includes(key)) return Reflect.get(node, key, node);
+					throw new Error(`in get_${key}: The node (instance sublayer or table cell) with id "${node.id}" does not exist`);
+				},
+			}));
 		}
 		/** Whether it's in a layer that `children` has a dead entry for. */
 		private isCutOff() { return !!this.parent?.deadEntry; }
@@ -340,7 +357,7 @@ export function fakeSlots() {
 		}
 		clone(): FakeNode {
 			const copy = new FakeNode(this.kind, this.name);
-			Object.assign(copy, { layout: this.layout, width: this.width, height: this.height, characters: this.characters, visible: this.visible, main: this.main, x: this.x, y: this.y });
+			Object.assign(copy, { layout: this.layout, width: this.width, height: this.height, characters: this.characters, visible: this.visible, fills: this.fills, strokes: this.strokes, main: this.main, x: this.x, y: this.y });
 			// A plain copy loses its links, and a slot's copy is a frame. An instance's copy is
 			// an instance of the same component, with that component's slots.
 			if (this.kind === "INSTANCE") for (const kid of this.kids) kid.mirrored(copy.id, kid.origin).put(copy);
@@ -352,7 +369,7 @@ export function fakeSlots() {
 		/** This layer as an instance shows it, with all it holds. */
 		mirrored(instanceId: string, origin: FakeNode | null): FakeNode {
 			const copy = new FakeNode(this.kind, this.name, `I${instanceId};${(origin ?? this).id.replace("I", "")}`);
-			Object.assign(copy, { slot: this.slot, seen: this.slot ? "SLOT" : this.kind, refs: { ...this.refs }, layout: this.layout, width: this.width, height: this.height, characters: this.characters, visible: this.visible, x: this.x, y: this.y, main: this.main, origin });
+			Object.assign(copy, { slot: this.slot, seen: this.slot ? "SLOT" : this.kind, refs: { ...this.refs }, layout: this.layout, width: this.width, height: this.height, characters: this.characters, visible: this.visible, fills: this.fills, strokes: this.strokes, x: this.x, y: this.y, main: this.main, origin });
 			for (const kid of this.kids) kid.mirrored(instanceId, origin === this ? kid : kid.origin).put(copy);
 			return copy;
 		}
@@ -399,7 +416,9 @@ export function fakeSlots() {
 			return instance;
 		}
 		async getMainComponentAsync() { return this.main; }
+		/** Only an instance has them. */
 		get componentProperties() {
+			if (!this.main) return undefined;
 			const values = Object.fromEntries(this.main!.name.split(", ").filter((p) => p.includes("=")).map((p) => p.split("=")));
 			return Object.fromEntries(Object.entries(this.main!.owner()!.componentPropertyDefinitions).map(([key, d]) => [key, d.type === "SLOT" ? { type: "SLOT", preferredValues: [] } : { type: d.type, value: values[key] ?? d.defaultValue }]));
 		}
@@ -464,6 +483,7 @@ export function fakeSlots() {
 			return node.seenById();
 		},
 		loadFontAsync: async (_font: unknown) => {},
+		base64Encode: (bytes: Uint8Array) => Buffer.from(bytes).toString("base64"),
 		viewport: { scrollAndZoomIntoView: () => {} },
 		/** It takes any names, and says nothing about ones it can't read. */
 		combineAsVariants: (components: any[], parent: any) => {

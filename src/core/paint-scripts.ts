@@ -14,6 +14,7 @@
  * It runs under documentAccess "dynamic-page": only the async lookups, and
  * Variable objects, never ids, go to setBoundVariable.
  */
+import { IS_DELETED_NODE_SOURCE, LOOK_UP_NODE_SOURCE } from "./deleted-node-script.js";
 import { HEX_TO_RGBA_HELPER, sandboxSafeJson } from "./plugin-script-helpers.js";
 
 export interface PaintInput {
@@ -73,13 +74,11 @@ for (const field of ${JSON.stringify(STROKE_WEIGHT_FIELDS)}) {
 	return `const nodeId = ${json(nodeId)};
 const inputs = ${json(paints)};
 ${isStrokes ? `const strokeWeight = ${strokeWeight === undefined ? "null" : json(strokeWeight)};\n` : ""}${HEX_TO_RGBA_HELPER}
-
-const node = await figma.getNodeByIdAsync(nodeId);
+${IS_DELETED_NODE_SOURCE}${LOOK_UP_NODE_SOURCE}
+const node = await lookUpNode(nodeId);
 if (!node) throw new Error('Node not found: ' + nodeId);
 // A deleted node, or one inside a deleted component, still resolves by id.
-let ancestor = node.removed ? null : node;
-while (ancestor && ancestor.type !== 'DOCUMENT') ancestor = ancestor.parent;
-if (!ancestor) throw new Error('Node ' + nodeId + " isn't on a page: it was deleted, or it's inside a component that was deleted.");
+if (isDeletedNode(node)) throw new Error('Node ' + nodeId + " isn't on a page: it was deleted, or it's inside a component that was deleted.");
 if (!(${JSON.stringify(target)} in node)) throw new Error('Node type ' + node.type + ' does not support ${target}');
 
 // Every paint, before anything on the node changes.

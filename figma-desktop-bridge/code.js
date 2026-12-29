@@ -599,12 +599,20 @@ function isDeletedNode(node) {
   }
 }
 
+// A reset can leave a removed node in a slot's list of children, and reading its
+// name throws (#63). A node that can't even say whether it's removed counts as
+// there.
+function isThere(node) {
+  try { return !node.removed; } catch (e) { return true; }
+}
+
 // After some resets of a slot, until the plugin is closed, Figma gives removed nodes
-// for the layers that are back on the canvas, both in children and in a look-up. A
-// layer inside one of those throws when it's asked for its parent. Figma's search has
-// the live ones, so they're kept here, each with the node it's in, by the ID it had
-// when it was found. A kept node stays live, and its ID is worth keeping: the next
-// edit in the slot gives all its layers new ones, and a caller still has the first.
+// for the layers that are back on the canvas: in children, in a look-up and in the
+// page's selection. A layer inside one of those throws when it's asked for its parent.
+// Figma's search has the live ones, so they're kept here, each with the node it's in,
+// by the ID it had when it was found and by its removed node's own. A kept node stays
+// live, and its ID is worth keeping: the next edit in the slot gives all its layers
+// new ones, and a caller still has the first.
 var cameBack = new Map();
 
 function layersIn(node) {
@@ -624,6 +632,13 @@ function keepLayersIn(node) {
       children.push(layer);
       keep(layer, i + 1, end);
       i = end;
+    }
+    // The removed ones are in the same order. If the counts differ, which is which isn't known.
+    var listed = parent.children || [];
+    if (listed.length === children.length) {
+      children.forEach(function(child, at) {
+        if (!isThere(listed[at])) cameBack.set(listed[at].id, { layer: child, parent: parent });
+      });
     }
     return children;
   }
@@ -692,13 +707,6 @@ function pageOf(node) {
 // started: a frame bound to a slot property since then still reads FRAME, and
 // a slot whose property was deleted still reads SLOT. Figma's own search is
 // right in both cases, so it decides, never the type.
-
-// A reset can leave a removed node in a slot's list of children, and reading its
-// name throws (#63). A node that can't even say whether it's removed counts as
-// there.
-function isThere(node) {
-  try { return !node.removed; } catch (e) { return true; }
-}
 
 // The slots under root, at any depth. Throws when Figma's search does: an
 // empty list would read as "no slots here".
@@ -1341,9 +1349,10 @@ function tokenRoleOf(name, roles) {
 
   // A direct eval sees the variables around it. In here there are none, so a
   // script that forgets to declare `timer` or `msg` gets an error instead of
-  // the command's variable. It still sees the names at the top of this file:
-  // the ones that undo steps and resetSkipHidden depend on are `const`, so it
-  // can't replace them.
+  // the command's variable. In Figma it doesn't see the names at the top of this
+  // file either, only Figma's own globals (live check 3 for 0.6.12), so a script
+  // can't call lookUpNodeAsync. The ones that undo steps and resetSkipHidden
+  // depend on are `const` all the same, so a script could never replace them.
   const evalScript = function () {
     return eval(arguments[0]);
   };
@@ -1876,7 +1885,7 @@ function tokenRoleOf(name, roles) {
             ? node.componentPropertyDefinitions
             : undefined,
           // Get children info (lightweight) — include SLOT nodes; skip unresolvable slot sublayers
-          children: node.children ? node.children.reduce((acc, child) => {
+          children: node.children ? liveChildren(node).reduce((acc, child) => {
             try {
               var isSlot = slotIds !== null && slotIds.indexOf(child.id) !== -1;
               var childInfo = { id: child.id, name: child.name, type: isSlot ? 'SLOT' : (slotIds !== null && child.type === 'SLOT' ? 'FRAME' : child.type) };
@@ -4878,11 +4887,9 @@ function tokenRoleOf(name, roles) {
         }
         // Recurse into children
         if ('children' in n) {
-          for (var c = 0; c < n.children.length; c++) {
-            if (n.children[c].visible !== false) {
-              analyzeContent(n.children[c], depth + 1);
-            }
-          }
+          liveChildren(n).forEach(function(child) {
+            if (child.visible !== false) analyzeContent(child, depth + 1);
+          });
         }
       }
       analyzeContent(node, 0);
@@ -5551,9 +5558,9 @@ function tokenRoleOf(name, roles) {
       // Check if a node has any non-color visual differentiation (icon children, text change, border)
       function lintHasNonColorIndicator(node) {
         try {
-          if (!node.children) return false;
-          for (var i = 0; i < node.children.length; i++) {
-            var child = node.children[i];
+          var children = liveChildren(node);
+          for (var i = 0; i < children.length; i++) {
+            var child = children[i];
             try {
               // Icons are typically vectors, instances, or small frames with vector children
               if (child.type === 'VECTOR' || child.type === 'BOOLEAN_OPERATION') return true;
@@ -5975,9 +5982,7 @@ function tokenRoleOf(name, roles) {
                         if (efs[efi].visible !== false && (efs[efi].type === 'DROP_SHADOW' || efs[efi].type === 'INNER_SHADOW')) sig[it.path + '|effect|' + efs[efi].type + '|' + (efs[efi].spread || 0)] = true;
                       }
                     } catch (e) { /* skip */ }
-                    if (nd.children) {
-                      for (var ci = 0; ci < nd.children.length; ci++) stack.push({ n: nd.children[ci], path: it.path + '/' + nd.children[ci].name });
-                    }
+                    liveChildren(nd).forEach(function (child) { stack.push({ n: child, path: it.path + '/' + child.name }); });
                   }
                   return sig;
                 };
@@ -6132,10 +6137,11 @@ function tokenRoleOf(name, roles) {
                 var hasAbsoluteChildren = false;
                 var childXs = [];
                 var childYs = [];
-                for (var rci = 0; rci < Math.min(node.children.length, 10); rci++) {
+                var rlChildren = liveChildren(node);
+                for (var rci = 0; rci < Math.min(rlChildren.length, 10); rci++) {
                   try {
-                    childXs.push(node.children[rci].x);
-                    childYs.push(node.children[rci].y);
+                    childXs.push(rlChildren[rci].x);
+                    childYs.push(rlChildren[rci].y);
                   } catch (e) { /* skip */ }
                 }
                 if (childXs.length >= 3) {
@@ -6177,9 +6183,10 @@ function tokenRoleOf(name, roles) {
                 // holding text. Shapes, rings and outlines are decoration. (A hidden text
                 // inside an instance still counts: skipInvisibleInstanceChildren stays unset.)
                 var childPositions = [];
-                for (var roi = 0; roi < node.children.length; roi++) {
+                var roChildren = liveChildren(node);
+                for (var roi = 0; roi < roChildren.length; roi++) {
                   try {
-                    var roc = node.children[roi];
+                    var roc = roChildren[roi];
                     if (roc.visible === false) continue;
                     var roHasContent = roc.type === 'TEXT' || roc.type === 'INSTANCE' ||
                       ('findOne' in roc && !!roc.findOne(function (d) { return d.type === 'TEXT'; }));
@@ -6237,8 +6244,9 @@ function tokenRoleOf(name, roles) {
                     var hasContextChild = false;
                     try {
                       if (dcVariant.children) {
-                        for (var dcci = 0; dcci < dcVariant.children.length; dcci++) {
-                          var dcChild = dcVariant.children[dcci];
+                        var dcChildren = liveChildren(dcVariant);
+                        for (var dcci = 0; dcci < dcChildren.length; dcci++) {
+                          var dcChild = dcChildren[dcci];
                           try {
                             var dcChildName = (dcChild.name || '').toLowerCase();
                             // Look for tooltip, helper text, hint, description, or error message children
@@ -6248,8 +6256,9 @@ function tokenRoleOf(name, roles) {
                             }
                             // Recurse one level for nested tooltip/helper
                             if (dcChild.children) {
-                              for (var dcgci = 0; dcgci < dcChild.children.length; dcgci++) {
-                                var dcGrandchild = dcChild.children[dcgci];
+                              var dcGrandchildren = liveChildren(dcChild);
+                              for (var dcgci = 0; dcgci < dcGrandchildren.length; dcgci++) {
+                                var dcGrandchild = dcGrandchildren[dcgci];
                                 try {
                                   if (/tooltip|helper|hint|description|message/i.test(dcGrandchild.name || '')) {
                                     hasContextChild = true;
@@ -6824,7 +6833,7 @@ function tokenRoleOf(name, roles) {
       }
 
       function auditGetEffectiveBg(node) {
-        var current = node.parent;
+        var current = parentOf(node);
         while (current) {
           try {
             if (current.fills && current.fills.length > 0) {
@@ -6836,29 +6845,28 @@ function tokenRoleOf(name, roles) {
               }
             }
           } catch (e) { /* skip */ }
-          current = current.parent;
+          current = parentOf(current);
         }
         return { r: 1, g: 1, b: 1 };
       }
 
       function auditHasChildOfType(node, types) {
         try {
-          if (!node.children) return false;
-          for (var i = 0; i < node.children.length; i++) {
-            var child = node.children[i];
+          var children = liveChildren(node);
+          for (var i = 0; i < children.length; i++) {
+            var child = children[i];
             try {
               for (var t = 0; t < types.length; t++) {
                 if (child.type === types[t]) return true;
               }
               // Recurse one level deeper for nested icons
-              if (child.children) {
-                for (var j = 0; j < child.children.length; j++) {
-                  try {
-                    for (var t2 = 0; t2 < types.length; t2++) {
-                      if (child.children[j].type === types[t2]) return true;
-                    }
-                  } catch (e) { /* skip */ }
-                }
+              var inside = liveChildren(child);
+              for (var j = 0; j < inside.length; j++) {
+                try {
+                  for (var t2 = 0; t2 < types.length; t2++) {
+                    if (inside[j].type === types[t2]) return true;
+                  }
+                } catch (e) { /* skip */ }
               }
             } catch (e) { /* skip */ }
           }
@@ -6887,11 +6895,7 @@ function tokenRoleOf(name, roles) {
               }
             }
           }
-          if (node.children) {
-            for (var ci = 0; ci < node.children.length; ci++) {
-              auditCollectColorPairs(node.children[ci], pairs, depth + 1);
-            }
-          }
+          liveChildren(node).forEach(function(child) { auditCollectColorPairs(child, pairs, depth + 1); });
         } catch (e) { /* skip */ }
       }
 
@@ -8181,6 +8185,8 @@ function getSelectionSnapshot() {
   for (var i = 0; i < Math.min(selection.length, 50); i++) {
     try {
       var node = selection[i];
+      // A layer that a slot reset brought back can be a removed node here too (see cameBack)
+      if (node.removed) node = cameBack.get(node.id).layer;
       selectedNodes.push({
         id: node.id,
         name: node.name,

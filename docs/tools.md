@@ -885,6 +885,7 @@ On a plugin older than revision 5, one undo can take back everything Toko Relay 
 - Look nodes up with `await figma.getNodeByIdAsync(id)`. The sync lookups throw: use `getMainComponentAsync()`, `getStyleByIdAsync()` and `setCurrentPageAsync()`, and `await page.loadAsync()` before reading another page.
 - Return plain values. Nodes, pages, variables and styles come back as `{ id }` only, and a return value containing `figma.mixed` or a function fails after the script has run. Return fields, e.g. `{ id: n.id, name: n.name, type: n.type }`.
 - `fills`, `strokes` and `effects` are frozen: copy, change, reassign. Bind paint variables with `figma.variables.setBoundVariableForPaint`.
+- After a slot in an instance was edited and reset, `getNodeByIdAsync` can give a removed node (`node.removed`) for a layer that's still there. Find that layer with the instance's `findAllWithCriteria({ types: [...] })`. The other tools do this for you.
 - Append to an auto-layout parent before setting `layoutSizingHorizontal`/`layoutSizingVertical` to `'FILL'`, and set it after any `resize()`, which resets FILL and HUG to FIXED.
 - Load fonts before editing text. `fontName` can be `figma.mixed`, and style names are exact (`"Semi Bold"`).
 - A reply with `scriptRan: true` means the script's changes are in the file, so don't run it again. `resultAnalysis.warning` flags values that came back as `{ id }` only. From plugin revision 5 it means nodes, pages, variables and styles, not an `{ id: n.id }` that your script returned on purpose.

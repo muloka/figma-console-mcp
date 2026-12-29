@@ -3,7 +3,8 @@
  *
  * `runHandler` (./plugin-handlers) cuts one command out and runs it alone. This
  * runs the file as Figma does: start-up, listeners and the message dispatcher,
- * in strict mode.
+ * in strict mode. A script sent with EXECUTE_CODE sees Figma's globals and none of
+ * the names in code.js, as measured live (live check 3 for 0.6.12).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,6 +44,9 @@ function unrefTimeout(fn: () => void, ms: number): unknown {
 	timer.unref();
 	return timer;
 }
+
+/** The one line of code.js that evaluates a script. In Node it would be a direct eval, which sees code.js's names. */
+const EVAL_LINE = "return eval(arguments[0]);";
 
 /** Runs code.js, waits for start-up to settle, and starts `posted` and `events` empty. */
 export async function loadWholePlugin(options: WholePluginOptions = {}): Promise<WholePlugin> {
@@ -86,14 +90,19 @@ export async function loadWholePlugin(options: WholePluginOptions = {}): Promise
 	};
 	// A new object each time: code.js replaces all five methods.
 	const quiet = { log: () => {}, info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+	const timers = [options.setTimeout ?? unrefTimeout, options.clearTimeout ?? clearTimeout];
+	const runScript = (script: string) =>
+		new Function("figma", "console", "setTimeout", "clearTimeout", `"use strict";\nreturn ${script}`)(figma, quiet, ...timers);
+	if (codeJs.split(EVAL_LINE).length !== 2) throw new Error("code.js doesn't evaluate scripts in the one place this knows");
 	const { kinds } = new Function(
 		"figma",
 		"__html__",
+		"runScript",
 		"console",
 		"setTimeout",
 		"clearTimeout",
-		`"use strict";\n${codeJs}\nreturn { kinds: COMMAND_KINDS };`,
-	)(figma, "<html></html>", quiet, options.setTimeout ?? unrefTimeout, options.clearTimeout ?? clearTimeout);
+		`"use strict";\n${codeJs.replace(EVAL_LINE, "return runScript(arguments[0]);")}\nreturn { kinds: COMMAND_KINDS };`,
+	)(figma, "<html></html>", runScript, quiet, ...timers);
 	await new Promise((resolve) => setImmediate(resolve));
 	posted.length = 0;
 	events.length = 0;

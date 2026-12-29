@@ -385,12 +385,17 @@ describe("a script and its time limit", () => {
 		expect(commits(plugin)).toBe(1);
 	});
 
-	it.each(["writeEnded = () => {};", "commandWrites = () => false;", "COMMAND_KINDS = new Map([['RENAME_NODE', 'read']]);", "evalScript = null;"])(
-		"a script can't switch undo steps off: %s",
-		async (code) => {
+	it.each([
+		["writeEnded", "writeEnded = () => {};"],
+		["commandWrites", "commandWrites = () => false;"],
+		["COMMAND_KINDS", "COMMAND_KINDS = new Map([['RENAME_NODE', 'read']]);"],
+		["evalScript", "evalScript = null;"],
+	])(
+		"a script can't switch undo steps off through %s",
+		async (name, code) => {
 			const { plugin, run } = await loadWithClock(withNode());
 			await run(code);
-			expect(plugin.posted[0]).toMatchObject({ success: false, error: expect.stringMatching(/^TypeError: Assignment to constant variable/) });
+			expect(plugin.posted[0]).toMatchObject({ success: false, error: `ReferenceError: ${name} is not defined` });
 			expect(commits(plugin)).toBe(1);
 			await plugin.send(rename());
 			expect(commits(plugin)).toBe(2);
@@ -492,8 +497,9 @@ describe("a script and its time limit", () => {
 
 		it("and a script can't replace what puts it back", async () => {
 			const { plugin, run } = await loadWithClock({ skipInvisibleInstanceChildren: false });
-			for (const name of ["SKIPPED_HIDDEN_AT_START", "resetSkipHidden"]) await run(`${name} = true;`);
-			expect(plugin.posted.map((m) => m.error)).toEqual(Array(2).fill(expect.stringMatching(/^TypeError: Assignment to constant variable/)));
+			const names = ["SKIPPED_HIDDEN_AT_START", "resetSkipHidden"];
+			for (const name of names) await run(`${name} = true;`);
+			expect(plugin.posted.map((m) => m.error)).toEqual(names.map((name) => `ReferenceError: ${name} is not defined`));
 		});
 	});
 });

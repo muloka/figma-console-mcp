@@ -6,6 +6,7 @@
 import { fakeSlots } from "./helpers/fake-slots";
 import { joinedTools } from "./helpers/joined-tools";
 import { PLUGIN_NAME } from "../src/core/plugin-name";
+import { buildSelectionDetailsScript } from "../src/core/selection-details";
 import { REOPEN_NOTE } from "../src/core/slot-tools";
 
 async function start() {
@@ -661,6 +662,86 @@ describe("a layer that came back after a reset is found by its ID", () => {
 		expect(lint.categories.map((c: any) => [c.rule, c.nodes.map((n: any) => n.name)])).toEqual(sameLint.categories.map((c: any) => [c.rule, c.nodes.map((n: any) => n.name)]));
 	});
 
+	it.each([["in an instance", false], ["in a nested one", true]])("painted and drawn by the first ID, also after an edit gave it another, %s", async (_, nest) => {
+		const { call, slot, listed, box, instance } = await back(nest);
+		const deep = instance.findAllWithCriteria({ types: ["RECTANGLE"] }).find((layer: any) => layer.name === "Deep").id;
+		const [first, frame] = slot.kids;
+		for (const [nodeId, layer] of [[listed.id, first], [box.id, frame], [deep, frame.kids[0]]] as Array<[string, any]>) {
+			expect(await call("figma_set_fills", { nodeId, fills: [{ type: "SOLID", color: "#FF0000" }] })).toMatchObject({ isError: false });
+			expect(await call("figma_set_strokes", { nodeId, strokes: [{ type: "SOLID", color: "#00FF00" }], strokeWeight: 3 })).toMatchObject({ isError: false });
+			expect([layer.fills, layer.strokes, layer.strokeWeight]).toMatchObject([[{ color: { r: 1, g: 0, b: 0 } }], [{ color: { r: 0, g: 1, b: 0 } }], 3]);
+			expect(await call("figma_capture_screenshot", { nodeId })).toMatchObject({ isError: false, imageData: expect.any(String) });
+			await call("figma_rename_node", { nodeId, newName: `${layer.name} mine` });
+			expect(await call("figma_set_fills", { nodeId, fills: [] })).toMatchObject({ isError: false });
+			expect(layer.fills).toEqual([]);
+		}
+	});
+
+	it("a paint for a layer that's really gone is refused, and one for another layer searches nothing", async () => {
+		const { call, instance, listed, rect } = await back();
+		const search = jest.spyOn(instance, "findAllWithCriteria");
+		const paint = (nodeId: string) => call("figma_set_fills", { nodeId, fills: [] });
+		expect(await paint(rect("Loose").id)).toMatchObject({ isError: false });
+		expect(search).not.toHaveBeenCalled();
+		await call("figma_delete_node", { nodeId: listed.id });
+		expect(await paint(listed.id)).toMatchObject({ isError: true });
+	});
+
+	it("selected in Figma, it's listed with an ID that works, after an edit too", async () => {
+		const { call, plugin, page, slot, box } = await back();
+		const select = (...layers: any[]) => {
+			page.selection = layers.map((layer) => layer.seenById());
+			plugin.posted.length = 0;
+			plugin.emit("selectionchange");
+			return plugin.posted[0].data;
+		};
+		const [, frame] = slot.kids;
+		const [deep] = frame.kids;
+		expect([frame, deep].map((layer) => layer.seenById().removed)).toEqual([true, true]);
+		// One at a time: Figma never has a layer selected together with the frame it's in.
+		const before = [select(frame), select(deep)];
+		expect(before).toMatchObject([{ count: 1, nodes: [{ id: box.id, name: "Box", type: "FRAME" }] }, { count: 1, nodes: [{ name: "Deep", type: "RECTANGLE" }] }]);
+		await call("figma_rename_node", { nodeId: before[1].nodes[0].id, newName: "Deep mine" });
+		const after = [select(frame), select(deep)];
+		expect(after.map((s) => s.nodes[0].name)).toEqual(["Box", "Deep mine"]);
+		const ids = [...before, ...after].map((s) => s.nodes[0].id);
+		for (const nodeId of ids) expect(await call("figma_resize_node", { nodeId, width: 40, height: 40 })).toMatchObject({ isError: false });
+		const details = await call("figma_execute", { code: buildSelectionDetailsScript(ids) });
+		expect(details.result.map((n: any) => n.name)).toEqual(["Box", "Deep mine", "Box", "Deep mine"]);
+	});
+
+	it("checks that look into a frame see what's in it", async () => {
+		const t = await start();
+		const main = t.component("Card");
+		const body = main.createSlot();
+		body.name = "Body";
+		const box = t.frame("Box", body);
+		const paint = (r: number, g: number, b: number) => [{ type: "SOLID", color: { r, g, b } }];
+		box.fills = paint(0, 0, 0.5);
+		// Read from the top, the second one comes first.
+		for (const [name, x, y] of [["Middle", 40, 80], ["Above", 0, 0], ["Below", 80, 160]] as const) Object.assign(t.text(name, box), { x, y, characters: name, fills: paint(1, 1, 1) });
+		// Its background is the Box's, two steps up.
+		Object.assign(t.text("Deep", t.frame("Inner", box)), { characters: "Deep", fills: paint(1, 1, 1) });
+		const [outer, other] = ["Button", "Button"].map((name) => {
+			const component = t.component(name);
+			main.createInstance().put(component);
+			return component;
+		});
+		const checks = async (component: any, instance: any) => {
+			const lint = await t.call("figma_lint_design", { nodeId: instance.id, rules: ["wcag-reading-order", "wcag-reflow"] });
+			const audit = await t.call("figma_audit_component_accessibility", { nodeId: component.id });
+			return JSON.stringify([lint.categories.map((c: any) => [c.rule, c.nodes.map((n: any) => n.name)]), audit]).replaceAll(/"(id|nodeId)":"[^"]*",?/g, "");
+		};
+		const [slot] = slotsOf(outer);
+		const untouched = await checks(other, other.kids[0]);
+		for (const found of ["wcag-reading-order", "wcag-reflow", '"pairsChecked":4']) expect(untouched).toContain(found);
+		t.rect("Own", slot);
+		await t.call("figma_lint_design", { nodeId: outer.id });
+		await t.call("figma_reset_slot", { slotId: slot.id });
+		expect(slot.children.map((n: any) => n.removed)).toEqual([true]);
+		expect(await checks(outer, outer.kids[0])).toBe(untouched);
+	});
+
 	it("of two nested instances of one component, the layer in the right one", async () => {
 		const t = await start();
 		const main = t.component("Card");
@@ -690,8 +771,9 @@ describe("a layer that came back after a reset is found by its ID", () => {
 	});
 
 	it("read tools find it too", async () => {
-		const { call, listed } = await back();
+		const { call, listed, inBadge } = await back();
 		expect(await call("figma_lint_design", { nodeId: listed.id })).toMatchObject({ isError: false, rootNodeId: listed.id });
+		expect(await call("figma_get_component", { nodeId: inBadge.id })).toMatchObject({ isError: false, component: { name: "Badge", children: [{ name: "Icon", isSlot: true, childCount: 1 }] } });
 	});
 
 	it("a layer that's really gone is still refused, and so is one of an instance that's gone", async () => {
