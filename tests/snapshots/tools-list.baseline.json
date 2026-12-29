@@ -2343,7 +2343,37 @@
           "description": "Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (9 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing, disabled-no-context), ['all'] (everything incl. best-practice and the two rules only 'all' has), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'unbound-dimension'].",
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "all",
+              "wcag",
+              "best-practice",
+              "design-system",
+              "layout",
+              "wcag-contrast",
+              "wcag-text-size",
+              "wcag-target-size",
+              "wcag-line-height",
+              "wcag-non-text-contrast",
+              "wcag-color-only",
+              "wcag-focus-indicator",
+              "wcag-letter-spacing",
+              "wcag-paragraph-spacing",
+              "wcag-image-alt",
+              "wcag-heading-hierarchy",
+              "wcag-reflow",
+              "wcag-reading-order",
+              "wcag-disabled-no-context",
+              "token-misuse",
+              "hardcoded-color",
+              "no-text-style",
+              "default-name",
+              "detached-component",
+              "no-autolayout",
+              "empty-container",
+              "hardcoded-stroke-color",
+              "unbound-dimension"
+            ]
           }
         },
         "maxDepth": {

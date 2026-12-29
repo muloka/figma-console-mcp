@@ -286,6 +286,18 @@ describe("the names figma_lint_design takes", () => {
 		return { ...tools, box };
 	}
 
+	it.each([["a misspelled rule", ["unbound-dimensions"]], ["one beside a good one", ["wcag", "wcag-contrst"]], ["a word every object has", ["constructor"]]])("%s is refused, with the names there are", async (_, rules) => {
+		const { call, box } = await tool();
+		await expect(call("figma_lint_design", { nodeId: box.id, rules })).rejects.toThrow(/unbound-dimension/);
+	});
+
+	it("an empty list is the default lint", async () => {
+		const { call, box } = await tool();
+		const [empty, left] = [await call("figma_lint_design", { nodeId: box.id, rules: [] }), await call("figma_lint_design", { nodeId: box.id })];
+		expect(empty.summary.total).toBeGreaterThan(0);
+		expect(empty).toEqual(left);
+	});
+
 	it("the two rules' findings, in the tool's own reply", async () => {
 		const { call, box } = await tool();
 		const { categories } = await call("figma_lint_design", { nodeId: box.id, rules: [STROKES, NUMBERS] });

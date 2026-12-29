@@ -2,6 +2,7 @@ import { PLUGIN_NAME, PLUGIN_NAME_WITH_OLD } from "./plugin-name.js";
 import { hintUnlessDeleted } from "./deleted-node-hint.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { LINT_GROUPS, LINT_RULES } from "./lint-rules.js";
 import { createChildLogger } from "./logger.js";
 import { NODE_LOOKUP_TIMEOUT_MS } from "./figma-timeout-error.js";
 import { reviewExecuteReply } from "./execute-reply.js";
@@ -3896,7 +3897,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 			"Requires the " + PLUGIN_NAME + " plugin.",
 			inputSchema: z.object({
 				nodeId: z.string().optional().describe("Node ID to lint (defaults to current page)"),
-				rules: z.array(z.string()).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (9 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing, disabled-no-context), ['all'] (everything incl. best-practice and the two rules only 'all' has), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'unbound-dimension']."),
+				rules: z.array(z.enum([...LINT_GROUPS, ...LINT_RULES])).optional().describe("Rule filter. Default (omitted) = ['wcag','design-system','layout'] — real WCAG conformance plus quality checks, with best-practice hints excluded. Groups: ['wcag'] (9 conformance rules), ['best-practice'] (text-size, line-height, letter-spacing, paragraph-spacing, disabled-no-context), ['all'] (everything incl. best-practice and the two rules only 'all' has), ['design-system'], ['layout']. Or specific rule IDs like ['wcag-contrast', 'unbound-dimension']."),
 				maxDepth: z.number().optional().describe("Maximum tree depth to traverse (default: 10)"),
 				maxFindings: z.number().optional().describe("Maximum findings before stopping (default: 100)"),
 				tokenRoles: z.object({
@@ -3921,7 +3922,7 @@ SIZE GUIDANCE: hard cap 100 variants. The timeout auto-scales with variant count
 				const connector = await getDesktopConnector(fileKey);
 				const result = await connector.lintDesign(
 					nodeId,
-					rules || ['wcag', 'design-system', 'layout'],
+					rules?.length ? rules : ['wcag', 'design-system', 'layout'],
 					maxDepth || 10,
 					maxFindings || 100,
 					roles,
