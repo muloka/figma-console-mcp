@@ -7,7 +7,7 @@
  * `mainComponent`. These tests run the real handler from code.js against
  * fake nodes whose `mainComponent` getter throws the same way.
  */
-import { handlerSource } from "./helpers/plugin-handlers";
+import { runHandler } from "./helpers/plugin-handlers";
 
 type FakeNode = Record<string, any>;
 
@@ -30,7 +30,6 @@ function instance(id: string, main: FakeNode | null, children: FakeNode[] = []):
 }
 
 async function deepGet(root: FakeNode, depth?: number) {
-	const postMessage = jest.fn();
 	const figma = {
 		mixed: Symbol("mixed"),
 		getNodeByIdAsync: async (id: string) => (id === root.id ? root : null),
@@ -38,26 +37,10 @@ async function deepGet(root: FakeNode, depth?: number) {
 			getLocalVariablesAsync: async () => [],
 			getLocalVariableCollectionsAsync: async () => [],
 		},
-		ui: { postMessage },
 	};
-	const quiet = { log: () => {}, error: () => {} };
-	const run = new Function(
-		"msg",
-		"figma",
-		"extractSlots",
-		"console",
-		'"use strict";\nreturn (async () => { ' + handlerSource("DEEP_GET_COMPONENT") + " })();",
-	);
-	await run(
-		{ type: "DEEP_GET_COMPONENT", requestId: "r1", nodeId: root.id, depth },
-		figma,
-		() => [],
-		quiet,
-	);
-	expect(postMessage).toHaveBeenCalledTimes(1);
-	const reply = postMessage.mock.calls[0][0];
-	expect(reply).toMatchObject({ type: "DEEP_GET_COMPONENT_RESULT", requestId: "r1", success: true });
-	return reply.data;
+	const sent = await runHandler("DEEP_GET_COMPONENT", { msg: { nodeId: root.id, depth }, figma, sections: ["live-node"], globals: { extractSlots: () => [] } });
+	expect(sent).toEqual([expect.objectContaining({ type: "DEEP_GET_COMPONENT_RESULT", requestId: "r1", success: true })]);
+	return sent[0].data;
 }
 
 describe("DEEP_GET_COMPONENT main component references", () => {

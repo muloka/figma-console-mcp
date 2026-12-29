@@ -562,10 +562,29 @@ function isDeletedNode(node) {
   }
 }
 
+// After some resets of a slot, Figma's look-up gives a removed node for a layer
+// that's back on the canvas, until the plugin is closed. Its search has the live
+// one. The ID says where: "I12:3;45:6" is a layer in instance 12:3, and so is
+// "I12:3;45:6;7:8", in an instance nested there. So only that instance is searched,
+// and only when the look-up gave a removed node. When it gave nothing, that's the
+// answer: a search in an instance has a second ID for a layer that was added to a
+// slot, and a handler that compares IDs would take it for another.
+async function lookUpNodeAsync(id) {
+  var node = await figma.getNodeByIdAsync(id);
+  var inInstance = node && isDeletedNode(node) && /^I([^;]+);/.exec(id);
+  if (!inInstance) return node;
+  try {
+    var instance = await figma.getNodeByIdAsync(inInstance[1]);
+    return instance.findAllWithCriteria({ types: SLOT_CONTENT_TYPES }).find(function(layer) { return layer.id === id; }) || node;
+  } catch (e) {
+    return node;
+  }
+}
+
 // A null node is never reported as deleted: a FigJam table cell's text resolves
 // to null too, so each handler keeps its own message.
 async function getLiveNodeAsync(id) {
-  var node = await figma.getNodeByIdAsync(id);
+  var node = await lookUpNodeAsync(id);
   if (!node) return { node: null, deleted: false };
   if (isDeletedNode(node)) return { node: null, deleted: true };
   return { node: node, deleted: false };
@@ -1642,7 +1661,7 @@ function tokenRoleOf(name, roles) {
     try {
       console.log(`🌉 [Desktop Bridge] Fetching component: ${msg.nodeId}`);
 
-      const node = await figma.getNodeByIdAsync(msg.nodeId);
+      const node = await lookUpNodeAsync(msg.nodeId);
 
       if (!node) {
         throw new Error(`Node not found: ${msg.nodeId}`);
@@ -2033,7 +2052,7 @@ function tokenRoleOf(name, roles) {
       var maxDepth = msg.depth || 10;
       console.log('🌉 [Desktop Bridge] Deep component fetch: ' + msg.nodeId + ' (depth: ' + maxDepth + ')');
 
-      var rootNode = await figma.getNodeByIdAsync(msg.nodeId);
+      var rootNode = await lookUpNodeAsync(msg.nodeId);
       if (!rootNode) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3077,7 +3096,7 @@ function tokenRoleOf(name, roles) {
     try {
       console.log('🌉 [Desktop Bridge] Getting annotations for node:', msg.nodeId);
 
-      var node = await figma.getNodeByIdAsync(msg.nodeId);
+      var node = await lookUpNodeAsync(msg.nodeId);
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -3630,7 +3649,7 @@ function tokenRoleOf(name, roles) {
     try {
       console.log('🌉 [Desktop Bridge] Getting slots for node:', msg.nodeId);
 
-      var targetNode = await figma.getNodeByIdAsync(msg.nodeId);
+      var targetNode = await lookUpNodeAsync(msg.nodeId);
       if (!targetNode) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -4583,7 +4602,7 @@ function tokenRoleOf(name, roles) {
     try {
       console.log('🌉 [Desktop Bridge] Capturing screenshot for node:', msg.nodeId);
 
-      var node = msg.nodeId ? await figma.getNodeByIdAsync(msg.nodeId) : figma.currentPage;
+      var node = msg.nodeId ? await lookUpNodeAsync(msg.nodeId) : figma.currentPage;
       if (!node) {
         throw new Error('Node not found: ' + msg.nodeId);
       }
@@ -5414,7 +5433,7 @@ function tokenRoleOf(name, roles) {
       // ---- Resolve root node ----
       var rootNode;
       if (msg.nodeId) {
-        rootNode = await figma.getNodeByIdAsync(msg.nodeId);
+        rootNode = await lookUpNodeAsync(msg.nodeId);
         if (!rootNode) {
           throw new Error('Node not found: ' + msg.nodeId);
         }
@@ -6573,7 +6592,7 @@ function tokenRoleOf(name, roles) {
       // ---- Resolve target node ----
       var targetNode;
       if (msg.nodeId) {
-        targetNode = await figma.getNodeByIdAsync(msg.nodeId);
+        targetNode = await lookUpNodeAsync(msg.nodeId);
         if (!targetNode) {
           throw new Error('Node not found: ' + msg.nodeId);
         }

@@ -1,7 +1,8 @@
 /**
- * Writes stay on the plugin's shared deleted-node lookup (#45). A read handler
- * may call `figma.getNodeByIdAsync` itself, because a read of a stale ID returns
- * what Figma returns. A write handler goes through `getLiveNodeAsync`.
+ * Writes stay on the plugin's shared deleted-node lookup (#45): they go through
+ * `getLiveNodeAsync`. A read of a stale ID returns what Figma returns, so a read
+ * handler uses `lookUpNodeAsync`, which only adds a layer that a reset brought
+ * back (#138). Two reads take IDs that can't be such a layer's.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,20 +48,23 @@ const WRITE_HANDLERS = [
 	"CREATE_CONNECTOR",
 ];
 
+/** What these look up is a component set, or a board's layer: neither is ever inside an instance. */
+const DIRECT = ["ANALYZE_COMPONENT_SET", "GET_CONNECTIONS"];
+
 const LOOKUP = "getNodeByIdAsync(";
 const lookups = (source: string) => source.split(LOOKUP).length - 1;
+const usesReadLookup = (name: string) => sliceHandler(name).includes("lookUpNodeAsync(");
 
 describe("node lookups in code.js", () => {
-	it("only read handlers look up nodes directly", () => {
-		const offenders = branchNames().filter((name) => lookups(sliceHandler(name)) > 0 && !READ_HANDLERS.includes(name));
-		expect(offenders).toEqual([]);
+	it("two read handlers look up nodes directly, and the others through the shared lookup", () => {
+		expect(branchNames().filter((name) => lookups(sliceHandler(name)) > 0)).toEqual(DIRECT);
+		expect(branchNames().filter(usesReadLookup)).toEqual(READ_HANDLERS.filter((name) => !DIRECT.includes(name)));
 	});
 
-	it("outside the read handlers there is one lookup: getLiveNodeAsync's", () => {
-		const inReads = READ_HANDLERS.map((name) => lookups(sliceHandler(name)));
-		expect(inReads.filter((count) => count === 0)).toEqual([]);
-		expect(lookups(sliceSection(codeJs, "live-node", "code.js"))).toBe(1);
-		expect(lookups(codeJs)).toBe(inReads.reduce((sum, count) => sum + count, 0) + 1);
+	it("outside those there are the shared lookup's own two: the node, and the instance it's in", () => {
+		const inReads = DIRECT.map((name) => lookups(sliceHandler(name)));
+		expect(lookups(sliceSection(codeJs, "live-node", "code.js"))).toBe(2);
+		expect(lookups(codeJs)).toBe(inReads.reduce((sum, count) => sum + count, 0) + 2);
 	});
 
 	it("every write handler uses the shared lookup", () => {
@@ -76,7 +80,7 @@ describe("node lookups in code.js", () => {
 		expect(names).toHaveLength(57);
 		const lookers = names.filter((name) => {
 			const body = sliceHandler(name);
-			return body.includes(LOOKUP) || body.includes("getLiveNodeAsync(") || body.includes("resolveSlotNode(");
+			return body.includes(LOOKUP) || usesReadLookup(name) || body.includes("getLiveNodeAsync(") || body.includes("resolveSlotNode(");
 		});
 		const uncovered = lookers.filter((n) => [...READ_HANDLERS, ...WRITE_HANDLERS].filter((x) => x === n).length !== 1);
 		expect(uncovered).toEqual([]);

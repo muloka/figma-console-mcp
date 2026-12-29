@@ -188,7 +188,8 @@ export function fakeSlots() {
 			for (const kid of this.kids) kid.vanish();
 			this.kids = [];
 			this.edited = false;
-			mirror(this.origin, this, this.instance()!.id);
+			// IDs start with the instance that's no copy itself: I<outer>;<inner>;<layer>.
+			mirror(this.origin, this, this.ancestors().find((n) => n.kind === "INSTANCE" && n.id[0] !== "I")!.id);
 			for (const old of before) if (old.read && !this.deadEntries.has(old.origin!)) this.deadEntries.set(old.origin!, old.dead(this));
 			for (const kid of this.kids) kid.deadEntry = this.deadEntries.get(kid.origin!) ?? null;
 		}
@@ -307,7 +308,7 @@ export function fakeSlots() {
 
 		/** This layer as an instance shows it, with all it holds. */
 		mirrored(instanceId: string, origin: FakeNode | null): FakeNode {
-			const copy = new FakeNode(this.kind, this.name, `I${instanceId};${(origin ?? this).id}`);
+			const copy = new FakeNode(this.kind, this.name, `I${instanceId};${(origin ?? this).id.replace("I", "")}`);
 			Object.assign(copy, { slot: this.slot, seen: this.slot ? "SLOT" : this.kind, refs: { ...this.refs }, layout: this.layout, width: this.width, height: this.height, characters: this.characters, visible: this.visible, x: this.x, y: this.y, main: this.main, origin });
 			for (const kid of this.kids) kid.mirrored(instanceId, origin === this ? kid : kid.origin).put(copy);
 			return copy;

@@ -5,15 +5,14 @@
  * `c.name`, so categories came back as bare IDs and `categoryName` was always
  * null. These tests run the real handlers from code.js against a fake figma.
  */
-import { handlerSource } from "./helpers/plugin-handlers";
+import { runHandler } from "./helpers/plugin-handlers";
 
 const CATEGORIES = [
 	{ id: "1:0", label: "Development", color: "green", isPreset: true },
 	{ id: "1:1", label: "Team notes", color: "yellow", isPreset: false },
 ];
 
-async function runHandler(type: string, msg: Record<string, unknown>) {
-	const postMessage = jest.fn();
+async function run(type: string) {
 	const figma = {
 		annotations: { getAnnotationCategoriesAsync: async () => CATEGORIES.map((c) => ({ ...c })) },
 		getNodeByIdAsync: async () => ({
@@ -22,31 +21,21 @@ async function runHandler(type: string, msg: Record<string, unknown>) {
 			type: "FRAME",
 			annotations: [{ label: "a", categoryId: "1:0" }, { label: "b", categoryId: "9:9" }, { label: "c" }],
 		}),
-		ui: { postMessage },
 	};
-	const quiet = { log: () => {}, error: () => {} };
-	const run = new Function(
-		"msg",
-		"figma",
-		"console",
-		'"use strict";\nreturn (async () => { ' + handlerSource(type) + " })();",
-	);
-	await run({ type, requestId: "r1", nodeId: "n:1", ...msg }, figma, quiet);
-	expect(postMessage).toHaveBeenCalledTimes(1);
-	const reply = postMessage.mock.calls[0][0];
-	expect(reply).toMatchObject({ type: type + "_RESULT", success: true });
-	return JSON.parse(JSON.stringify(reply.data));
+	const sent = await runHandler(type, { msg: { nodeId: "n:1" }, figma, sections: ["live-node"], clone: true });
+	expect(sent).toEqual([expect.objectContaining({ type: `${type}_RESULT`, success: true })]);
+	return sent[0].data;
 }
 
 describe("annotation categories", () => {
 	it("GET_ANNOTATION_CATEGORIES returns each category's label, color and isPreset", async () => {
-		const data = await runHandler("GET_ANNOTATION_CATEGORIES", {});
+		const data = await run("GET_ANNOTATION_CATEGORIES");
 		expect(data.categories).toEqual(CATEGORIES);
 		for (const c of data.categories) expect(c).not.toHaveProperty("name");
 	});
 
 	it("GET_ANNOTATIONS names each annotation's category", async () => {
-		const data = await runHandler("GET_ANNOTATIONS", {});
+		const data = await run("GET_ANNOTATIONS");
 		expect(data.annotations.map((a: { categoryName: string | null }) => a.categoryName)).toEqual([
 			"Development",
 			null,
@@ -55,7 +44,7 @@ describe("annotation categories", () => {
 	});
 
 	it("GET_ANNOTATIONS lists the categories in full", async () => {
-		const data = await runHandler("GET_ANNOTATIONS", {});
+		const data = await run("GET_ANNOTATIONS");
 		expect(data.availableCategories).toEqual(CATEGORIES);
 	});
 });
