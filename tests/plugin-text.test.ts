@@ -118,6 +118,29 @@ describe("figma_set_text finds the font before it changes anything", () => {
 	});
 });
 
+const PARTS_LOST = "Parts of the old text looked different, such as a bold word or a link. The new text has the look of the old one's first character all through.";
+
+describe("figma_set_text says when new text drops formatting on parts", () => {
+	const bigDeal = (t: Started, change: Record<string, unknown>) => t.text("Big deal").format(4, 8, change);
+	it.each<[string, Record<string, unknown>, Record<string, unknown>, boolean]>([
+		["a bold word", { fontName: inter("Bold") }, { text: "New" }, true],
+		["a link", { hyperlink: { type: "URL", value: "https://example.com" } }, { text: "New" }, true],
+		["a bigger word", { fontSize: 30 }, { text: "New" }, true],
+		["a bigger word, when the size is given too", { fontSize: 30 }, { text: "New", fontSize: 20 }, false],
+		["a bold word, when the style is given too", { fontName: inter("Bold") }, { text: "New", fontStyle: "Medium" }, false],
+		["a bold word, when the text stays", { fontName: inter("Bold") }, { text: "Big deal", fontSize: 20 }, false],
+	])("%s", async (_what, change, args, says) => {
+		const t = await start();
+		const reply = await setText(t, bigDeal(t, change), args);
+		expect(reply.success).toBe(true);
+		expect(reply.warnings).toEqual(says ? [PARTS_LOST] : undefined);
+	});
+	it("text that looks the same throughout gives no warning", async () => {
+		const t = await start();
+		expect((await setText(t, t.text("Label"), { text: "New" })).warnings).toBeUndefined();
+	});
+});
+
 describe("figma_set_text and text in several fonts", () => {
 	const mixedText = (t: Started, second = { family: "Inter", style: "Bold" }) => t.text("Big deal").format(4, 8, { fontName: second });
 
@@ -154,7 +177,7 @@ describe("figma_set_text and text in several fonts", () => {
 		const layer = t.text("Big deal", { fontName: inter("Bold") }).format(4, 8, { fontName: inter("Medium") });
 		const reply = await setText(t, layer, { text: "New", fontFamily: "Roboto" });
 		expect(reply.node.fonts).toEqual([{ family: "Roboto", style: "Bold" }]);
-		expect(reply.warnings).toBeUndefined();
+		expect(reply.warnings).toEqual([PARTS_LOST]);
 	});
 
 	it("only a family, on new text that starts from a part that had Regular anyway: no warning", async () => {

@@ -392,6 +392,12 @@ function formatParts(node, field, wanted, same, changed, name) {
   });
 }
 
+/** Whether a text's parts look different, in what new text takes from its first character. */
+function hasParts(node, sizeGiven) {
+  var fields = ['fontName', 'fills', 'textDecoration', 'textCase', 'letterSpacing', 'lineHeight', 'hyperlink'];
+  return node.getStyledTextSegments(sizeGiven ? fields : fields.concat('fontSize')).length > 1;
+}
+
 /** How many characters of a text use a text style. */
 function styledLength(parts, styleId) {
   return parts.reduce(function(sum, part) { return part.textStyleId === styleId ? sum + part.end - part.start : sum; }, 0);
@@ -4748,6 +4754,7 @@ function tokenRoleOf(name, roles) {
       if (textState(node) !== before) throw new Error(TEXT_CHANGED);
 
       var firstFont = textParts(node)[0].fontName;
+      var partsLost = [];
       // The font goes first: that way a text in a font this computer lacks can
       // be given another one.
       formatParts(node, 'fontName', fontOf, sameFont, changed, 'font');
@@ -4755,6 +4762,9 @@ function tokenRoleOf(name, roles) {
       var text = msg.text === node.characters ? msg.text : msg.text.replace(/\r\n/g, '\n');
       if (node.characters !== text) {
         var textBefore = node.characters;
+        if (hasParts(node, msg.fontSize !== undefined)) {
+          partsLost.push("Parts of the old text looked different, such as a bold word or a link. The new text has the look of the old one's first character all through.");
+        }
         node.characters = text;
         if (node.characters === textBefore) {
           throw new Error('Figma left the text as it was. When a property of an instance sets this text, use figma_set_instance_properties.');
@@ -4774,7 +4784,7 @@ function tokenRoleOf(name, roles) {
         return changed.indexOf('text') === -1 || sameFont(fallback.from, firstFont);
       }).map(function(fallback) { return fallback.text; }).filter(function(text, i, all) {
         return all.indexOf(text) === i;
-      }).concat(lostStyles(node, stylesBefore), lostVariables(node, variablesBefore));
+      }).concat(partsLost, lostStyles(node, stylesBefore), lostVariables(node, variablesBefore));
 
       console.log('🌉 [Desktop Bridge] Text content set');
 

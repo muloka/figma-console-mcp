@@ -2108,7 +2108,7 @@ figma_set_text({
 - the text's own font isn't on this computer. Pass a `fontFamily` and `fontStyle` that are;
 - somebody edited the text while the fonts loaded. Try again.
 
-**What it changes:** only what differs. Text, a font or a size that already matches isn't written, because writing the same value again would still take a text style off. New text drops formatting on parts of the old one, such as a bold word or a link: that's how Figma does it.
+**What it changes:** only what differs. Text, a font or a size that already matches isn't written, because writing the same value again would still take a text style off. New text drops formatting on parts of the old one, such as a bold word or a link: that's how Figma does it, and a warning says so.
 
 **Text styles:** a new font or size takes the text style off the parts it changes. New text on its own can take off a style that only a part of the old text had. The warning names each style that's gone, with its ID.
 
