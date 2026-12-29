@@ -380,6 +380,67 @@ describe("slot reads", () => {
 		}
 	});
 
+	it.each<[string, (slot: any) => void, Record<string, unknown>]>([
+		["its name", (slot) => intercept(slot, "name", { get: boom }), {}],
+		["its layers", (slot) => Object.defineProperty(slot, "children", { get: boom }), { name: "Body" }],
+	])("a reset that worked says so, also when %s can't be read after it", async (_, breakRead, read) => {
+		const { call, slot, rect } = await card();
+		rect("Own", slot);
+		const reset = slot.reset.bind(slot);
+		slot.reset = () => {
+			reset();
+			breakRead(slot);
+		};
+		expect(await call("figma_reset_slot", { slotId: slot.id })).toEqual({
+			isError: false,
+			success: true,
+			slot: { id: slot.id, ...read },
+			warnings: ["The slot was reset, but reading it afterwards failed: Figma said no"],
+		});
+		expect(canvas(slot)).toEqual(["Default"]);
+	});
+
+	it("a reset that fails is still a failure", async () => {
+		const { call, slot } = await card();
+		slot.reset = boom;
+		expect(await call("figma_reset_slot", { slotId: slot.id })).toMatchObject({ isError: true, error: expect.stringContaining("Figma said no") });
+	});
+
+	it("a nested instance whose name can't be read still has its ID, and hides no slot", async () => {
+		const { call, instance, component } = await card();
+		const outer = component("Page");
+		outer.createSlot();
+		instance.put(outer);
+		Object.defineProperty(instance, "name", { get: boom });
+		const reply = await call("figma_get_slots", { nodeId: outer.id });
+		expect(reply).toMatchObject({ isError: false, slots: [{ name: "Slot" }, { nestedInstanceId: instance.id }] });
+		expect(reply.slots[1]).not.toHaveProperty("nestedInstanceName");
+	});
+
+	it("a nested instance's slot has that instance's ID, which works with the slot's name", async () => {
+		const { call, main, instance, slot, component, set } = await card();
+		const outer = component("Page");
+		const own = outer.createSlot();
+		own.name = "Body";
+		instance.put(outer);
+		const use = outer.createInstance();
+		const [mine, nested] = slotsOf(use);
+		const { slots } = await call("figma_get_slots", { nodeId: use.id });
+		expect(slots.map((s: any) => [s.id, s.nestedInstanceId, s.nestedInstanceName])).toEqual([[mine.id, undefined, undefined], [nested.id, use.children[1].id, "Card"]]);
+		expect(slots[0]).not.toHaveProperty("nestedInstanceId");
+		expect(await call("figma_append_to_slot", { instanceId: slots[1].nestedInstanceId, slotName: "Body", nodeType: "RECTANGLE" })).toMatchObject({ isError: false });
+		expect([mine, nested].map((s) => s.kids.length)).toEqual([0, 2]);
+		// The same when it's asked for the main component.
+		expect((await call("figma_get_slots", { nodeId: outer.id })).slots.map((s: any) => s.nestedInstanceId)).toEqual([undefined, instance.id]);
+		// A set's own slots are inside its variants, and still its own.
+		const button = set("Button", ["State=rest"]);
+		button.children[0].createSlot();
+		expect((await call("figma_get_slots", { nodeId: button.id })).slots[0]).not.toHaveProperty("nestedInstanceId");
+		expect((await call("figma_get_slots", { nodeId: main.id })).slots[0]).not.toHaveProperty("nestedInstanceId");
+		expect((await call("figma_get_slots", { nodeId: instance.id })).slots).toEqual([expect.not.objectContaining({ nestedInstanceId: expect.anything() })]);
+		expect(slot.id).toBeDefined();
+	});
+
 	it("dead entries that the search doesn't account for aren't guessed at", async () => {
 		const { call, instance, slot, rect } = await card();
 		rect("Own", slot);
@@ -644,6 +705,21 @@ describe("figma_create_slot", () => {
 		expect(await send({ nodeId: variants[0].id, name: "Content", ...input })).toMatchObject({ success: false, error });
 		// A slot made and removed again would leave undo steps behind.
 		expect(createSlot).not.toHaveBeenCalled();
+	});
+
+	it("only a wrong type of node gets the hint to use a component", async () => {
+		const { create, set, variants, frame } = await card();
+		const hint = "Target a COMPONENT node (standalone or a variant inside a COMPONENT_SET).";
+		for (const wrong of [set, frame("Loose")]) {
+			expect(await create(wrong)).toMatchObject({ isError: true, error: expect.stringContaining("Node must be a COMPONENT"), hint });
+		}
+		const others = [create({ id: "9:9" }), create(variants[0], { width: 0 }), create(variants[0], { shareWith: "Content#9:9" }), create(variants[0], { shareWith: "Node must be a COMPONENT" })];
+		variants[1].createSlot = undefined;
+		for (const refused of [...others, create(variants[1])]) {
+			const reply = await refused;
+			expect(reply).toMatchObject({ isError: true });
+			expect(reply).not.toHaveProperty("hint");
+		}
 	});
 
 	/** What goes wrong with the new slot, or with its owner. */

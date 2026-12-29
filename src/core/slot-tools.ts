@@ -199,7 +199,7 @@ export function registerSlotTools(
 							type: "text" as const,
 							text: JSON.stringify({
 								error: errorText,
-								hint: hintUnlessDeleted(errorText, "Target a COMPONENT node (standalone or a variant inside a COMPONENT_SET). Ensure Figma Desktop supports Slots."),
+								hint: errorText.startsWith("Node must be a COMPONENT") ? "Target a COMPONENT node (standalone or a variant inside a COMPONENT_SET)." : undefined,
 							}),
 						},
 					],
@@ -212,7 +212,7 @@ export function registerSlotTools(
 	server.registerTool(
 		"figma_get_slots",
 		{
-			description: `List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs. On an instance, each slot also has limitViolations, the limits its content breaks, or needsReopen when Figma can't say yet.`,
+			description: `List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs. On an instance, each slot also has limitViolations, the limits its content breaks, or needsReopen when Figma can't say yet. A slot inside a nested instance also has nestedInstanceId and nestedInstanceName: to use it by name, give that ID as instanceId.`,
 			inputSchema: z.object({
 				fileKey: fileKeyArg,
 				nodeId: z
@@ -398,6 +398,7 @@ export function registerSlotTools(
 							text: JSON.stringify({
 								success: true,
 								slot: result.slot,
+								warnings: result.warnings,
 							}),
 						},
 					],

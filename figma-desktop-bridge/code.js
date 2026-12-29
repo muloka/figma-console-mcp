@@ -528,6 +528,13 @@ function serializeSlotsFromNode(rootNode) {
       } catch (e) { /* a child that can't be read doesn't hide the others */ }
     });
 
+    // A nested instance's slot isn't the node's own, and goes by that instance's ID
+    var around = instanceAround(slot);
+    if (around && around.id !== rootNode.id) {
+      slotInfo.nestedInstanceId = around.id;
+      try { slotInfo.nestedInstanceName = around.name; } catch (e) { /* left out */ }
+    }
+
     addSlotLimits(slotInfo, slot);
     return slotInfo;
   });
@@ -3840,18 +3847,21 @@ function tokenRoleOf(name, roles) {
         throw new Error("This layer became a slot after the plugin was opened, so Figma can't reset it yet.");
       }
 
-      resetSlotNode.resetSlot();
-
-      figma.ui.postMessage({
+      var resetReply = {
         type: 'RESET_SLOT_RESULT',
         requestId: msg.requestId,
         success: true,
-        slot: {
-          id: resetSlotNode.id,
-          name: resetSlotNode.name,
-          childCount: liveChildren(resetSlotNode).length
-        }
-      });
+        slot: { id: resetSlotNode.id }
+      };
+      resetSlotNode.resetSlot();
+      // It's reset now: a read that fails from here on doesn't undo that.
+      try {
+        resetReply.slot.name = resetSlotNode.name;
+        resetReply.slot.childCount = liveChildren(resetSlotNode).length;
+      } catch (e) {
+        resetReply.warnings = ["The slot was reset, but reading it afterwards failed: " + (e && e.message ? e.message : String(e))];
+      }
+      figma.ui.postMessage(resetReply);
     } catch (error) {
       var resetSlotError = error && error.message ? error.message : String(error);
       console.error('🌉 [Desktop Bridge] Reset slot error:', resetSlotError);
